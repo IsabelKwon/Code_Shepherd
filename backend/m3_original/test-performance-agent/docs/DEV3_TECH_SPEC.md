@@ -1,3 +1,1121 @@
+# Dev3 — Test Verification + Performance Analysis Agent · Integrated Build Specification
+
+> **Purpose of this document**: A single source of truth that covers planning, technology, features, workflow and data contracts, so that the entire Dev3 module can be built from scratch by reading **this document alone**.
+> **Audience**: The engineer or agent implementing Dev3. No prior knowledge is assumed.
+> **MAS pattern**: Parallel Independent Agents · **Harness**: `asyncio.gather` + LangSmith
+> **Stack**: Python 3.11+ · Pydantic v2 · `ast` · `unidiff` · pytest-cov · Docker · (LLM: one of OpenAI/Anthropic/Gemini)
+> **Related documents**: `PRD_조직지식관리_온보딩_플랫폼.md` (overall platform PRD), `DB_데이터_요구사항.md` (shared DB requirements), `Dev3_에이전트_설계서.md` / `Dev3_테스트검증_성능분석_에이전트_설계가이드.md` (original design and concepts)
+
+---
+
+## 0. 30-Second Summary (TL;DR)
+
+1. **What we are building** = An analysis agent that takes the code in a pull request from a new developer and automatically checks **(1) whether the tests are sufficient and (2) whether the code is slow or inefficient**.
+2. **Input** = JSON assembled by the Dev1 orchestrator (`task_id`, `scan_id`, `pr_diff`, `repo`, `developer`).
+3. **Output** = **two** standard `issues[]` JSON documents (`test_verification`, `performance`) → Dev4 consumes them and issues a pass/fail verdict.
+4. **No dedicated DB tables.** Results are written under the same `scan_id` to the shared tables created by Dev2 (`scan_executions` / `scan_issues` / `scan_summaries`).
+5. **Core principle**: **AST = fact extraction (precise) / LLM = judgment, explanation and suggestions.** Anything measurable is handled by tooling; only what requires reasoning goes to the LLM.
+6. **Key demo scenario** = N+1 query detection (F-PERF-02, P0). This carries the most weight in the presentation.
+
+---
+
+## 1. Product Context — Where Dev3 Sits in the Code Review Pipeline
+
+### 1.1 The Platform in One Sentence
+> "A multi-agent platform in which AI automatically structures internal knowledge (KMS) and automatically reviews new developers' PRs and turns them into learning paths."
+
+The team has six members: one frontend engineer plus five service engineers (Dev1–Dev5). Dev3 is one of the **analysis agents**.
+
+### 1.2 Position in the Code Review Pipeline
+
+```
+New developer submits a GitHub PR
+   │
+[Dev1] Orchestrator — receives the webhook (HMAC-SHA256 verification), classifies intent, searches KMS documents, routes
+   │   Creates one scan_executions row → issues scan_id
+   │
+   ├── Four analysis agents run in parallel (asyncio.gather, 60-second budget)
+   │     [Dev2] Static analysis   (static_analysis)   ─┐
+   │     [Dev2] Security scan     (security_scan)     ─┤  share the same scan_id
+   │     [Dev3] Test verification (test_verification) ┤  ← this module
+   │     [Dev3] Performance       (performance)       ─┘  ← this module
+   │
+[Dev4] Evaluation agent — aggregates the four results by scan_id → LGTM / rework / escalation verdict
+   │
+Automatic GitHub comment / Slack notification / Dev5 feedback loop
+```
+
+### 1.3 Dev3's Role
+- Dev3 is **not "the reviewer who writes review comments" but "the party that produces the evidence for a review" (test and performance data)**.
+- The pass/fail verdict belongs to **Dev4**. Dev3 produces and hands over **issue facts only**.
+- Security, conventions and static analysis belong to **Dev2**. Dev3 covers **tests and performance only**.
+
+### 1.4 Contracts with Adjacent Agents at a Glance
+
+| Counterpart | Direction | What is exchanged |
+|------|------|------------|
+| **Dev1** | Input ← | `task_id`, `scan_id`, `pr_id`, `pr_diff`, `repo{clone_url,commit_sha,test_command}`, `developer{skill_level,tech_stack}` |
+| **Dev2** | Shared | Writes to the same tables under the same `scan_id` (sibling analysis agent). Shares the execution sandbox (Docker) |
+| **Dev4** | Output → | Two `AgentOutput` JSON documents (`test_verification`, `performance`) |
+| **Dev5** | Indirect | Dev5 aggregates the `scan_issues` produced by Dev3 → creates `mistake_patterns` → Dev1 passes them back to Dev3 as `previous_pr_issues` (feedback loop) |
+
+---
+
+## 2. Scope of Responsibility — Requirements
+
+### 2.1 Core Work (Graded): 8 F-TEST / F-PERF Items
+
+| ID | Requirement | Priority | Module |
+|----|----------|:---:|-----------|
+| F-TEST-01 | Measure test coverage (line / branch / function) | **P0** | `coverage.py` |
+| F-TEST-02 | Classify as a Major issue when coverage is below 80% | **P0** | `coverage.py` |
+| F-TEST-03 | Detect missing edge cases (null, empty array, negative values, boundaries) | P1 | `edge_cases.py` (LLM) |
+| F-TEST-04 | Suggest a list of functions lacking unit tests | P1 | `missing_funcs.py` |
+| F-PERF-01 | Estimate time complexity (warn at O(n²) or higher) | P1 | `complexity.py` |
+| F-PERF-02 | Detect N+1 query patterns | **P0** | `nplus1.py` |
+| F-PERF-03 | Detect potential memory-leak patterns | P1 | `memory_leak.py` (AST+LLM) |
+| F-PERF-04 | Identify bottlenecks and suggest optimizations | P2 | (next version) |
+
+### 2.2 Validation (Grader Checks): 2 Items
+
+| Requirement | Priority | Owner |
+|----------|:---:|------|
+| Agent that validates coverage measurement accuracy | P1 | `validation/eval.py` |
+| Agent that tracks false alarms in performance analysis | P1 | `validation/eval.py` |
+
+> **The distinction between the two layers is essential**: (1) Core work = analyze the new developer's code and extract issues. (2) Validation = confirm against an answer key (fixtures) that our own agent grades correctly.
+
+---
+
+## 3. System Architecture
+
+```
+[Receive input contract]  task_id, scan_id, pr_id, repo{...}, pr_diff, developer
+        │
+[STEP 1 Prepare]  shallow clone + git fetch/checkout(commit_sha) → Docker sandbox working directory
+        │
+[STEP 1.5a] coverage.measure()  ← runs first, sequentially (missing_funcs must read coverage.json)
+        │     Docker: pytest --cov → generates {repo_path}/coverage.json (up to COV_TIMEOUT_S=15 seconds)
+        │
+        ├──────────── asyncio.gather(return_exceptions=True) ─────────────┐
+        │  [Test verification branch]                            [Performance analysis branch]
+        │   ├ missing_fn  (AST ∖ functions executed in coverage.json)  ├ nplus1     (AST)
+        │   └ edge_case   (LLM) ★opt-in                          ├ complexity (AST + LLM)
+        │                                                         └ mem_leak   (AST + LLM) ★opt-in
+        │                                                                 │
+        └───────────────────────┬─────────────────────────────────────────┘
+                                │  (an exception in any detector is replaced with an empty result → partial failure tolerated)
+[STEP 2 Filter]  diff intersection → keep only issues within "the functions the new developer changed"
+                                │
+[STEP 3 Assemble]  Pydantic validation → two AgentOutputs (test_verification, performance) + summary counts
+                                │
+[STEP 4 Persist]  scan_issues INSERT + scan_summaries UPSERT (using the received scan_id) · agent_traces logging
+        │                       │
+   LangSmith tracing       [Output] → Dev4
+```
+
+> **Note on execution order**: `coverage.measure()` runs sequentially before the gather, because `missing_funcs` depends on the coverage.json file. Timing: coverage up to 15 seconds + gather up to 8 seconds = **at most 23 seconds** (within the 30-second budget).
+
+**Why asyncio.gather**: Dev3's six detectors are independent of one another (no detector's output is another's input), so the **Parallel Independent Agents** pattern is the right fit. LangGraph (state machines, conditional branching, HITL) belongs to Dev1/Dev4/Dev5. Dev3 completes automatically within 30 seconds with no human involvement, so a single `asyncio.gather` call is sufficient.
+
+---
+
+## 4. I/O Data Contract (Most Important)
+
+### 4.1 Pydantic Models — `contracts.py`
+
+```python
+"""Dev3 data contract. Locks the input/output specification in code."""
+from __future__ import annotations
+from typing import Literal, Optional
+from pydantic import BaseModel
+
+
+# ── Input (Dev1 → Dev3) ─────────────────────────────
+class RepoInfo(BaseModel):
+    clone_url: str = ""
+    commit_sha: str = ""
+    language: str = "python"
+    test_command: str = "pytest --cov=src --cov-report=json"
+
+class Developer(BaseModel):
+    id: str = "junior_dev_01"
+    skill_level: Literal["junior", "mid", "senior"] = "junior"
+    tech_stack: list[str] = []
+
+class Dev3Context(BaseModel):                      # Lower priority (△). Left empty in the MVP
+    architecture_docs: list[str] = []
+    coding_conventions: str = ""
+    previous_pr_issues: list[str] = []             # Recurring-mistake context, via Dev5 → Dev1
+
+class Dev3Input(BaseModel):
+    task_id: str
+    scan_id: int                                   # Issued by Dev1 after creating the scan_executions row (required)
+    pr_id: str
+    pr_diff: str                                   # unified diff
+    repo: RepoInfo = RepoInfo()                    # For cloning and running coverage (agreed with Dev1)
+    developer: Developer = Developer()
+    context: Dev3Context = Dev3Context()
+
+
+# ── Issue (unit of output) ───────────────────────────────
+class Issue(BaseModel):
+    severity: Literal["Critical", "Major", "Minor"]
+    file: str
+    line: Optional[int] = None
+    message: str
+    rule_id: str                                   # TEST-xxx / PERF-xxx
+    suggestion: str = ""
+
+
+# ── Summary counts — a fixed type instead of a dict, so Pydantic catches contract violations ──
+class SummaryCount(BaseModel):
+    critical: int = 0
+    major: int = 0
+    minor: int = 0
+
+
+# ── Output (Dev3 → Dev4), one per agent ──────────────
+class AgentOutput(BaseModel):
+    task_id: str
+    scan_id: int                                   # Used by Dev4 for DB joins (same value as Dev3Input.scan_id)
+    pr_id: str                                     # Used by Dev4 when posting GitHub comments
+    agent: Literal["test_verification", "performance"]
+    issues: list[Issue]
+    summary: SummaryCount
+    metrics: Optional[dict] = None                 # Matches DB scan_summaries.metrics (nullable)
+    #   test_verification → {"coverage_line":0.42,"coverage_branch":0.35,"coverage_func":0.33}
+    #   performance       → None (coverage is not measured)
+    execution_ms: int
+```
+
+> **DB consistency (mandatory)**: `metrics` keys and units must match the DB — `coverage_line` / `coverage_branch` / `coverage_func`, as **decimals between 0 and 1** (e.g., 42% → `0.42`, not a percentage).
+> If the MVP does not support branch or function coverage, it may include `coverage_line` only. In that case, **omit** the other keys entirely rather than setting them to `null` (to prevent parsing errors in Dev4).
+
+### 4.2 Sample Input JSON (Dev1 → Dev3)
+
+```json
+{
+  "task_id": "uuid-1234",
+  "scan_id": 42,
+  "pr_id": "PR-001",
+  "pr_diff": "diff --git a/src/posts.py b/src/posts.py\n--- /dev/null\n+++ b/src/posts.py\n@@ -0,0 +1,22 @@\n+def get_posts(post_ids):\n+    ...",
+  "repo": {
+    "clone_url": "https://github.com/team/proj.git",
+    "commit_sha": "abc123",
+    "language": "python",
+    "test_command": "pytest --cov=src --cov-report=json"
+  },
+  "developer": {
+    "id": "junior_dev_01",
+    "skill_level": "junior",
+    "tech_stack": ["python", "fastapi", "postgresql"]
+  },
+  "context": {
+    "architecture_docs": ["chunk_id_1"],
+    "coding_conventions": "",
+    "previous_pr_issues": ["N+1 query"]
+  }
+}
+```
+
+### 4.3 Sample Output JSON (Dev3 → Dev4) — Array of Two
+
+> Messages are shown in English here for readability; the implementation emits them in Korean. `"(전체)"` ("(all)") is a literal data value used for repository-wide issues and must be kept as is.
+
+```json
+[
+  {
+    "task_id": "uuid-1234",
+    "scan_id": 42,
+    "pr_id": "PR-001",
+    "agent": "test_verification",
+    "issues": [
+      {"severity": "Major", "file": "(전체)", "line": null,
+       "message": "Test line coverage 20.0% < threshold 80%.",
+       "rule_id": "TEST-001", "suggestion": "Add tests to raise coverage to 80% or higher."},
+      {"severity": "Minor", "file": "src/posts.py", "line": 4,
+       "message": "No test execution recorded for function 'get_posts'.",
+       "rule_id": "TEST-004", "suggestion": "Add a unit test for get_posts()."},
+      {"severity": "Minor", "file": "src/posts.py", "line": 16,
+       "message": "No test execution recorded for function 'find_dups'.",
+       "rule_id": "TEST-004", "suggestion": "Add a unit test for find_dups()."}
+    ],
+    "summary": {"critical": 0, "major": 1, "minor": 2},
+    "metrics": {"coverage_line": 0.20},
+    "execution_ms": 1500
+  },
+  {
+    "task_id": "uuid-1234",
+    "scan_id": 42,
+    "pr_id": "PR-001",
+    "agent": "performance",
+    "issues": [
+      {"severity": "Major", "file": "src/posts.py", "line": 7,
+       "message": "N+1 query: a DB call is repeated inside a loop.",
+       "rule_id": "PERF-002", "suggestion": "Fetch the data in a single query outside the loop, e.g., with joinedload()/selectinload()."},
+      {"severity": "Minor", "file": "src/posts.py", "line": 16,
+       "message": "Function 'find_dups' has nested loop depth 2 → estimated O(n^2).",
+       "rule_id": "PERF-001", "suggestion": "Reduce complexity by using a set/dict or changing the algorithm."}
+    ],
+    "summary": {"critical": 0, "major": 1, "minor": 1},
+    "metrics": null,
+    "execution_ms": 1500
+  }
+]
+```
+
+### 4.4 rule_id Namespace (Team Agreement)
+
+| Agent | Prefix | Examples |
+|----------|--------|------|
+| Test verification | `TEST-` | TEST-001 (coverage), TEST-003 (edge cases), TEST-004 (missing functions) |
+| Performance analysis | `PERF-` | PERF-001 (complexity), PERF-002 (N+1), PERF-003 (memory leak) |
+| (Dev2 security) | `SEC-` | SEC-001 … (for reference only; outside Dev3's scope) |
+
+---
+
+## 5. Module / File Structure
+
+```
+backend/dev3/
+├── main.py                  # Entry point: input → parallel detection → filter → assemble → persist → output
+├── contracts.py             # Pydantic models (Input / Issue / SummaryCount / AgentOutput)
+├── config/
+│   └── settings.py          # Thresholds, timeouts, model names (no hardcoding; everything lives here)
+├── prepare/
+│   ├── repo.py              # shallow clone + git fetch/checkout(commit_sha)
+│   ├── sandbox.py           # Docker execution wrapper (isolation, timeouts)
+│   └── Dockerfile.sandbox   # Base image with pytest preinstalled (dev3-sandbox)
+├── test_verification/
+│   ├── coverage.py          # F-TEST-01,02  (golden) — generates coverage.json at {repo_path}/coverage.json
+│   ├── missing_funcs.py     # F-TEST-04     (golden) — reads {repo_path}/coverage.json (runs after coverage completes)
+│   └── edge_cases.py        # F-TEST-03 (LLM/heuristic, opt-in — not wired into main)
+├── performance/
+│   ├── nplus1.py            # F-PERF-02     (golden)
+│   ├── complexity.py        # F-PERF-01 (AST; LLM Big-O confirmation is opt-in)  (golden)
+│   └── memory_leak.py       # F-PERF-03 (AST+LLM/heuristic, opt-in — not wired into main)
+├── filter/
+│   └── diff_filter.py       # diff intersection + function expansion (unidiff + ast)
+├── assemble/
+│   └── output.py            # Merge issues + aggregate SummaryCount + Pydantic validation
+├── persist.py               # scan_issues INSERT + scan_summaries UPSERT
+├── harness.py               # LangSmith instrumentation decorator + eval entry point (no-op without a key)
+├── tracing.py               # Logs one summary row to Postgres agent_traces (no duplication with LangSmith)
+├── validation/
+│   └── eval.py              # Validation layer: grades labeled samples (false alarm rate, accuracy); called with store=False
+└── tests/
+    └── fixtures/            # Mock code samples + answer-key labels (golden)
+```
+
+**Design principle**: **One requirement = one file.** All detectors share a single signature:
+```python
+def detect(repo_path: str, changed: dict[str, set[int]] | None) -> list[Issue]: ...
+```
+→ This makes it easy to add or replace detectors. (The only exception is `coverage.measure()`, which returns an `(issues, metrics)` tuple because it also emits measurements.)
+
+---
+
+## 6. Pipeline Details — `main.py`
+
+```python
+import asyncio, time
+from contracts import Dev3Input, AgentOutput
+from test_verification import coverage as coverage_mod
+from test_verification import missing_funcs
+from performance import nplus1, complexity
+from filter.diff_filter import parse_diff, filter_issues
+from assemble.output import assemble
+
+# If repo_path is given (demo/tests), use that path; otherwise shallow-clone from inp.repo.
+# With store=False, STEP 4 (persistence/tracing) is skipped — must be False for pure grading calls such as eval.
+async def run(inp: Dev3Input, repo_path: str | None = None, store: bool = True) -> list[AgentOutput]:
+    t0 = time.monotonic()
+    started_at = _now_iso()
+
+    # STEP 1: Prepare — clone from inp.repo if no repo_path is given
+    if repo_path is None:
+        from prepare.repo import prepare_repo
+        repo_path = await asyncio.to_thread(prepare_repo, inp.repo)
+    changed = parse_diff(inp.pr_diff)                   # {file: changed line ranges}
+
+    # STEP 1.5a: coverage runs first, sequentially (missing_funcs must read {repo_path}/coverage.json)
+    # Timing: up to COV_TIMEOUT_S=15 seconds, enforced individually with asyncio.wait_for.
+    cov_issues, metrics = await asyncio.wait_for(
+        asyncio.to_thread(coverage_mod.measure, repo_path),
+        timeout=settings.COV_TIMEOUT_S,
+    )
+
+    # STEP 1.5b: remaining detectors in parallel — run after coverage completes (missing_funcs can read coverage.json)
+    #   _safe: runs a synchronous detector in a thread and absorbs exceptions as [] (logged as partial_fail).
+    #   return_exceptions=True has no practical effect because _safe never raises — it is a second safety net.
+    results = await asyncio.gather(
+        _safe(nplus1.detect,        repo_path, changed),  # PERF-002
+        _safe(complexity.detect,    repo_path, changed),  # PERF-001 (AST; LLM Big-O confirmation is opt-in)
+        _safe(missing_funcs.detect, repo_path, changed),  # TEST-004 (requires coverage.json)
+        return_exceptions=True,
+    )
+    nplus1_i, cplx_i, missing_i = [r if isinstance(r, list) else [] for r in results]
+
+    # ── Opt-in detectors (wire in once LLM mock tests are ready) ──────────────────────
+    #   edge_cases (TEST-003) and memory_leak (PERF-003) are non-deterministic (LLM/heuristic),
+    #   so they are excluded from the default path. When wiring them in, extend the expected_output.json golden labels as well.
+    #     _safe(edge_cases.detect,  repo_path, changed),   # TEST-003
+    #     _safe(memory_leak.detect, repo_path, changed),   # PERF-003
+
+    # STEP 2: diff intersection filter (only the functions the new developer changed)
+    test_issues = filter_issues(missing_i + cov_issues, changed, repo_path)
+    perf_issues = filter_issues(nplus1_i + cplx_i,      changed, repo_path)
+
+    # STEP 3: assemble + Pydantic validation
+    ms = int((time.monotonic() - t0) * 1000)
+    out_test = assemble(inp.task_id, inp.scan_id, inp.pr_id, "test_verification", test_issues, metrics, ms)
+    out_perf = assemble(inp.task_id, inp.scan_id, inp.pr_id, "performance",       perf_issues, None,    ms)
+    outputs = [out_test, out_perf]
+
+    # STEP 4: persistence + tracing (analysis results are preserved even if these fail)
+    if store:
+        _store(inp, outputs, started_at)
+    return outputs
+
+
+def _store(inp: Dev3Input, outputs: list[AgentOutput], started_at: str) -> None:
+    """Calls persist + tracing together. A failure in either does not affect the analysis results (outputs)."""
+    try:
+        from persist import persist
+        persist(inp.scan_id, outputs)
+    except Exception as e:
+        print(f"[store_fail] persist: {e}")
+    try:
+        from tracing import log_trace
+        log_trace(inp, outputs, started_at)
+    except Exception as e:
+        print(f"[store_fail] tracing: {e}")
+
+
+async def _safe(fn, *args):
+    """Tolerates partial failure: runs a synchronous detector in a thread and absorbs exceptions as []."""
+    try:
+        return await asyncio.to_thread(fn, *args)
+    except Exception as e:
+        print(f"[partial_fail] {fn.__module__}: {e}")
+        return []
+```
+
+> **Option A (currently adopted)**: The default `main.run()` runs only the **four deterministic golden detectors** (coverage, missing_funcs, nplus1, complexity), which guarantees a PASS in the validation layer (eval). **edge_cases and memory_leak are opt-in** — once LLM response mock tests or the LangSmith LLM evaluation framework are in place, uncomment the lines above and add TEST-003 and PERF-003 to the `expected_output.json` golden labels to expand to **Option B (all six detectors wired in)**.
+
+> **Partial failure policy**: `_safe` catches every detector exception and returns `[]`, so even if one detector fails, the remaining results are still delivered to Dev4. A failed detector is printed as `partial_fail` (and also recorded in the DB when integrated with tracing.py).
+
+---
+
+## 7. Detector Design
+
+Signature for every detector: `detect(repo_path, changed) -> list[Issue]`
+**Principle: AST = fact extraction (precise) / LLM = judgment, explanation and suggestions.** LLM calls always enforce structured output through a Pydantic schema (no greetings or small talk).
+
+| File | Method | Severity rule | rule_id |
+|------|------|--------------|---------|
+| `coverage.py` | Docker `pytest --cov` → parse `coverage.json`; measurements go to `metrics` | Line < 80% → **Major** | `TEST-001` |
+| `missing_funcs.py` | All AST functions − functions executed in coverage = set difference | Minor | `TEST-004` |
+| `edge_cases.py` | Function + tests → structured LLM output | Minor | `TEST-003` |
+| `nplus1.py` | AST: `.query/.execute/.filter` and similar calls inside a `for/while` body | **Major** | `PERF-002` |
+| `complexity.py` | AST nested loop depth ≥2 → LLM confirms Big-O | O(n²) Minor / O(n³)+ Major | `PERF-001` |
+| `memory_leak.py` | AST: unclosed files, accumulating global appends, etc. → LLM review | Minor | `PERF-003` |
+
+### 7.1 `coverage.py` (F-TEST-01/02, P0)
+
+- Runs `pytest --cov=src --cov-report=json` in the Docker sandbox → parses `{repo_path}/coverage.json`.
+- **coverage.json path rule**: pytest-cov always writes `coverage.json` to the working directory. Because the Docker mount path is `/work`, `/work/coverage.json` inside the container = `{repo_path}/coverage.json` on the host. `missing_funcs` reads this path.
+- **Measurement types (F-TEST-01)**:
+
+| Coverage type | coverage.json key | metrics key | MVP |
+|---|---|---|---|
+| Line | `totals.percent_covered` | `coverage_line` | **Required** |
+| Branch | `totals.covered_branches` / `totals.num_branches` | `coverage_branch` | △ (omit if unavailable) |
+| Function | Not supported directly by pytest-cov → calculated separately via AST | `coverage_func` | △ (omit if unavailable) |
+
+- **Branch coverage requires `--cov-branch`**: `run(use_sandbox=True)` automatically adds `--cov-branch` to the pytest command → `num_branches` / `covered_branches` are generated in coverage.json. In the demo (direct file read), `coverage_branch` is omitted if no branch data is available.
+- **Function coverage formula**: A function counts as "executed" if the per-file `executed_lines` ∩ the function body line range (`body[0]~end_lineno`) is non-empty. `coverage_func = executed functions / total functions`. (Only the body is considered, because the `def` line always executes at import time.)
+- Measured values on a 0–100 scale are converted to **decimals between 0 and 1** by dividing by 100. `metrics` includes only the keys that were measured (unmeasured keys are omitted, not set to null).
+- If `coverage_line < settings.COVERAGE_THRESHOLD` (0.80), one `TEST-001` **Major** issue is raised, with `file="(전체)"` ("(all)") and `line=None`.
+- As an exception, the return value is a `(list[Issue], metrics: dict | None)` tuple.
+- **Fallback (hallucination prevention)**: if dependency installation fails → retry → if it still fails, **honestly report "unable to measure"** (never fabricate numbers). When measurement is not possible, `metrics=None` and no issues are raised.
+
+### 7.2 `missing_funcs.py` (F-TEST-04, P1)
+
+- **Prerequisite**: `coverage.py` must run first so that `{repo_path}/coverage.json` exists. This is why `main.py` runs coverage sequentially before invoking the gather (see §3 and §6).
+- `detect(repo_path, changed)` reads `{repo_path}/coverage.json` directly. If the file does not exist (coverage fallback), it **returns zero issues** (no false positives).
+- Extracts the list of all functions in the repository via AST and compares it with `files[*].executed_lines` in `coverage.json`.
+- **Pitfall (must be handled)**: the `def` line is always recorded as "executed" at import time. Therefore, look **only at the function body line range (`body[0].lineno ~ end_lineno`)**; if that range does not intersect `executed_lines`, classify the function as "untested". (Judging by the `def` line would misclassify every function as covered.)
+- One `TEST-004` **Minor** issue per missing function, with `line=node.lineno`.
+
+### 7.3 `edge_cases.py` (F-TEST-03, P1) — LLM-Driven
+
+- Uses AST to extract only the functions modified by the new developer (targeting), then asks the LLM: *"Which edge cases (null / 0 / negative / empty / boundary) should this function handle that are missing from the tests?"*
+- LLM output is **forced into structure** via `class EdgeCases(BaseModel): missing: list[str]`.
+- If any cases are missing, a `TEST-003` **Minor** issue is raised.
+- **When the LLM is unavailable**: if no API key is set, a rule-based heuristic (based on parameter names: `price → 0/negative`, `rate → negative/>1`, `ids → empty list/None`, etc.) is used instead, and the message is tagged `[heuristic]`. Once a key is provided, it is promoted to the LLM version as is (both return `list[Issue]`).
+
+### 7.4 `nplus1.py` (F-PERF-02, P0) — Demo Centerpiece
+
+- Uses `ast.walk` to find every `for/while` node; if its body contains a DB call (an `ast.Attribute` call such as `.query/.execute/.filter/.get/.all/.first/.fetchone/.fetchall/.scalar/.count`), it is an N+1 candidate.
+- Duplicates at the same `(lineno, col_offset)` are reported only once, using a `seen` set.
+- `PERF-002` **Major**, `line=line of the call`.
+- The set of DB call names is managed in `settings.DB_CALL_NAMES`.
+
+### 7.5 `complexity.py` (F-PERF-01, P1) — AST Suspects → LLM Confirms
+
+- Recursively calculates the maximum nested loop depth per function. A depth of ≥2 is an `O(n^depth)` candidate.
+- Depth 2 → **Minor**, depth 3 or more → **Major** (thresholds adjustable via `settings`).
+- **LLM confirmation**: the candidate function's source is given to the LLM, and the actual Big-O and improvement suggestions it returns are reflected in the message. The AST "suspects"; the LLM "confirms and explains". If the LLM is unavailable, only the AST estimate is used.
+- `PERF-001`.
+
+### 7.6 `memory_leak.py` (F-PERF-03, P1) — AST + LLM
+
+- AST patterns: (1) file handles from `open()` without `with`/`close()`; (2) unbounded `append` accumulation outside functions (globals/attributes); (3) cache dicts whose keys grow without ever being released.
+- Candidates are cross-checked with the LLM ("Is this a real leak?") → excluded when confidence is low (fewer false positives).
+- `PERF-003` **Minor** (clearly severe leaks are Major).
+
+---
+
+## 8. Diff Intersection Filter — `filter/diff_filter.py`
+
+**Problem**: Asking a new developer to fix every finding from a full-project scan effectively hands them the legacy code as well. Only **the parts the new developer changed** should be flagged.
+
+**Solution (intersection + function expansion)**:
+1. `parse_diff(diff_text)` → `{file path: set of line numbers added/changed in the new file}`. (`unidiff` is recommended for production; a minimal implementation parses the `@@ ... +start,count @@` hunks directly.)
+2. `filter_issues(issues, changed, repo_path)`:
+   - `file == "(전체)"` ("(all)") or `line is None` → **always keep** (file-independent issues such as coverage).
+   - `file` not in the diff → **drop** (files the new developer did not touch).
+   - `line` is in the set of changed lines → keep.
+   - Otherwise, keep it if it falls **within the full range of the function containing a changed line (1-hop expansion)**.
+
+> **Scope principle**: **Execution scope = the entire repository** (coverage requires all the code); **reporting scope = changed functions + one level of related code**.
+> **Validation point**: An N+1 planted in a file outside the diff (e.g., `old_utils.py`) must be removed by this filter (the `must_NOT_appear` item in the validation layer).
+
+---
+
+## 9. Execution Sandbox — `prepare/`
+
+**Why it is needed**: Coverage cannot be measured from a diff alone. Because we need to "actually run the tests and count which lines executed", we need **a complete, runnable copy of the code (source + tests + runtime environment)**.
+
+### 9.1 `repo.py` — Fetching the Code
+
+`git clone --depth 1 <url>` fetches only the single HEAD commit of the default branch. If the PR's `commit_sha` is an earlier commit rather than HEAD, `git checkout <sha>` fails. Therefore, the following flow is used:
+
+```bash
+# 1. shallow clone (latest HEAD only)
+git clone --depth 1 <clone_url> <work_dir>
+
+# 2. check whether the sha is already included → fetch it if not
+git -C <work_dir> fetch --depth 1 origin <commit_sha>
+
+# 3. check out the exact commit (detached HEAD)
+git -C <work_dir> checkout <commit_sha>
+```
+
+- **Extension**: once the repository is cached, subsequent PRs fetch only the delta with `fetch --depth 1 origin <sha>` + `checkout`.
+
+### 9.2 `sandbox.py` — Isolated Execution
+Untrusted third-party code is not run directly on the host; it is isolated in a container.
+
+```bash
+docker run --rm \
+  --network none \      # block internet access
+  --memory 512m \       # memory limit
+  --cpus 1 \            # CPU limit
+  --read-only \         # read-only container root filesystem (the mounted /work volume remains writable)
+  -v {work}:/work -w /work \
+  dev3-sandbox sh -c "python -m pytest --cov=src --cov-report=json tests/ -q"
+# timeout {COV_TIMEOUT_S}s docker run ... — guards against infinite-loop code
+```
+
+- **Note on `--read-only`**: only the container's overlay filesystem (root) becomes read-only. `/work` mounted via `-v` (= host `{work_dir}`) is **writable**, so pytest-cov can generate `/work/coverage.json` normally.
+- **Timeout distinctions**:
+  - `COV_TIMEOUT_S = 15`: limit for the pytest run (Docker container `timeout` wrapper)
+  - `DOCKER_TIMEOUT_S = 120`: dedicated to dependency installation from `requirements.txt` (a single `pip install`) — a step separate from the pytest run
+- **Key to speed**: running pip install every time exceeds 30 seconds. → Build a **base image with pytest/pytest-cov preinstalled (`Dockerfile.sandbox` → `dev3-sandbox`)** in advance, and run offline in isolation with `--network none` at execution time.
+- **Avoiding Korean-character paths and preventing collisions**: each run creates a unique working folder at `tempfile.mkdtemp(prefix="dev3_sandbox_")/repo`, copies the code there and mounts it.
+- **Coverage is retrieved via stdout (key workaround for Windows + Docker)**: the host cannot read a `coverage.json` written to the bind mount by the container (running as root). The container therefore writes the JSON to **standard output** with `coverage json -o /dev/stdout`, and the content after the marker (`@@@DEV3COVJSON@@@`) is parsed with `raw_decode`. **The host itself** then writes that dict to `work/coverage.json` (host-owned, so the detectors can always read it).
+- **Command normalization**: `pytest ...` → converted to `python -m pytest ...` (puts the cwd on sys.path in the container so `import src` works). `--cov-report=json` is added automatically.
+- **Two-tier automatic dependency detection (implemented, `_detect_install_cmd`)**:
+  ```
+  requirements.txt present        → pip install -q -r requirements.txt
+  pyproject/setup.py/setup.cfg    → pip install -q -e .
+  none of the above               → skip installation
+  ```
+  - **No** dependencies → full isolation with `--network none` (the standard path; fast).
+  - Dependencies **present** → installation requires network access, so `(install && test)` runs in a single container with `--network bridge` (timeout=300s).
+  - Command fallback: the input `test_command` takes precedence → otherwise `pytest --cov=src --cov-report=json`.
+  - **Verified**: actual in-container measurements succeeded for both a dependency-free fixture (20%) and a real repository with dependencies, `gruns/icecream` (93.1%).
+- **Team sharing**: Dev2 also needs a sandbox to run ESLint/Pylint → the sandbox is built once as a common component shared with Dev2.
+
+---
+
+## 10. Output Assembly — `assemble/output.py`
+
+```python
+def assemble(task_id, scan_id, pr_id, agent, issues, metrics, execution_ms) -> AgentOutput:
+    summary = SummaryCount()
+    for i in issues:
+        setattr(summary, i.severity.lower(), getattr(summary, i.severity.lower()) + 1)
+    return AgentOutput(
+        task_id=task_id, scan_id=scan_id, pr_id=pr_id,
+        agent=agent, issues=issues,
+        summary=summary, metrics=metrics, execution_ms=execution_ms,
+    )
+```
+- `summary` is aggregated into the `SummaryCount` model — Pydantic automatically detects key violations.
+- `metrics` is populated only for `test_verification`; it is `None` for `performance`.
+- `scan_id` / `pr_id` are used by Dev4 for DB joins and for posting GitHub comments.
+- Literal violations in fields such as `severity` / `agent` are detected automatically when the Pydantic object is created → JSON that violates the contract can never reach Dev4.
+
+---
+
+## 11. Data Persistence — `persist.py`
+
+### 11.1 Shared DB Schema (DDL Confirmed by Dev2 + Dev3 — Postgres/Supabase)
+
+> **⚠️ Based on the actual GCP (tasklink) schema (verified 2026-05-28)**: The DDL below is the agreed version and differs from the actual columns in the production DB. Code against the actual schema.
+> - `scan_executions`: not `developer_id text` but **`user_id uuid NOT NULL` (FK → `users.user_id`)**.
+> - `scan_issues.agent` CHECK: **already includes `test_verification` / `performance`** (applied).
+> - An FK exists from `scan_issues.scan_id` → `scan_executions.id`.
+> - **The `scan_summaries` table does not exist yet** → Dev3 creates it with `CREATE TABLE IF NOT EXISTS` (DDL below, with the FK matched to the actual `scan_executions(id)`). This is the only remaining schema change.
+
+```sql
+-- 1) scan_executions (one PR scan = one row) — created by Dev1. Dev3 does not create it
+--    Actual GCP columns: id, task_id(text), pr_id(text), user_id(uuid FK users), scanned_at, execution_ms
+CREATE TABLE scan_executions (
+    id           bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    task_id      text NOT NULL,
+    pr_id        text NOT NULL,
+    user_id      uuid NOT NULL REFERENCES users(user_id),   -- actual schema (not developer_id from the draft design)
+    scanned_at   timestamptz NOT NULL DEFAULT now(),
+    execution_ms int
+);
+
+-- 2) scan_issues (one issue = one row) — INSERTed by Dev3
+CREATE TABLE scan_issues (
+    id             bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    scan_id        bigint NOT NULL REFERENCES scan_executions(id) ON DELETE CASCADE,
+    agent          text NOT NULL                         -- 🟢 includes the values added by Dev3
+                   CHECK (agent IN ('static_analysis','security_scan',
+                                    'test_verification','performance')),
+    severity       text NOT NULL CHECK (severity IN ('Critical','Major','Minor')),
+    rule_id        text NOT NULL,                        -- TEST-001, PERF-002 ...
+    file           text,
+    line           int,
+    message        text,
+    suggestion     text,
+    similar_issues jsonb NOT NULL DEFAULT '[]'
+);
+
+-- 3) scan_summaries (per-agent totals for one scan) — UPSERTed by Dev3
+CREATE TABLE scan_summaries (
+    id        bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    scan_id   bigint NOT NULL REFERENCES scan_executions(id) ON DELETE CASCADE,
+    agent     text NOT NULL
+              CHECK (agent IN ('static_analysis','security_scan',
+                               'test_verification','performance')),
+    critical  int NOT NULL DEFAULT 0,
+    major     int NOT NULL DEFAULT 0,
+    minor     int NOT NULL DEFAULT 0,
+    metrics   jsonb,                                     -- 🟢 added by Dev3: coverage (NULL = not measured)
+    CONSTRAINT uq_scan_summaries_scan_agent UNIQUE (scan_id, agent)
+);
+```
+
+**Three changes Dev3 made relative to Dev2's original (confirmed)**:
+1. Added `test_verification` and `performance` to the `scan_issues.agent` CHECK. → **Applied in GCP.**
+2. Added the same values to the `scan_summaries.agent` CHECK. → Applied when scan_summaries is created.
+3. Added `scan_summaries.metrics jsonb` (nullable). **NULL = not measured (performance/security); a value = coverage was measured.** → Applied when scan_summaries is created.
+
+> Dev3's `persist.py` ensures scan_summaries exists on first run via `CREATE TABLE IF NOT EXISTS` (created only if missing). The FK target is the actual `scan_executions(id)`.
+
+### 11.2 Persistence Logic (UPSERT)
+
+```python
+def persist(scan_id: int, outputs: list[AgentOutput], inp=None):
+    # (Production) the scan_executions row has already been created by Dev1 → Dev3 adds child rows only
+    for out in outputs:
+        # Idempotent re-runs: clear this scan's existing issues, then INSERT again
+        delete scan_issues where scan_id = :scan_id and agent = out.agent
+        for iss in out.issues:
+            insert into scan_issues(scan_id, agent, severity, rule_id, file, line, message, suggestion) ...
+        # UPSERT totals + coverage
+        insert into scan_summaries(scan_id, agent, critical, major, minor, metrics)
+        values (...)
+        on conflict (scan_id, agent) do update set
+          critical = excluded.critical, major = excluded.major,
+          minor = excluded.minor, metrics = excluded.metrics
+```
+
+> **Local demo substitute**: The same structure can be demonstrated with **SQLite** (`dev3_demo.db`) so it runs without credentials. The UPSERT / `ON CONFLICT` SQL is written identically to Postgres → switching to production only requires replacing the connection.
+
+**GCP production path (`persist_pg`)**: Connects with psycopg2 using `POSTGRES_URL` from `.env`.
+- If `scan_summaries` does not exist, it is created once with `CREATE TABLE IF NOT EXISTS`.
+- The `scan_executions` row is **not created** (Dev1's responsibility) — only `scan_issues` INSERT + `scan_summaries` UPSERT for the given `scan_id`.
+- Tests run inside a **transaction with rollback** (synthetic user/execution rows are created, used and read back, then rolled back → zero contamination of real data or PII).
+- Signature: `persist_pg(scan_id, outputs, conn=None)` — when `conn` is injected, the caller controls the commit (enables test rollback).
+
+### 11.3 Data Contract — Reads ≠ Writes
+
+| Type | Data | Source / target | Method |
+|------|--------|-----------|------|
+| **READ** | `skill_level`, `tech_stack` | `developers` → `Dev3Input.developer` | Supplied in the input by Dev1 (Dev3 does not SELECT directly) |
+| READ (△) | `previous_pr_issues` | `mistake_patterns` / `pr_reviews` → `Dev3Input.context` | Lower priority; deferred in the MVP |
+| **WRITE** | Individual issues | `scan_issues` | INSERT |
+| WRITE | Totals + coverage | `scan_summaries` | UPSERT (scan_id, agent) |
+| WRITE | Execution log | `agent_traces` | INSERT |
+
+> Dev3 **does not create** `scan_executions` — Dev1 creates one per PR and includes the `scan_id` in the input. Dev3 adds only child rows under that ID. Long-term accumulated patterns (`mistake_patterns`) are **owned by Dev5**.
+
+---
+
+## 12. Tracing — `tracing.py`
+
+**Division of responsibility**: Deep tracing (LLM calls, tokens, call trees) is collected automatically by **LangSmith**. Postgres `agent_traces` stores **one summary row only** (no duplicate storage).
+
+### 12.1 `agent_traces` — Matched to the Actual GCP Schema (No ALTER Required)
+
+**Actual GCP columns** (verified 2026-05-28): `trace_id text NOT NULL`, `task_id uuid` (nullable), `agent_name text`, `doc_id uuid` (nullable), `status text`, `started_at`, `ended_at`, `execution_ms int`, `error_message text`, `created_at`, `input_summary text`, `output_summary text`.
+
+> The draft design proposed adding a `scan_id` column, but logging uses only the existing columns, **with no ALTER to the shared table** (to minimize risk). Implementation: `tracing.log_trace_pg(conn, ...)`.
+> - `task_id` is a **uuid type** → stored in the column if it is a uuid string; **if it is not a uuid (e.g., `"demo-001"`), it is left NULL** and the original value is preserved in `output_summary`.
+> - Because there is no dedicated `scan_id` column, it is **embedded in `output_summary` as JSON text: `{"scan_id":42,"task_id":...,"dev3_status":...}`**.
+> - `doc_id` is left empty (NULL, since Dev3 tracks PRs).
+> - **Note on the status CHECK (verified in practice)**: GCP `agent_traces.status` allows only `running` / `success` / `fail` / `review` → **Dev3's `partial_fail` is not an allowed value.** It is therefore mapped `partial_fail → 'success'`, and the original status is preserved in `error_message` (cause) + `output_summary.dev3_status`. `execution_ms` has a CHECK of `>= 0`.
+
+Columns populated by Dev3: `trace_id`, `task_id`, `agent_name` (test_verification/performance), `status` (success/partial_fail/fail), `started_at`, `ended_at`, `execution_ms`, `error_message`, `output_summary` (summary including scan_id).
+
+- One row per agent is recorded for every run. Detectors that partially failed are recorded in `error_message`.
+- LangSmith is integrated via the `LANGCHAIN_API_KEY` environment variable (without a key, only Postgres logging is performed).
+
+---
+
+## 13. Validation Layer — `validation/eval.py`
+
+What the PRD calls the "coverage accuracy / false alarm tracking agent" is, in substance, **answer-key labels (golden) + a comparison script**.
+
+```
+Answer-key labels (expected_output.json) vs. actual agent output
+  → matched on the key (rule_id, file, line)
+  - true_positive : expected ∩ output
+  - false_negative: expected − output (missed)
+  - false_positive: output − expected (false alarm)
+  - banned violation: a must_NOT_appear file appears in the output (e.g., a file outside the diff)
+  - recall           = TP / number expected
+  - false_alarm_rate = FP / number output
+  - coverage accuracy = measured metrics vs. expected metrics
+  - passed = (FN==0 and FP==0 and violations==0)
+```
+
+- Run regression checks with a single command, `py validation/eval.py`, after every code change.
+- **`eval.py` must always call `main.run(inp, repo_path=..., store=False)`** — using the default `store=True` would accumulate dummy data in the DB with every test.
+- Results are recorded to a LangSmith dataset/eval → if the false alarm rate exceeds the threshold (>10%), the prompt/rule improvement loop is triggered.
+
+---
+
+## 14. Self-Verification, Retries and Safety Nets (Three Layers)
+
+> Premise: Dev3 is **not** LangGraph (no HITL or conditional branching). Because it uses an `asyncio` parallel structure, it has a three-layer safety net that **self-corrects within the time budget** without human intervention.
+
+### Layer 1 — Self-Correction Inside Detectors
+| Mechanism | Behavior | Initial value (settings) |
+|------|------|----------------|
+| LLM output retry | Pydantic validation fails → feed the error back to the LLM and retry | Up to 2 times |
+| AST ↔ LLM cross-check | AST detects a candidate → ask the LLM "Is this real?" → exclude if not | — |
+| Confidence downgrade | Discard or downgrade to Minor when LLM confidence is low | `< 0.7` |
+
+### Layer 2 — Pipeline Safety Nets
+| Mechanism | Behavior |
+|------|------|
+| `return_exceptions=True` | The others survive even if one detector fails |
+| Per-detector timeouts | Each detector limited with `asyncio.wait_for` |
+| Coverage fallback | Dependencies fail → retry → if it still fails, honestly report "unable to measure" (no number manipulation) |
+| `partial_fail` logging | Failed detectors are recorded in `agent_traces.error_message` |
+
+### Layer 3 — Post-Hoc Self-Assessment (The Substance of the Validation Agent)
+| Mechanism | Behavior | Initial value |
+|------|------|--------|
+| False alarm rate / accuracy measurement | Grade against labeled samples (LangSmith Eval) | — |
+| Improvement loop | Improve prompts/rules when the false alarm rate exceeds the threshold | False alarm rate > 10% |
+
+---
+
+## 15. Timeout / Partial Failure Strategy
+
+| Level | Limit | Handling |
+|------|------|------|
+| Entire agent | 30 seconds (non-functional requirement) | If exceeded, Dev1 excludes that agent's results |
+| Individual detector | Allocated (e.g., coverage 15s, each LLM call 8s) | `asyncio.wait_for` |
+| Docker execution | `timeout` + forced container termination | Guards against infinite-loop code |
+| Exception raised | `return_exceptions=True` | Replaced with an empty result + `partial_fail` logging |
+
+> The overall budget from PR submission to comment posting is **60 seconds** (four agents in parallel). The document pipeline is separate (30 seconds).
+
+---
+
+## 16. Severity Mapping Rules (Summary)
+
+```
+Line coverage < 80%         → Major   (TEST-001)
+N+1 query                   → Major   (PERF-002)
+O(n²)                       → Minor / O(n³)+ Major   (PERF-001)
+Missing edge cases          → Minor   (TEST-003)
+Function without tests      → Minor   (TEST-004)
+Suspected memory leak       → Minor / clear and severe → Major   (PERF-003)
+```
+> **Critical findings are rare in Dev3's domain** (security = Dev2). However, clear infinite loops and severe leaks are classified as Major.
+
+---
+
+## 17. Configuration Management — `config/settings.py`
+
+**No hardcoding.** All thresholds, timeouts and model names are managed here and tuned after real-world measurement.
+
+```python
+COVERAGE_THRESHOLD     = 0.80
+COMPLEXITY_MINOR_DEPTH = 2           # depth 2 → Minor
+COMPLEXITY_MAJOR_DEPTH = 3           # depth 3+ → Major
+DB_CALL_NAMES = {"query","execute","filter","get","all","first",
+                 "fetchone","fetchall","scalar","count"}
+
+# ── Timeouts (three tiers) ───────────────────────────
+AGENT_TIMEOUT_S      = 30    # Total Dev3 budget (Dev1 excludes this agent's results if 30 seconds is exceeded)
+COV_TIMEOUT_S        = 15    # pytest run limit (docker timeout wrapper) — within AGENT_TIMEOUT_S
+LLM_TIMEOUT_S        = 8     # Limit per LLM call — parallel within the gather, so not summed serially
+DOCKER_TIMEOUT_S     = 120   # Dedicated to requirements.txt pip install (a step separate from the pytest run)
+                              # pip install is not counted against the AGENT_TIMEOUT_S budget (preparation step)
+
+LLM_MODEL            = "gpt-4o-mini"   # or claude-sonnet-4-6
+LLM_MAX_RETRY        = 2
+LLM_CONFIDENCE_MIN   = 0.7
+FALSE_ALARM_THRESHOLD = 0.10
+SANDBOX_IMAGE        = "dev3-sandbox"
+```
+
+---
+
+## 18. Technology Stack / Dependencies
+
+| Purpose | Library |
+|------|-----------|
+| Data contracts | `pydantic>=2` |
+| Code structure analysis | `ast` (built-in) |
+| Diff parsing | `unidiff` (or a minimal implementation) |
+| Coverage | `pytest`, `pytest-cov` |
+| Isolated execution | Docker |
+| LLM | One of `langchain-openai` / `anthropic` / `google-generativeai` (structured output) |
+| DB | `psycopg` / `supabase` (production) · `sqlite3` (local demo) |
+| Tracing | LangSmith (`langsmith`, `LANGCHAIN_*` env) |
+
+Minimum `requirements.txt`: `pydantic>=2`, `pytest`, `pytest-cov`, `unidiff`. (LLM/LangSmith are enabled when keys are present.)
+
+---
+
+## 19. Implementation Order (Roadmap) — "Vertical, Starting from a Minimal Working Demo"
+
+Building every detector horizontally and integrating at the end pushes integration risk to the end. Instead, **drive a single N+1 case vertically from input to output** to validate the overall shape first, then slot the rest into the same framework.
+
+```
+Phase 1   Upfront alignment + contracts.py
+          - Agree with Dev1: scan_id + repo block in Dev3Input
+          - Confirm with Dev2: shared scan_issues/scan_summaries (agent extension, metrics column), joint sandbox build
+          - Lock contracts.py first
+
+Phase 1.5 🟢 Vertical slice (today's goal)
+          1 fixture → nplus1.py → diff_filter → assemble → "output N+1 issue JSON"
+
+Phase 2   Answer key (fixtures) + validation skeleton
+          - N+1 / O(n²) / missing edge cases / low coverage / clean code + answer-key labels (JSON)
+          - Include a fake coverage.json (so missing_funcs can be developed without Docker)
+          - validation/eval.py skeleton
+
+Phase 3   Remaining detectors (pure logic, no infrastructure)
+          - complexity.py / memory_leak.py / missing_funcs.py / edge_cases.py
+          - coverage.py "initial version (venv/subprocess)" (P0, pulled forward)
+
+Phase 4   Intersection filter + assembly
+          - filter/diff_filter.py / assemble/output.py
+
+Phase 5   Infrastructure hardening + completing parallelism
+          - prepare/repo.py (shallow clone) / prepare/sandbox.py (Docker isolation)
+          - main.py asyncio.gather(return_exceptions=True), six detectors in parallel
+
+Phase 6   Persistence + observability
+          - persist.py (scan_issues INSERT + scan_summaries UPSERT)
+          - tracing.py (LangSmith + agent_traces, including partial_fail)
+```
+
+**Realistic total timeline**: minimal working demo (N+1 + P0 coverage, venv without Docker) **2–3 days** / full set (six detectors + Docker + validation layer + LangSmith) **1–2 weeks**. The time goes not into "writing" but into **"running and fixing"** (Docker dependencies and timeouts, LLM prompt tuning).
+
+---
+
+## 20. Test Fixture Specification — `tests/fixtures/`
+
+The "target" that the validation layer grades against: samples with intentionally planted defects + answer-key labels.
+
+### 20.1 Sample PR Code (`sample_repo/src/posts.py`)
+```python
+def get_posts(post_ids):          # no tests → TEST-004
+    posts = []
+    for pid in post_ids:
+        post = db.query(f"SELECT * FROM posts WHERE id={pid}")  # N+1 → PERF-002
+        posts.append(post)
+    return posts
+
+def calc_discount(price, rate):   # the only tested function
+    return price * (1 - rate)
+
+def find_dups(items):             # nested loop O(n²) → PERF-001, no tests → TEST-004
+    result = []
+    for i in items:
+        for j in items:
+            if i == j: result.append(i)
+    return result
+```
+- `sample_repo/tests/test_posts.py` — tests only `calc_discount` (to induce low coverage; see below).
+- `sample_repo/src/old_utils.py` — a legacy N+1 not in the diff (verifies that the filter removes it).
+- `sample_pr.diff` — a unified diff that adds only `posts.py`.
+- `coverage.json` — for the pre-Docker phase (can be replaced by real measurements; written to match `coverage_line=0.20`).
+
+**Contents of `tests/test_posts.py` (induces 20% coverage — get_posts and find_dups untested)**:
+```python
+from src.posts import calc_discount
+
+def test_discount_basic():
+    assert calc_discount(100, 0.1) == 90.0
+
+def test_discount_zero():
+    assert calc_discount(0, 0.5) == 0.0
+```
+→ Only one function, `calc_discount` (2 lines), is executed. About 4 of 22 lines in total = roughly 18–20% line coverage.
+
+### 20.2 Answer-Key Labels (`expected_output.json`)
+```json
+{
+  "test_verification": {
+    "expected_issues": [
+      {"rule_id": "TEST-004", "file": "src/posts.py", "line": 4},
+      {"rule_id": "TEST-004", "file": "src/posts.py", "line": 16},
+      {"rule_id": "TEST-001", "file": "(전체)"}
+    ],
+    "expected_metrics": {"coverage_line": 0.20}
+  },
+  "performance": {
+    "expected_issues": [
+      {"rule_id": "PERF-002", "file": "src/posts.py", "line": 7},
+      {"rule_id": "PERF-001", "file": "src/posts.py", "line": 16}
+    ]
+  },
+  "must_NOT_appear": [
+    {"file": "src/old_utils.py", "reason": "Legacy code outside the diff → must be removed by the intersection filter"}
+  ]
+}
+```
+- One clean (defect-free) code sample is also included to verify **zero false positives**.
+
+---
+
+## 21. Agreements with Adjacent Teams (Checklist)
+
+| Counterpart | Item | Status |
+|------|------|------|
+| Dev1 | Add `scan_id` to `Dev3Input` (issued after the scan_executions row is created) | Agreed |
+| Dev1 | Add the `repo` block (`clone_url` / `commit_sha` / `language` / `test_command`) | Agreed |
+| Dev1 | Populate `developer` and `context.previous_pr_issues` from the DB and pass them in | Owned by Dev1 |
+| Dev2 | Extend the `scan_issues.agent` / `scan_summaries.agent` CHECK | Agreed |
+| Dev2 | Add `scan_summaries.metrics jsonb` | Agreed |
+| Dev2 | Joint build of the execution sandbox (Docker) | Under discussion |
+| Team | Add `task_id` / `scan_id` to `agent_traces` + make `doc_id` nullable | Agreement needed |
+| Dev4 | Aggregate the results of all four agents by a single `scan_id` | Agreed |
+
+---
+
+## 22. Non-Functional Requirements (Dev3-Related)
+
+| Item | Requirement |
+|------|----------|
+| Response time | PR → comment within 60 seconds (four agents in parallel). 30-second budget for Dev3 alone |
+| Traceability | Assign a `trace_id` to every run + LangSmith / `agent_traces` logging |
+| Safety | Third-party code is isolated in Docker (`--network none`, memory and CPU limits, timeouts) |
+| Integrity | When measurement is not possible, report "unable to measure" instead of fabricating numbers (hallucination prevention) |
+| Testing | Unit tests for each detector + validation-layer E2E (`eval.py`) are mandatory |
+| Extensibility | Detectors share a uniform `detect()` signature → easy to add or replace |
+
+---
+
+## 23. How to Run (Summary)
+
+```powershell
+cd backend\dev3
+py main.py                      # input → detection → filter → assembly → output (demo_output.json)
+py validation\eval.py           # grade against the answer-key labels (recall / false_alarm_rate / PASS)
+py persist.py                   # persist to DB + readback (local SQLite)
+py tracing.py                   # agent_traces logging + readback
+
+# Docker sandbox (real coverage measurement)
+docker build -t dev3-sandbox -f prepare\Dockerfile.sandbox .
+py prepare\sandbox.py
+```
+The LLM detectors (edge_cases, and the confirmation step in complexity/memory_leak) are enabled automatically when `OPENAI_API_KEY` (or `ANTHROPIC_API_KEY` / `GOOGLE_API_KEY`) is set. LangSmith uses `LANGCHAIN_API_KEY`.
+
+---
+
+## 24. Input Scope Decision — How Much Code to Receive for Coverage (Resolved)
+
+**Problem**: Coverage cannot be measured from a diff alone (imports, definitions and test files are missing, so nothing can be executed). How much should be received?
+
+**Principle — two separate scopes**:
+- **Execution scope = the entire repository** (source + tests + runtime environment). Coverage asks "which lines ran when the tests were actually executed", so everything is required.
+- **Reporting scope = changed functions + 1 hop** (diff intersection filter). Legacy code is left alone.
+
+**Method of receipt (confirmed)**:
+| Approach | What is received | Dev3 behavior | MVP |
+|---|---|---|---|
+| **A. Shallow clone (confirmed / default)** | `repo{clone_url, commit_sha, test_command}` | clone → checkout(sha) → Docker `pytest --cov` | ⭕ |
+| B. Delegate to CI results (fallback) | Dev1/CI provides `coverage.json` | **Performs a shallow clone** (skips Docker pytest) + parses coverage.json | △ |
+
+> **Note on Option B**: Even when only coverage.json is received, performance analysis (AST) must read the source directly, so **the shallow clone is still performed under Option B**. Only the step of running pytest inside Docker is skipped.
+
+→ The input `repo` block is required. `commit_sha` ensures an exact checkout of the PR state. Both approaches produce the same `(cov_issues, metrics)` interface.
+→ **Performance analysis (N+1, complexity, leaks) requires no execution** — it is purely static AST analysis of the cloned source. In other words, **the clone is needed "because of coverage"**, and performance analysis reuses the same source (a by-product).
+
+---
+
+## 25. Dev4 Output ↔ GCP DB Column Mapping + Additional Output
+
+DB = **GCP Cloud SQL (PostgreSQL)**. Which columns Dev3's JSON is stored in, plus the fields added at persistence time.
+
+### 25.1 `issues[]` → `scan_issues` (one issue = one row)
+| AgentOutput.issues[] | scan_issues column | Notes |
+|---|---|---|
+| — | `id` | DB auto (GENERATED) |
+| (input scan_id) | `scan_id` | Value provided by Dev1, injected by persist |
+| agent | `agent` | test_verification / performance |
+| severity | `severity` | |
+| rule_id | `rule_id` | |
+| file | `file` | |
+| line | `line` | |
+| message | `message` | |
+| suggestion | `suggestion` | |
+| — | `similar_issues` | INSERTed with the default `'[]'`; Dev5 UPDATEs it after pattern aggregation — whether to pre-aggregate identical rule_ids within the same scan will be decided when Dev5 is extended |
+
+### 25.2 `summary` + `metrics` → `scan_summaries` (scan × agent = one row, UPSERT)
+| AgentOutput | scan_summaries column |
+|---|---|
+| summary.critical/major/minor | `critical` / `major` / `minor` |
+| metrics | `metrics` (jsonb); NULL for performance |
+| (input scan_id, agent) | `scan_id`, `agent` (UNIQUE) |
+
+### 25.3 Output "Additionally Generated" at Persistence Time (Not in the JSON, but Stored in the DB/Traces)
+- `scan_executions`: one row per PR (**created and owned by Dev1**). `scanned_at` = now() is set automatically when the row is created. `execution_ms` (total scan duration) is UPDATEd by Dev1 after all four agents complete — **Dev3 does not touch this column.**
+- `scan_issues.id` / `similar_issues`.
+- One `agent_traces` row: trace_id, status, started/ended_at, execution_ms (§26) — per-agent Dev3 durations are recorded here.
+- LangSmith: tokens, latency and the LLM call tree (automatic).
+
+→ **Dev4 receives only the two JSON documents directly**, but **the DB holds richer data** (execution time, totals, traces, similar issues). Dev4 joins on `scan_id` to read the results of all four agents at once.
+
+---
+
+## 26. LangSmith Harness — `harness.py` / `tracing.py`
+
+**Division of responsibility**: LangSmith = deep tracing (LLM calls, tokens, call trees) + eval datasets / `agent_traces` (Postgres) = one summary row. **No duplicate storage.**
+
+### 26.0 Run Hierarchy (Design Principle)
+
+In the LangSmith UI, the analysis of a single PR must appear as one tree. `main.run()` is a `chain`-type parent run, and each detector is grouped under it as a child run. Without a key, everything is a no-op and behavior is unaffected.
+
+```
+main.run()  [chain, metadata: task_id·scan_id·pr_id]
+├── coverage.measure()        [tool]
+├── nplus1.detect()           [tool]
+├── complexity.detect()       [tool]
+│   └── _llm_call()           [llm]   ← AST suspects → LLM confirms (opt-in)
+├── missing_funcs.detect()    [tool]
+├── edge_cases.detect()       [tool]  (opt-in)
+│   └── _llm_call()           [llm]
+└── memory_leak.detect()      [tool]  (opt-in)
+    └── _llm_call()           [llm]
+```
+
+### 26.1 `harness.py` — Instrumentation + Evaluation Entry Point
+
+**Design principle**: Decorators are applied at module import time. Passing runtime values such as `task_id` / `scan_id` in the form `@instrument(task_id=inp.task_id)` is impossible (`inp` does not exist yet). Instead, a **parent run context** is opened at the `main.run()` entry point, and the child detector runs inherit it automatically.
+
+```python
+import os
+from langsmith import traceable
+
+def instrument(name: str, run_type: str = "tool"):
+    """Wraps a detector/LLM call in a LangSmith run. Returns the original function unchanged if no key is set.
+    task_id, scan_id and pr_id are inherited automatically from the parent run context of main.run().
+    (Decorators are applied at definition time → runtime values cannot be injected directly.)
+    """
+    def deco(fn):
+        if not os.getenv("LANGCHAIN_API_KEY"):
+            return fn
+        return traceable(name=name, run_type=run_type)(fn)
+    return deco
+
+# Usage example (detector — applied at definition time):
+#   @instrument("nplus1")
+#   def detect(repo_path, changed): ...
+#
+# Usage example (internal LLM call):
+#   @instrument("complexity_llm", "llm")
+#   def _llm_call(source): ...
+#
+# main.run() entry point — wrapping it in a parent context links all child runs automatically:
+#   import langsmith
+#   with langsmith.trace("dev3_analysis", run_type="chain",
+#                        metadata={"task_id": inp.task_id,
+#                                  "scan_id": inp.scan_id,
+#                                  "pr_id":   inp.pr_id}):
+#       ...  # @instrument detectors inside this block are grouped automatically as child runs
+```
+
+**`_safe` and partial_fail**: When `_safe` catches an exception and returns `[]`, the LangSmith run appears successful. `_safe` therefore attaches a `partial_fail` tag to the current run tree to make the failure explicit. Without a key, only the existing `print` is used.
+
+### 26.2 Eval Structure (`validation/eval.py` ↔ LangSmith)
+
+```
+fixtures/expected_output.json          ← answer-key labels (input + expected)
+        │
+LangSmith dataset "dev3-golden"       ← uploaded (once initially, or when fixtures change)
+        │
+evaluate(target=main.run, data="dev3-golden", evaluators=[...])
+  ├── recall_evaluator         : TP / number expected
+  ├── false_alarm_evaluator    : FP / number output → warn above 0.10
+  ├── coverage_error_evaluator : |measured − expected| ≤ 0.01
+  └── banned_file_evaluator    : must_NOT_appear violation = immediate fail
+```
+
+- Results are recorded automatically in the "Experiments" tab of the LangSmith UI.
+- `py validation/eval.py --upload-dataset`: uploads fixtures → LangSmith dataset.
+- `py validation/eval.py`: local grading only (works without a key; uploads results when a key is present).
+- **Coverage accuracy / performance false alarm evaluation**: exceeding `settings.FALSE_ALARM_THRESHOLD` (0.10) triggers the prompt/rule improvement loop.
+
+### 26.3 `tracing.py` — One Summary Row (Implemented)
+- One row per agent: trace_id, agent_name, task_id, scan_id, status (success/partial_fail/fail), started/ended_at, execution_ms, error_message.
+- **No duplicate storage** with LangSmith: Postgres holds only one aggregate row; tokens and the LLM call tree are handled exclusively by LangSmith.
+
+### 26.4 env
+```
+LANGCHAIN_API_KEY=...        # if set, LangSmith tracing + eval; otherwise tracing.py (Postgres) only
+LANGCHAIN_PROJECT=dev3
+```
+
+---
+
+*End of the Dev3 integrated build specification. With this document and `contracts.py`, any module can be implemented independently, in any order.*
+```
+
+---
+
+<!-- Korean original below -->
+
 # Dev3 — 테스트 검증 + 성능 분석 에이전트 · 통합 설계서 (Build Spec)
 
 > **이 문서의 목적**: 이 문서 **하나만** 읽고 Dev3 모듈 전체를 처음부터 구현할 수 있도록, 기획·기술·기능·워크플로우·데이터 계약을 모두 담은 단일 소스(Single Source of Truth).

@@ -1,5 +1,131 @@
 # Frontend Integration Spec — dev3 http_adapter
 
+> Written: D4 (2026-06-12). Results of the Phase 1 read-only analysis.
+
+## m1 → m3 Call Contract (Source of Truth)
+
+**File**: `Code-Shepherd/backend/m1/app/clients/module_clients.py`
+
+| Item | Value |
+|---|---|
+| URL | `POST http://m3:8004/review` (env: `M3_URL=http://m3:8004`) |
+| Authentication | None (internal Docker network) |
+| Timeout | 60 seconds |
+
+### Request — M3ReviewRequest
+```json
+{
+  "task_id": "uuid-string",
+  "pr_id": "string",
+  "repository": "owner/repo",
+  "pr_number": 123,
+  "static_analysis": null,
+  "security_scan": null,
+  "test_verification": null,
+  "performance": null,
+  "developer": {"id": "string", "skill_level": "junior"},
+  "trace_id": null
+}
+```
+
+### Response — M3ReviewResponse
+```json
+{
+  "task_id": "string",
+  "pr_id": "string",
+  "verdict": "lgtm|rework|escalate",
+  "comment_posted": true,
+  "comment_url": "https://github.com/.../...",
+  "persisted": true
+}
+```
+
+## Frontend → m3 Query Contract (GET)
+
+**File**: `Code-Shepherd/frontend/src/lib/api.ts` (`m3Client`)  
+**BaseURL**: `VITE_M3_API_URL` (default: `/m3-api` → `http://m3:8004`)
+
+```
+GET /review/{owner}/{repo}/{pr_number}
+```
+
+**Response** (the format rendered by ReviewPage.tsx; user-facing text is generated in Korean and shown here in English):
+```json
+{
+  "found": true,
+  "verdict": "lgtm|rework|escalate|null",
+  "verdict_reason": "2 Major issues ≥ threshold of 2 → changes requested",
+  "comment": "## 🔍 Code Review Agent Results\n...",
+  "issues": [
+    {
+      "severity": "Major",
+      "file": "src/api.py",
+      "line": 42,
+      "message": "...",
+      "rule_id": "CONV-API-001",
+      "suggestion": "...",
+      "rag_context": "...",
+      "source_url": "corpus/conv_api.md"
+    }
+  ],
+  "rich_issues": [
+    {
+      "agent": "dev3",
+      "severity": "Major",
+      "keyword": "Synchronous HTTP call",
+      "sub_category": "CONV-API-001",
+      "code_context": "+    response = requests.get(url)",
+      "code_snippet": "async def fetch_data():\n    ...",
+      "suggestion": "Replace with httpx.AsyncClient",
+      "name_of_function": "fetch_data",
+      "programming_language": "python",
+      "framework": null
+    }
+  ]
+}
+```
+
+## Mapping to Frontend Render Components
+
+| dev3 output field | Frontend data-testid | Rendered content |
+|---|---|---|
+| verdict | `review-verdict` | VerdictBadge (LGTM/REWORK/ESCALATE) |
+| comment_md | `review-comment` | Full Markdown comment |
+| issues[i] | `issue-row-{i}` | severity, file, line, message, rule_id |
+| issues[i].rag_context | `issue-rag-{i}` | Quotation of the internal rule |
+| rich_issues[i] | `review-rich-{i}` | Function name, keyword, code snippet |
+| verdict_reason | `review-verdict-reason` | One-line rationale for the verdict |
+
+## dev3 Verdict Mapping
+
+| dev3 ReviewOutput | m3 verdict |
+|---|---|
+| A violation among the findings | `rework` |
+| gap_report present (guideline gap) | `escalate` |
+| No findings | `lgtm` |
+
+## Summary of Prerequisites
+
+- **Authentication**: none on the m1→m3 path. JWT is optional for direct frontend→m3 calls.
+- **WebSocket**: none. Everything is HTTP request/response.
+- **Diff source**: M3ReviewRequest contains no diff → fetched directly from the GitHub API (`GITHUB_TOKEN` required).
+- **Port**: 8004 (inherited from the existing m3 port).
+- **CORS**: `localhost:5173` allowed (the frontend Vite dev server).
+
+## Drop-In Relationship with the Existing m3 Service
+
+`src/adapters/http_adapter.py` is a drop-in replacement for the existing `Code-Shepherd/backend/m3/app/main.py`.
+- The same two endpoints: `POST /review`, `GET /review/{owner}/{repo}/{pr_number}`
+- The same port: 8004
+- Identical input/output schemas (M3ReviewRequest / M3ReviewResponse)
+- Only the internal implementation is replaced with the dev3 pipeline
+
+---
+
+<!-- Korean original below -->
+
+# Frontend Integration Spec — dev3 http_adapter
+
 > 작성: D4 (2026-06-12). 1단계 읽기 전용 분석 결과.
 
 ## m1 → m3 호출 계약 (정본)

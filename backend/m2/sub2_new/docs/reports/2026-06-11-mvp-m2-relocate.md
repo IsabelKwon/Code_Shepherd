@@ -1,3 +1,30 @@
+# Interim Report — 2026-06-11 Relocation of mvp_m2
+
+## Summary of Changes
+- Moved `mvp_m2/` (root) → `backend/m2/mvp_m2/` (relocated under the backend module)
+- Restored the local-only entries in `.gitignore` (pj3_data, settings.local.json)
+
+## Interim Assessment
+| Item | Status | Notes |
+|------|------|------|
+| Feature completeness | 🟢 Complete | File move only; no code changes |
+| Tests written | 🟡 Partial | Existing tests retained |
+| Documentation updated | 🟢 Complete | |
+| No security issues | 🟢 | |
+
+## What Went Well
+- Organized mvp_m2 under the m2 module, unifying the directory structure
+
+## Areas for Improvement
+- None
+
+## Next Steps
+- Team review after merging into dev
+
+---
+
+<!-- Korean original below -->
+
 # 중간 보고서 — 2026-06-11 mvp_m2 위치 이동
 
 ## 변경 요약

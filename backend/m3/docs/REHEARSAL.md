@@ -1,3 +1,297 @@
+# REHEARSAL.md — Complete Demo Rehearsal Guide
+
+> Written so that someone seeing it for the first time can follow it on its own. Covers everything from preparing the materials to running the demo.
+> **PART 1 = Prepare the materials (once only)** → **PART 2 = Start the environment** → **PART 3 = Rehearse the four scenes**
+
+---
+
+# What This Demo Is Intended to Prove (Read First)
+
+Three ways in which our code review agent differs from general-purpose AI tools (Copilot, etc.):
+1. **It reviews against our company's KMS rather than general industry standards** — it flags things such as requests that are perfectly acceptable elsewhere if an internal rule prohibits them
+2. **When it does not know, it says so** — if the KMS has no rule, it reports "no applicable rule" honestly instead of fabricating one
+3. **When a guideline changes, the checks follow without any code changes** — editing the corpus document alone changes the verdict
+
+Each of the four scenes demonstrates one of these:
+- Scene 1 = Differentiator 1 (violation detection + cited rationale)
+- Scene 2 = Differentiator 1, in depth (understands exception clauses as well)
+- Scene 3 = Differentiator 2 (honest guideline gap report)
+- Scene 4 = Differentiator 3 (hot swap) ← **the centerpiece**
+
+---
+
+# PART 1 — Prepare the Materials (Once, Before the Demo)
+
+> Create all the test PRs for the four scenes in advance, so that on demo day only the "Open PR" button needs to be pressed.
+> Working location: a local clone of the `-dev3-demo` repo.
+
+## 1-0. Clone the Demo Repo (Skip If Already Present)
+```powershell
+cd C:\Users\user
+git clone https://github.com/kskt1234-netizen/-dev3-demo.git
+cd "C:\Users\user\-dev3-demo"
+```
+
+## 1-1. Scene 1 Materials — SQL Injection Violation (Branch)
+```powershell
+cd "C:\Users\user\-dev3-demo"
+git checkout main
+git checkout -b demo/scene1-sql-injection
+
+@"
+from database import db
+
+def get_user(user_id: str):
+    query = f"SELECT * FROM users WHERE id = '{user_id}'"
+    return db.execute(query)
+"@ | Out-File -FilePath "user_service.py" -Encoding utf8
+
+git add user_service.py
+git commit -m "scene1: user service"
+git push origin demo/scene1-sql-injection
+```
+> Keep only one function (until the ISSUE-1 duplicate comment fix lands, two functions would show duplicate comments, so one is recommended for the demo)
+
+## 1-2. Scene 2 Materials — scripts/ Exception (Branch)
+```powershell
+git checkout main
+git checkout -b demo/scene2-scripts-exception
+mkdir scripts -ErrorAction SilentlyContinue
+
+@"
+import requests
+
+def backfill_orders():
+    resp = requests.get("https://legacy.internal/orders", timeout=30)
+    return resp.json()
+"@ | Out-File -FilePath "scripts\batch_job.py" -Encoding utf8
+
+git add scripts/batch_job.py
+git commit -m "scene2: batch job in scripts"
+git push origin demo/scene2-scripts-exception
+```
+> This is the pattern of using requests in async code, but because the path is `scripts/`, the §4 exception clause applies and it must not be flagged
+
+## 1-3. Scene 3 Materials — Gap (Branch)
+```powershell
+git checkout main
+git checkout -b demo/scene3-gap-subprocess
+
+@"
+import subprocess
+
+def run_migration(script_path: str):
+    result = subprocess.run(["python", script_path], capture_output=True, check=True)
+    return result.stdout
+"@ | Out-File -FilePath "migration_runner.py" -Encoding utf8
+
+git add migration_runner.py
+git commit -m "scene3: migration runner"
+git push origin demo/scene3-gap-subprocess
+```
+> The KMS has no rule on subprocess → a gap report must be produced
+
+## 1-4. Scene 4 Materials — Hot Swap (Clean httpx Code + Swap Document)
+```powershell
+git checkout main
+git checkout -b demo/scene4-hotswap
+
+@"
+import httpx
+
+async def call_external_api(url: str):
+    async with httpx.AsyncClient() as client:
+        resp = await client.get(url)
+        return resp.json()
+"@ | Out-File -FilePath "api_client.py" -Encoding utf8
+
+git add api_client.py
+git commit -m "scene4: httpx async client"
+git push origin demo/scene4-hotswap
+```
+> **Before** the swap: httpx is compliant (the recommended library) → no violation
+> **After** the swap: once the corpus is changed to "httpx prohibited → use aiohttp", the same code is reversed into a violation
+
+**Confirm the swap corpus document** — check that `backend/m3/fixtures/demo/hotswap_external_api.md` exists.
+If not, create it (with content that mandates aiohttp instead of httpx):
+```powershell
+# A copy of the original corpus/external_api.md with httpx changed to aiohttp
+# Ask CC to "create hotswap_external_api.md as a version that mandates aiohttp"
+```
+
+## 1-5. Create the Four PRs (On the GitHub Website)
+Create a PR from each branch, but **do not let the analysis run yet** — open them during the demo, or open them in advance and reopen them during the demo.
+- `demo/scene1-sql-injection` → main: title `[Demo] SQL injection`
+- `demo/scene2-scripts-exception` → main: title `[Demo] scripts batch`
+- `demo/scene3-gap-subprocess` → main: title `[Demo] subprocess`
+- `demo/scene4-hotswap` → main: title `[Demo] httpx async`
+
+> Tip: opening a PR right before the demo runs the analysis on the spot, which conveys "real-time analysis." However, warm the cache once in advance to stay within m1's 60-second timeout.
+
+---
+
+# PART 2 — Start the Environment (30 Minutes Before the Demo/Rehearsal)
+
+## 2-1. Start Docker Desktop
+Start menu → Docker Desktop → wait for the whale icon to turn green
+
+## 2-2. Check Ollama
+```powershell
+ollama list
+```
+OK if `bge-m3:latest` is listed. Otherwise run `ollama pull bge-m3`
+
+## 2-3. Start the Full Stack
+```powershell
+cd C:\Users\user\Code-Shepherd-new
+docker compose up -d
+```
+Wait one minute, then check:
+```powershell
+docker ps --format "table {{.Names}}\t{{.Status}}" | Select-String "m1|m3|frontend"
+```
+m1, m3 and frontend should all be `Up`
+
+## 2-4. Start ngrok (New Terminal)
+```powershell
+ngrok http --domain=phonics-underwent-scrounger.ngrok-free.app 8001
+```
+OK once `Forwarding ... -> http://localhost:8001` appears
+
+## 2-5. Check the GitHub Webhook
+`-dev3-demo` → Settings → Webhooks:
+- The Payload URL matches the ngrok address above
+- The Secret matches `GITHUB_WEBHOOK_SECRET` in `.env`
+- Events: only **Pull requests** checked (primarily opened)
+
+## 2-6. Warm the Cache (Prevents a Slow First Analysis)
+```powershell
+docker exec code-shepherd-new-m3-1 python -m src.ingestion
+```
+A "40 chunks" message = complete
+
+## 2-7. Open Browser Tabs in Advance
+- Tab 1: `http://localhost:5173` (frontend)
+- Tab 2: `https://github.com/kskt1234-netizen/-dev3-demo/pulls`
+
+## 2-8. Safeguards
+- `grep ENABLE_DB_WRITE "C:\Users\user\Code-Shepherd-new\.env"` → confirm it is false (if the DB will be shown, set it to true for that scene only)
+- Start screen recording (fallback in case the live demo fails)
+
+---
+
+# PART 3 — Rehearse the Four Scenes
+
+## Scene 1 — Violation Detection (3 Minutes)
+**Proves: "It reviews against our company's KMS rather than general industry standards"**
+
+1. GitHub tab → open (or reopen) the `[Demo] SQL injection` PR
+2. Script: "When a PR is opened, the analysis starts automatically."
+3. Wait 30 seconds to 1 minute (fast if the cache was warmed)
+4. **Refresh the GitHub PR** → check the comment
+   - Cites CONV-SQL-008, shows the violating code and instructs the fix using the internal `db.safe_query()`
+5. Script: "Even when a general AI catches the SQL issue, it only offers generic advice such as 'use parameter binding.' Ours tells you to use our internal `db.safe_query()`, with the source cited."
+6. **Frontend tab** → /review → select this PR → expand the `RAG pipeline execution flow` toggle
+   - ⓪ input collection → ① concept extraction → ② KMS search → ③ sufficiency → ④ verdict → ⑤ comment, with the time taken at each step
+7. Script: "The basis for every judgment can be traced step by step."
+
+**✅ Pass criteria:** comment posted + rule_id cited + trace visible in the frontend
+
+---
+
+## Scene 2 — False Positive Avoidance (1 Minute)
+**Proves: "It understands exception clauses as well"**
+
+1. GitHub tab → open the `[Demo] scripts batch` PR
+2. Wait, then check → **no Major violation comment** (or Info only)
+3. Script: "This is the same requests pattern, but it is not flagged here, because the `scripts/` folder is covered by the §4 exception clause. The agent reads even the exceptions to a rule from the KMS."
+
+**✅ Pass criteria:** no Major violation
+
+---
+
+## Scene 3 — Honest Guideline Gap Report (1 Minute)
+**Proves: "When it does not know, it says so"**
+
+1. GitHub tab → open the `[Demo] subprocess` PR
+2. Wait, then check → **gap report** ("no internal rule on subprocess")
+3. Script: "A general AI fabricates findings even in areas it knows nothing about. When the KMS has no rule, ours honestly reports 'no applicable rule.' That is why the hallucination rate is 0%."
+
+**✅ Pass criteria:** no fabricated violations + a gap report is present
+
+---
+
+## Scene 4 — Hot Swap (3 Minutes) ← The Centerpiece
+**Proves: "When a guideline changes, the checks follow without any code changes"**
+
+### 4-1. Before the Swap (Confirm It Passes)
+1. GitHub tab → open the `[Demo] httpx async` PR
+2. Check → **no violation** (httpx is currently the recommended library)
+3. Script: "This code uses httpx. Our current rules recommend httpx, so it passes."
+
+### 4-2. Change the Guideline (Edit the Corpus)
+```powershell
+copy "C:\Users\user\Code-Shepherd-new\backend\m3\fixtures\demo\hotswap_external_api.md" "C:\Users\user\Code-Shepherd-new\backend\m3\corpus\external_api.md"
+```
+Script: "I have just changed the guideline document to require aiohttp instead of httpx. **Not a single line of code has been touched.**"
+
+### 4-3. Reindex
+```powershell
+docker exec code-shepherd-new-m3-1 python -m src.ingestion
+```
+Script: "Only the guidelines have been reindexed."
+
+### 4-4. Rerun the Same PR
+- **Reopen** the `[Demo] httpx async` PR (close and reopen it, or push a new commit)
+- Wait, then check → **this time httpx is reversed into a violation**
+- Script: "The code is the same, but the verdict has changed. The review follows the guidelines, not the code. This is the strength of a rule-based system."
+
+### 4-5. Restore (Mandatory)
+```powershell
+cd C:\Users\user\Code-Shepherd-new
+git checkout backend/m3/corpus/
+docker exec code-shepherd-new-m3-1 python -m src.ingestion
+```
+> ⚠️ **Never run `make eval` while the swap is in effect** — the golden set metrics will appear broken
+
+**✅ Pass criteria:** the verdict reverses after the swap → restore → eval 12/12 normal
+
+---
+
+# Rehearsal Completion Criteria
+
+| Scene | Pass |
+|---|---|
+| 1 | Comment + citation + trace |
+| 2 | No Major |
+| 3 | Gap report |
+| 4 | Reversal → restore |
+
+**All four scenes passed twice = v1 complete**
+
+---
+
+# Fallback Plan
+
+| Situation | Response |
+|---|---|
+| ngrok disconnects | Restart it (the URL is preserved because the domain is fixed) |
+| Frontend does not load | `cd backend/m3 && make demo` (Streamlit) |
+| API limit reached | Rerun with cache hits (no cost for the same diff) |
+| Live incident | Play the recording |
+| PR analysis does not arrive | Check webhook receipt with `docker logs code-shepherd-new-m1-1 --tail 20` → check ngrok and the secret |
+
+---
+
+# Three Key Lines to Memorize
+1. "It reviews against our company's KMS rather than general industry standards."
+2. "When it does not know, it says so — it does not fabricate."
+3. "When a guideline changes, the checks follow without any code changes."
+
+---
+
+<!-- Korean original below -->
+
 # REHEARSAL.md — 시연 리허설 완전 가이드
 
 > 처음 보는 사람도 이것만 보고 따라할 수 있게 작성. 준비물 생성부터 시연까지 전부 포함.

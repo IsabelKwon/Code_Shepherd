@@ -1,3 +1,45 @@
+# Vendoring Snapshot of the m3 Detectors (Frozen Fork)
+
+**Copied on**: 2026-06-12
+**Source**: `backend/m3/test-performance-agent/`
+**Source commit SHA**: `87b1d1af` (2026-06-08, "fix(m3): /review 500 — contracts 동명 충돌 sys.path 순서 강제" — enforce sys.path order to resolve the contracts name collision)
+**Branch**: `feature/module2-static-security`
+
+---
+
+## What This Is
+
+Because m3 plans to reimplement its folder, calling the m3 service endpoints (`/verify/tests`, `/analyze/performance`)
+as a client could break. **The current m3 detector logic has therefore been copied (forked) into the m2 tree**
+so that m2 owns its own copy. However the m3 folder changes from here on, m2 is not affected.
+
+## Status
+
+- **Only the snapshot has been frozen** — it is **not yet connected (wired)** to the m2 orchestrator.
+- The connection is made in Phase 2 of `m2_orchestrator_plan.md`.
+- This directory is structured to **be used as a sys.path root** (the same as the m3 original). There is no top-level `__init__.py`,
+  and the internal modules keep top-level imports such as `from contracts import ...` and `from performance import ...`.
+
+## Scope of the Copy
+
+Included: `contracts.py main.py harness.py tracing.py persist.py`
+      `assemble/ config/ conventions/ enrich/ filter/ performance/ prepare/ rag/ test_verification/ validation/`
+Excluded: `tests/ docs/ demo_showcase.py showcase_issues.json __pycache__/`
+
+## Notes for the Phase 2 Connection (Summary)
+
+- **Name collision**: m2 `app/contract.py` ↔ vendored `contracts.py` → namespace/sys.path isolation is required.
+- **Start with the lightweight ones**: `performance/complexity` and `performance/nplus1` do not require Docker.
+  `test_verification/coverage` requires a Docker sandbox → last, and optional.
+- **repo_path**: consider reusing `_materialize` (diff → file restoration) in m2 `analyzer.py` to avoid a git clone.
+- **Dependencies**: add to `m2/pyproject.toml` only the packages required by the detectors actually used.
+
+> To restore the original: `git show 87b1d1af:backend/m3/test-performance-agent/<path>`
+
+---
+
+<!-- Korean original below -->
+
 # m3 탐지기 vendoring 스냅샷 (frozen fork)
 
 **복사일**: 2026-06-12

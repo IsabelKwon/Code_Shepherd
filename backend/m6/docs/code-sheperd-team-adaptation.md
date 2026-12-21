@@ -1,3 +1,427 @@
+# code-sheperd-team-adaptation.md — Guidelines for Applying the UI to the Code-Sheperd-Team Project
+
+> An **execution plan** for implementing the knowledge graph pipeline UI under `frontend/src/pages/graph/`
+> while **preserving the existing folder structure** of Code-Sheperd-Team.
+
+---
+
+## Context
+
+Integrate the automated knowledge graph extraction pipeline UI into the Code-Sheperd-Team project.
+Replace the current `pages/graph/Placeholder.tsx` entry point with the actual UI, and reuse the existing `components/`, `hooks/`, `contexts/` and other folders.
+
+---
+
+## 1. Current Folder Structure (Preserved)
+
+```
+frontend/src/
+├── App.tsx                          # router entry point
+├── main.tsx
+├── index.css
+├── vite-env.d.ts
+│
+├── components/                      # existing shared components
+│   ├── (existing components)
+│   └── graph/                       # 🆕 knowledge graph components
+│       ├── atoms/
+│       ├── molecules/
+│       └── organisms/
+│
+├── contexts/                        # existing React Contexts
+│
+├── hooks/                           # existing hooks
+│   └── graph/                       # 🆕 knowledge graph hooks
+│       ├── usePipelineSSE.ts
+│       ├── useStagingApproval.ts
+│       ├── useGraphMerge.ts
+│       └── useToast.ts
+│
+├── layouts/                         # existing layouts
+│
+├── lib/                             # existing utilities
+│
+├── pages/
+│   └── graph/                       # entry point
+│       ├── KnowledgePipeline.tsx    # 🆕 replaces Placeholder
+│       ├── index.ts
+│       └── (future subpages)
+│
+├── types/                           # existing types
+│   └── graph/                       # 🆕 knowledge graph types
+│       ├── pipeline.ts
+│       ├── staging.ts
+│       └── graph.ts
+│
+├── test/                            # existing tests
+│
+└── (other existing files)
+```
+
+---
+
+## 2. New Folders & Files (Minimal Set)
+
+### 2.1 Component Layer (components/graph/)
+
+```
+components/graph/
+├── atoms/
+│   ├── StatusDot.tsx
+│   ├── Badge.tsx
+│   └── Button.tsx
+│
+├── molecules/
+│   ├── PipelineStepIndicator.tsx
+│   ├── DuplicateDocumentModal.tsx
+│   ├── DiffSummaryCard.tsx
+│   └── MetadataLearnModal.tsx
+│
+└── organisms/
+    ├── ApprovalPanel.tsx
+    ├── ConceptInspector.tsx
+    ├── TopologyViewer.tsx
+    └── LogConsole.tsx
+```
+
+### 2.2 Hooks (hooks/graph/)
+
+```
+hooks/graph/
+├── useToast.ts
+├── usePipelineSSE.ts
+├── useStagingApproval.ts
+├── useGraphMerge.ts
+└── useDocumentInput.ts
+```
+
+### 2.3 Types (types/graph/)
+
+```
+types/graph/
+├── pipeline.ts         # PipelineState, StepStatus
+├── staging.ts          # StagingConcept, DiffSummary
+└── graph.ts            # GraphNode, GraphEdge
+```
+
+### 2.4 Services (lib/graph/ or a New services/ Folder)
+
+```
+lib/graph/
+├── api.ts                   # axios instance setup
+├── pipelineService.ts       # pipeline API
+├── stagingService.ts        # HITL API
+├── graphService.ts          # topology API
+└── documentService.ts       # document API
+```
+
+### 2.5 Constants (lib/graph/)
+
+```
+lib/graph/
+├── colors.ts                # color tokens
+├── endpoints.ts             # API paths
+└── steps.ts                 # definition of the five pipeline stages
+```
+
+---
+
+## 3. Execution Checklist (11 Steps, 2–3 Weeks)
+
+### Step 1: Preparation (1 Day)
+```
+[ ] 1.1 Create the types/graph/ folder + write pipeline.ts, staging.ts, graph.ts
+[ ] 1.2 Write the constants files: colors.ts (color tokens), steps.ts (five stages)
+[ ] 1.3 Skeleton for pages/graph/KnowledgePipeline.tsx (state machine outline only)
+```
+
+### Step 2: Atoms (2 Days)
+```
+[ ] 2.1 components/graph/atoms/StatusDot.tsx
+[ ] 2.2 components/graph/atoms/Badge.tsx (DomainBadge + ActionBadge)
+[ ] 2.3 components/graph/atoms/Button.tsx
+[ ] 2.4 Consider reusing the existing Button component, if there is one
+```
+
+### Step 3: Molecules (3 Days)
+```
+[ ] 3.1 components/graph/molecules/PipelineStepIndicator.tsx
+[ ] 3.2 components/graph/molecules/DuplicateDocumentModal.tsx
+[ ] 3.3 components/graph/molecules/DiffSummaryCard.tsx
+[ ] 3.4 components/graph/molecules/MetadataLearnModal.tsx
+```
+
+### Step 4: Organisms 1 (3 Days)
+```
+[ ] 4.1 components/graph/organisms/ApprovalPanel.tsx
+[ ] 4.2 components/graph/organisms/ConceptInspector.tsx (confidence bar)
+[ ] 4.3 components/graph/organisms/LogConsole.tsx
+```
+
+### Step 5: Organisms 2 - TopologyViewer (3 Days)
+```
+[ ] 5.1 Install react-force-graph-2d (add to package.json)
+[ ] 5.2 lib/graph/nodeStyler.ts: getNodeStyle() function
+[ ] 5.3 components/graph/organisms/TopologyViewer.tsx (basic)
+[ ] 5.4 TopologyViewer: add DRAFT dashed lines + legend
+```
+
+### Step 6: Services & API (2 Days)
+```
+[ ] 6.1 lib/graph/api.ts: axios instance + VITE_API_BASE
+[ ] 6.2 Implement lib/graph/{pipeline,staging,graph,document}Service.ts
+[ ] 6.3 Define any additional types needed in types/graph/
+```
+
+### Step 7: Hooks (2 Days)
+```
+[ ] 7.1 hooks/graph/useToast.ts (custom toast, 4 seconds)
+[ ] 7.2 hooks/graph/usePipelineSSE.ts (EventSource)
+[ ] 7.3 hooks/graph/useStagingApproval.ts (HITL state)
+[ ] 7.4 hooks/graph/useGraphMerge.ts (DRAFT merging)
+[ ] 7.5 hooks/graph/useDocumentInput.ts (URL input)
+```
+
+### Step 8: Layout & Page Assembly (2 Days)
+```
+[ ] 8.1 Consider reusing the existing layouts/DashboardLayout.tsx, if there is one
+[ ] 8.2 If a new DashboardLayout (3-column) is needed, place it in components/graph/layouts/
+[ ] 8.3 pages/graph/KnowledgePipeline.tsx: full state machine + component assembly
+[ ] 8.4 pages/graph/index.ts: export the entry point
+```
+
+### Step 9: Routing Changes (1 Day)
+```
+[ ] 9.1 App.tsx: connect the /graph route → pages/graph/KnowledgePipeline
+[ ] 9.2 Remove or redirect the existing /graph/placeholder
+[ ] 9.3 Test router navigation
+```
+
+### Step 10: Integration Testing (2 Days)
+```
+[ ] 10.1 Confirm the API endpoint connections
+[ ] 10.2 Full pipeline flow: URL input → Prescan → Extractor → HITL → complete
+[ ] 10.3 Check mobile responsiveness (Tailwind)
+[ ] 10.4 Browser compatibility
+```
+
+### Step 11: Finalization (1 Day)
+```
+[ ] 11.1 Clean up error messages and logging
+[ ] 11.2 Remove the Placeholder completely
+[ ] 11.3 Update the README (indicate that the m5 module is active)
+```
+
+---
+
+## 4. Compatibility with the Existing Code-Sheperd-Team Structure
+
+### 4.1 Reusing Existing Components
+
+```typescript
+// If an existing Button is available
+import { Button } from '@/components/Button'  // existing
+// Knowledge graph–specific Button
+import { Button as GraphButton } from '@/components/graph/atoms/Button'  // new
+
+// Extend it if needed, or wrap the existing one
+```
+
+### 4.2 Using Existing Hooks
+
+```typescript
+// Existing useContext, useState, etc. can be used
+// New hooks are kept separately under hooks/graph/
+import { useToast } from '@/hooks/graph/useToast'
+```
+
+### 4.3 Integrating with Existing Contexts
+
+```typescript
+// Integrate with existing contexts as needed
+// e.g. authentication context → token injected automatically into API calls
+```
+
+### 4.4 Existing lib Utilities
+
+```typescript
+// Set up axios in lib/graph/api.ts
+// Reuse other utilities in the existing lib (formatters, etc.)
+import { formatDate } from '@/lib/formatters'
+```
+
+---
+
+## 5. Verifying the Environment Configuration
+
+### 5.1 Check vite.config.ts
+
+```typescript
+// Should already be present:
+proxy: {
+  '/api': {
+    target: process.env.VITE_API_BASE || 'http://localhost:8001',
+    changeOrigin: true,
+  },
+}
+```
+
+### 5.2 Check the .env File
+
+```
+VITE_API_BASE=http://localhost:8001
+```
+
+### 5.3 Check Tailwind CSS
+
+```
+- Confirm that tailwind.config.js exists
+- Confirm the Tailwind directives in globals.css
+- Add custom colors if needed
+```
+
+### 5.4 TypeScript Configuration
+
+```
+- Check paths in tsconfig.json (@/* alias)
+- strict: true is recommended
+```
+
+---
+
+## 6. Coding Conventions (Aligned with the Existing Project)
+
+### 6.1 File Naming
+
+```
+- Components: PascalCase (StatusDot.tsx)
+- Hooks: camelCase with 'use' (usePipelineSSE.ts)
+- Constants: UPPER_SNAKE_CASE or camelCase
+- Types/interfaces: PascalCase (PipelineState.ts)
+```
+
+### 6.2 Consistent Folder Structure
+
+```
+- Components: components/[feature]/[atom/molecule/organism]/
+- Hooks: hooks/[feature]/
+- Types: types/[feature]/
+- Utilities: lib/[feature]/
+```
+
+### 6.3 Import Paths (Using Aliases)
+
+```typescript
+// ✅ Preferred
+import { StatusDot } from '@/components/graph/atoms/StatusDot'
+import { usePipelineSSE } from '@/hooks/graph/usePipelineSSE'
+import type { PipelineState } from '@/types/graph/pipeline'
+
+// ❌ Avoid
+import { StatusDot } from '../../../components/graph/atoms/StatusDot'
+```
+
+---
+
+## 7. Backend API Prerequisites
+
+### 7.1 Required Endpoints (Confirmed)
+
+```
+✓ POST   /api/documents
+✓ POST   /api/documents/check-duplicate
+✓ POST   /api/pipeline/trigger
+✓ GET    /api/pipeline/stream/{session_id}  (SSE)
+✓ GET    /api/staging/{session_id}
+✓ POST   /api/staging/{session_id}/approve
+✓ GET    /api/graph/topology
+```
+
+### 7.2 Response Formats (Reflected in the Type Definitions)
+
+```typescript
+// GET /api/pipeline/stream/{session_id}
+{
+  type: "step_update" | "log" | "heartbeat" | "finished",
+  agent?: string,
+  status?: string,
+  message?: string,
+  ts?: string
+}
+
+// GET /api/staging/{session_id}
+{
+  items: Array<{
+    id: string,
+    concept_name: string,
+    infer_action: "NEW" | "MERGE" | "RELATED_TO",
+    infer_confidence: number,
+    state: "DRAFT" | "APPROVED" | "COMMITTED"
+  }>
+}
+```
+
+---
+
+## 8. Milestones by Period
+
+| Period | Goal | Checklist |
+|------|------|-----------|
+| **Week 1** | Base setup + Atoms | Steps 1-3 |
+| **Week 2** | Molecules + Organisms | Steps 4-5 |
+| **Week 3** | Services + Hooks | Steps 6-7 |
+| **Weeks 3-4** | Integration & deployment | Steps 8-11 |
+
+---
+
+## 9. Caveats
+
+### 9.1 Conflicts with Existing Code
+
+```typescript
+// ❌ Avoid: overriding existing components
+// ✅ Preferred: isolate under components/graph/
+```
+
+### 9.2 SSE Buffering
+
+```
+When using an nginx proxy:
+the X-Accel-Buffering: no header is required
+```
+
+### 9.3 Rendering the DRAFT Graph
+
+```typescript
+// strokeDasharray cannot be applied via CSS
+// Draw directly with the Canvas API (react-force-graph-2d callback)
+ctx.setLineDash([5, 3]);
+```
+
+---
+
+## 10. Estimated Schedule
+
+```
+Start: 2026-06-13
+Phased delivery: 2–3 weeks
+Expected completion: 2026-06-27
+
+Flexibility: can be adjusted if the backend API is delayed
+```
+
+---
+
+## References
+
+- **Detailed components**: `ui-ux-spec.md`
+- **Guide for new projects**: `frontend-implementation-guide.md`
+- **Existing commits**: Code-Sheperd-Team Git log (for structural reference)
+
+---
+
+<!-- Korean original below -->
+
 # code-sheperd-team-adaptation.md — Code-Sheperd-Team 프로젝트 적용 지침
 
 > Code-Sheperd-Team의 **기존 폴더 구조를 유지**하면서 지식그래프 파이프라인 UI를 

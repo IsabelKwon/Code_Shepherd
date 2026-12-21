@@ -1,3 +1,98 @@
+# Integration Guide — Replacing m3 with dev3 in the Team Compose Stack
+
+> D5 (2026-06-12). Principle: **no changes to team files** — replace m3 by adding a single override file,
+> without touching docker-compose.yml, api-core, m0 or frontend. The contract matches the source of truth in `backend/_shared/shared/contracts.py` field by field
+> (verified in docs/INTEGRATION_READINESS.md G1).
+
+## 1. Build the Image
+
+```bash
+cd <dev3-repo-root>
+docker build -t dev3-m3:latest .
+```
+
+- The image contains code only (src/, contracts/, corpus/). **No .env, keys or index are included** (.dockerignore).
+
+## 2. Plug into the Team Compose Stack — Override File (No Changes to Team Files)
+
+**Add a new** `Code-Shepherd/docker-compose.override.yml`:
+
+```yaml
+services:
+  m3:
+    image: dev3-m3:latest
+    build: !reset null          # disables the team's m3 build settings
+    volumes:                    # replaces the team volumes — mounts only the index and cache
+      - <dev3-repo-root>/.chroma:/app/.chroma
+      - <dev3-repo-root>/.cache:/app/.cache
+    environment:
+      OLLAMA_BASE_URL: http://host.docker.internal:11434
+      ENABLE_DB_WRITE: "false"
+    command: uvicorn src.adapters.http_adapter:app --host 0.0.0.0 --port 8004
+```
+
+- `docker compose up -d m3` → m1 (`M3_URL=http://m3:8004`) and the frontend (`/m3-api`) **continue to work unchanged**.
+- To restore: delete the override file, then run `docker compose up -d m3`.
+- On a Linux host (not WSL), `extra_hosts: ["host.docker.internal:host-gateway"]` must be added
+  (Docker Desktop supports this automatically).
+
+## 3. Prepare the Index
+
+Volume mount (recommended): share the `.chroma`/`.cache` built on the host with `make reindex` as is.
+If there is no index, run once in the container:
+
+```bash
+docker exec <m3-container> python -m src.ingestion
+```
+
+For the hot-swap demo: edit the corpus on the host → `make reindex` → **restart the container** (refreshes the Chroma handle cache).
+
+## 4. .env Differences Between Direct Run and Docker (Switch via .env Only)
+
+| Variable | Direct run (local uvicorn) | Docker container |
+|---|---|---|
+| `OLLAMA_BASE_URL` | `http://localhost:11434` (default) | `http://host.docker.internal:11434` (Dockerfile ENV default) |
+| `EMBEDDING_PROVIDER` | `ollama` (default) / fallback `openai` | Same |
+| `ENABLE_DB_WRITE` | `false` (default) — no INSERTs during eval or development | `false` — `true` only during E2E verification |
+| The four keys, including `ANTHROPIC_API_KEY` | `.env` at the repo root | Injected via `env_file: .env` (not included in the image) |
+| `POSTGRES_URL` | Actual Cloud SQL URL (G3) | Same — the container connects to Cloud SQL directly |
+
+Caution: **explicitly setting** `OLLAMA_BASE_URL=http://localhost:11434` in `.env` **breaks the container**
+(env_file overrides the Dockerfile ENV). The default is sufficient for direct runs, so it is recommended not to put it in .env.
+
+## 5. Direct Run (Without Docker)
+
+```bash
+.venv/Scripts/uvicorn src.adapters.http_adapter:app --port 8004
+```
+
+If m1 is also started locally, set `M3_URL=http://localhost:8004`.
+
+## 6. Verify Operation
+
+```bash
+curl http://localhost:8004/health
+# {"status":"ok","adapter":"dev3"}
+curl -X POST http://localhost:8004/review -H "Content-Type: application/json" \
+  -d '{"task_id":"t1","pr_id":"4","repository":"kskt1234-netizen/-dev3-demo","pr_number":4}'
+```
+
+Response schema: M3ReviewResponse (task_id, pr_id, verdict, comment_posted, comment_url, persisted
+[+ optional trace — ignored by m1]).
+
+## 7. Known Constraints
+
+- m1 call timeout of 60 seconds: on an LLM cache miss the pipeline takes ~25–40 seconds — it passes, but with little margin.
+  Warming the cache with a rehearsal brings it under 5 seconds.
+- Diff source: M3ReviewRequest contains no diff, so it is fetched directly from the GitHub API using GITHUB_TOKEN.
+  Private repos require token permissions.
+- DB (review_issue) loading: enabled with ENABLE_DB_WRITE=true + an actual POSTGRES_URL + psycopg2-binary installed.
+  Mock verification is complete; the real DB is awaiting connection details (G3).
+
+---
+
+<!-- Korean original below -->
+
 # 통합 가이드 — 팀 compose에서 m3를 dev3로 교체
 
 > D5 (2026-06-12). 원칙: **팀 파일 무수정** — docker-compose.yml·api-core·m0·frontend를 건드리지 않고

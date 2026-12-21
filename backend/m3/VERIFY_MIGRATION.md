@@ -1,3 +1,142 @@
+# m3 Migration Verification Prompt
+
+Paste the content below as is into a new Claude Code session and run it.
+
+---
+
+## Prompt for Claude Code
+
+```
+I have just moved the three agent folders from Task-Link-clean into Code-Shepherd/backend/m3.
+Run every item in the checklist below in order, and mark each item as OK / FAIL / FIXED.
+If an item FAILs, fix it on the spot.
+
+Working directory: C:\Users\user\Desktop\Code-Shepherd\backend\m3
+
+────────────────────────────────────────
+## STEP 1. Check the Folder Structure
+────────────────────────────────────────
+Confirm that all of the following exist in the m3 root:
+
+Folders:
+- test-performance-agent/
+- pr-comment-agent/
+- webhook-gateway/
+- app/
+- alembic/
+- tests/
+
+Files:
+- pyproject.toml
+- Dockerfile
+- README.md
+
+────────────────────────────────────────
+## STEP 2. Check the Key Files Inside Each Agent Folder
+────────────────────────────────────────
+
+### Required in test-performance-agent/:
+- Folders: assemble, config, conventions, docs, enrich, filter, performance, prepare, rag, test_verification, validation, tests
+- Files: contracts.py, harness.py, main.py, persist.py, tracing.py, .env.example
+- In tests/: test_task1_contracts.py through test_task16_harness.py, and the fixtures/ folder
+
+### Required in pr-comment-agent/:
+- Files: aggregator.py, contracts.py, github_poster.py, llm_refiner.py, main.py
+- Folders: config/, tests/, validation/
+
+### Required in webhook-gateway/:
+- Files: gateway.py, registry.py, server.py
+- Folders: agents/, tests/
+
+────────────────────────────────────────
+## STEP 3. Check m3/tests/ (For Contamination)
+────────────────────────────────────────
+m3/tests/ must contain only these two files:
+- test_contract.py
+- __init__.py
+
+Any other file is a FAIL — move it to test-performance-agent/tests/.
+
+────────────────────────────────────────
+## STEP 4. Check pyproject.toml
+────────────────────────────────────────
+Read C:\Users\user\Desktop\Code-Shepherd\backend\m3\pyproject.toml and:
+
+Confirm that dependencies include all of the following:
+- fastapi
+- uvicorn
+- pydantic
+- psycopg2-binary
+- google-generativeai
+- sentence-transformers
+- pyyaml
+- langsmith
+
+Confirm that [tool.pytest.ini_options] contains:
+- pythonpath = ["."]
+- addopts = "-v --ignore=tests/fixtures"
+
+Add anything that is missing.
+
+────────────────────────────────────────
+## STEP 5. Check for Import Path Errors
+────────────────────────────────────────
+Read the following files and confirm that their import statements work
+relative to m3/test-performance-agent/ without relative paths:
+
+- test-performance-agent/main.py
+- test-performance-agent/persist.py
+- test-performance-agent/harness.py
+- test-performance-agent/assemble/output.py
+- test-performance-agent/rag/augment.py
+
+Criteria:
+- "from contracts import" → OK if contracts.py exists in the test-performance-agent/ root
+- "from config import" → OK if test-performance-agent/config/ exists
+- "from shared.contracts import" → this is specific to m3/app/, so it should not appear in test-performance-agent files
+- If any import starting with "from shared." appears in a test-performance-agent file, mark it as FAIL
+
+────────────────────────────────────────
+## STEP 6. Check for Unnecessary Files
+────────────────────────────────────────
+Delete the following files/folders if they exist in the m3 root or in an agent folder:
+- __pycache__/ (anywhere)
+- .pytest_cache/ (anywhere)
+- *.pyc files
+- .coverage files
+- demo_output.json
+- showcase_issues.json
+
+────────────────────────────────────────
+## STEP 7. Print the Final Tree
+────────────────────────────────────────
+Once all checks are complete, print the structure of the m3 folder in this format:
+
+m3/
+├── test-performance-agent/
+│   ├── assemble/
+│   ├── config/
+│   └── ... (subfolders only; omit files)
+├── pr-comment-agent/
+│   └── ...
+├── webhook-gateway/
+│   └── ...
+├── app/
+├── alembic/
+├── tests/
+│   ├── test_contract.py
+│   └── __init__.py
+├── pyproject.toml
+├── Dockerfile
+└── README.md
+
+At the end, summarize the result of each STEP as OK / FAIL / FIXED in a table.
+```
+
+---
+
+<!-- Korean original below -->
+
 # m3 마이그레이션 검증 프롬프트
 
 아래 내용을 새 Claude Code 세션에 그대로 붙여넣어서 실행하세요.

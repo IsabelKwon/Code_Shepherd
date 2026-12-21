@@ -1,3 +1,53 @@
+# 90-Minute Webhook Check — Final Go/No-Go Report
+
+Written: 2026-06-12 10:05 KST  
+Scope: the three pass criteria in brief §2.5
+
+---
+
+## Checklist Summary
+
+| Criterion | Result | Evidence |
+|---|---|---|
+| ① The payload includes the diff (or information from which the diff can be retrieved) | **PASS** | `GET /repos/{full_name}/pulls/{n}` with Accept: v3.diff → diff received correctly. `webhook_adapter.fetch_pr_diff()` verified. |
+| ② A PR comment POST using the PAT succeeds | **PASS** | `POST /issues/{n}/comments` → 201, comment_id returned. Probe mode completed E2E, and the comment was posted on a real PR. |
+| ③ The ngrok tunnel stays up for 30 minutes | **PASS** | Tunnel `dev3-webhook` → localhost:5000 started at 01:43:48 KST. As of 10:04:48 KST it has been **up for 8 hours 21 minutes** (exceeding the 30-minute requirement). Confirmed via the ngrok agent API: 7 connections, proto=https, addr=http://localhost:5000. |
+
+---
+
+## Implementation Status
+
+- `src/adapters/webhook_adapter.py`: HMAC-SHA256 signature verification, diff retrieval, file list retrieval, comment POST and --probe mode are all implemented. Included in commit `f745ae0`.
+- Public URL: `https://<your-ngrok-domain>.ngrok-free.dev` (free plan — the URL changes on every restart and must be re-registered right before the demo)
+- Note: a port 8001 tunnel (m1-orchestrator) also shares the same URL, a characteristic of the free plan's single shared domain. For the D4 demo, removing the port 8001 tunnel and running this one on its own is recommended.
+
+---
+
+## Recommendation: **GO**
+
+All three criteria PASS. In D4 (webhook integration), the full pipeline can be connected by replacing a single line with `src.graph.run_review()`.
+
+Scope of the D4 connection (agreed in advance):
+- Keep the `webhook_adapter.py` skeleton as is
+- Insert the `run_review()` call in the `if not PROBE_MODE:` block (stub code already exists)
+- Keep the registry/DB/pr-comment-agent code cut until V2
+
+---
+
+## Next Steps (D2 Main Session)
+
+1. `src/llm.py` — Anthropic client + disk cache + prompt caching
+2. `src/nodes/extract_concepts.py` — node ① (LLM → list of Concepts + query strings)
+3. `src/nodes/retrieve.py` — node ② (Chroma top-k search)
+4. `src/nodes/check_sufficiency.py` — node ③ (Command routing: proceed/requery/gap_report)
+5. `src/nodes/judge.py` — node ④ (generates the list of Findings)
+6. `src/nodes/compose_comment.py` — node ⑤ (Markdown comment + GapReport)
+7. `src/graph.py` — LangGraph assembly + the `run_review()` entry point
+
+---
+
+<!-- Korean original below -->
+
 # 웹훅 90분 점검 — 최종 go/no-go 보고서
 
 작성: 2026-06-12 10:05 KST  

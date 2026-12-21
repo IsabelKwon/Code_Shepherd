@@ -1,3 +1,77 @@
+# ISSUES.md — Items to Address Now
+
+> Future feature plans are in ROADMAP.md, and demo preparation is in REHEARSAL.md.
+> This document contains only "what needs to be fixed or handled now."
+
+---
+
+## 🔴 Urgent — Fix Before the Demo
+
+### ISSUE-1. Duplicate Comment Output
+**Symptom:** within a single PR, the same rule (CONV-SQL-008) appears as two separate comments. The two functions `get_user` and `get_orders` violate the same rule, and each is output as a separate block.
+
+**Expected behavior (choose one — decision required):**
+- (A) Group the same rule_id into a single comment and list the violation locations (function, line)
+- (B) Keep a separate comment per violating function, but avoid full duplication (differing only in function name and line)
+
+**Recommendation:** A — one comment per rule + "Violation locations: get_user (L5), get_orders (L10)". The review is cleaner and the impression of duplication is removed.
+
+**Location of the fix:** `src/nodes/compose_comment.py` (group findings by rule_id)
+
+**✅ Resolved:** implemented as recommended option A. `_compose_findings` groups violations by rule_id → one comment per rule + a list in the form `위반 위치: get_user, get_orders` ("Violation locations") (`_extract_location` extracts function names from evidence_lines). Confirmed on the live server.
+
+---
+
+### ISSUE-2. Broken Source Links
+**Symptom:** the source link in the comment appears as
+`https://github.com/kskt1234-netizen/-dev3-demo/pull/corpus/sql_binding.md`,
+a path that does not actually exist (an incorrect combination of the PR path with corpus).
+
+**Expected behavior:** point to the actual corpus file, or, if a link is not possible, show only the file name as text (e.g. "Source: corpus/sql_binding.md §1").
+
+**Location of the fix:** the source URL generation logic in `src/nodes/compose_comment.py`
+
+**✅ Resolved:** replaced the `([출처](corpus/...))` Markdown link with the text `(출처: corpus/sql_binding.md)` ("Source: ..."). This eliminates the broken links GitHub created by interpreting the relative path as a PR URL.
+
+---
+
+## 🟡 Team Notice Required (Outside Our Scope of Changes)
+
+### ISSUE-3. No Event Filter in m1
+**Symptom:** m1's `triggers.py` has no event filter, so the full m2→m3 pipeline runs even for closed and reopened PRs. Our m3 (webhook_adapter) has already been changed to handle only opened and synchronize (in a commit before 67bc24d5), but this has no effect because the issue arises before m1 calls m3.
+
+**Action:** notify the team on Slack — "m1 triggers.py needs a filter so that it triggers only on opened and synchronize." m1 is a team module, so it must not be modified directly.
+
+---
+
+## ✅ Fixed (For the Record)
+
+### ChromaDB Stale UUID Cache (67bc24d5)
+Reindexing deletes and recreates the collection, which changes its UUID, but the global cache in retrieve.py still referenced the old UUID, causing a 500 NotFoundError. → A count() liveness probe now invalidates the stale cache automatically. 20/20 tests pass.
+
+### ⭐ The m3 Container Was Running Stale Code from the Image (the Real Cause of the 500s in the Four Demo Scenes)
+**Symptom:** even after 67bc24d5 (the ChromaDB fix above) was committed to src, during the rehearsal of the four scenes, swapping the corpus → reindexing → reopening still caused m3 `/review` to return 500 (`NotFoundError: Collection [...] does not exist`) and m1 to return 502. It behaved as if the fix had not been applied.
+
+**Cause:** `docker-compose.override.yml` was designed to run m3 from the **code baked into the `dev3-m3:latest` image at `/app/src`** (`uvicorn src.adapters.http_adapter:app`, WORKDIR `/app`). The server never imports the mounted copy at `/app/service/src` (= host backend/m3/src, which includes the fix) → **changes to src are not reflected on the server until the image is rebuilt.** Neither 67bc24d5 nor the compose_comment fixes for ISSUE-1/2 had been applied. (Eval passed because it runs the mounted copy directly via `cd service && python -m eval.harness`, so it did not catch this discrepancy.)
+
+**Resolution:** added a live mount `./backend/m3/src:/app/src` to the m3 volumes in the override → the server now runs the host src directly. Changes to src are now applied simply by restarting with `docker compose up -d m3` (no rebuild needed). Verified: reindex → trigger → reindex (making the cache stale) → trigger = **HTTP 200 both times** (previously the second returned 500).
+
+---
+
+## Remaining v1 Work (Not Features — Wrap-Up)
+
+- [x] Fix ISSUE-1 and ISSUE-2 (confirmed on the live server)
+- [x] Stale image code in m3 → resolved with a live src mount (cause of the 500s in the four scenes)
+- [ ] Pass the four rehearsal scenes twice (see REHEARSAL.md)
+- [ ] `git push origin feat/m3-dev3-integration`
+- [ ] Team notice for ISSUE-3
+
+> "New features" such as a loading spinner and real-time trace are not remaining v1 work; they belong to v2 in ROADMAP.md.
+
+---
+
+<!-- Korean original below -->
+
 # ISSUES.md — 지금 처리할 것
 
 > 앞으로의 기능 계획은 ROADMAP.md, 시연 준비는 REHEARSAL.md.

@@ -1,4 +1,60 @@
 1.
+When preparing the data, I would appreciate it if you could set it up so that review_issue produces results like the ones below :)
+Based on those, internal or external documents are fed in and the results come out through RAG.
+I will also list the relevant sub-concepts here by tomorrow morning.
+(The overall framework is already in place, so the sub-concepts should not matter much for building the agent.
+They are usually needed only when you need code with a detected issue: you use the sub-concept to write the faulty code.)
+In addition, if you plan to add other code verification tests,
+it is fine as long as you remove the results of the other checks from the review_issue table for our presentation.
+
+Security
+- SQL injection
+- clickjacking
+
+Performance
+- N+1 query
+- Time complexity
+
+
+
+--------------------------------
+2.
+Security
+- SQL injection
+Sub-concepts:
+- Misuse of .raw() — product search
+- Misuse of cursor.execute() — order history lookup
+- Misuse of extra() / RawSQL — price filter
+- Dynamic ORDER BY sorting — product list
+- Login authentication query — login_view
+- Missing input validation — order ID lookup
+- clickjacking
+Sub-concepts:
+- XFrameOptionsMiddleware not configured — entire site exposed
+- xframe_options_exempt incorrectly applied to payment/order views
+- SAMEORIGIN setting — allowing iframes within our own services
+- Missing CSRF + session cookie SameSite settings
+Performance
+- N+1 query
+Sub-concepts:
+- N+1 on ForeignKey access — order list
+- N+1 on ManyToMany access — product list
+- Not using values() and values_list() — unnecessary model instance creation
+- Not using bulk methods — individual save() inside a loop
+- Redundant calls to count() / exists()
+- Time complexity
+Sub-concepts:
+- Nested loop — O(N²) → O(N)
+- Linear search in a list — O(N) → O(1)
+- Hand-written O(N²) sort — O(N²) → O(N log N)
+- Linear search over sorted data — O(N) → O(log N)
+- Repeating expensive computation on every request — O(N log N) → O(1)
+
+---
+
+<!-- Korean original below -->
+
+1.
 데이터를 만들어 주실때 밑에 같은 결과로 review_issue가 나오게끔 설정을 해주시면 감사하겠습니다 :) 
 저거를 바탕으로 사내문서 혹은 외부문서를 태워서 rag로 결괏값이 나와요. 
 그리고 저기에 해당되는 필요한 하위개념은 제가 내일 아침까지 여기서 적어놓을게요! 

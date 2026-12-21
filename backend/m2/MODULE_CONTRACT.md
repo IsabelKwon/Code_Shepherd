@@ -1,3 +1,350 @@
+# MODULE_CONTRACT.md — Module 2 (Static Analysis + Security Analysis) Actual Implementation Contract
+
+**Version**: v1.2 (Option A — comment_body added) | **Date**: 2026-06-12
+**Source of truth**: `backend/m2/app/main.py`, `backend/m2/app/analyzer.py`, `backend/m2/app/contract.py`, `backend/m2/app/comment_generator.py`
+
+> This document is the **actual input/output contract of the m2 currently in operation (`backend/m2/app/`)**.
+> §Module 2 of the root [`docs/MODULE_CONTRACT.md`](../../docs/MODULE_CONTRACT.md) is
+> the **ideal design** based on PlatformState/LangGraph, and differs from the actual implementation below.
+> The differences are summarized in the "Differences from the Design" section at the end. **This document is the reference for integration.**
+
+---
+
+## Module Overview
+
+```yaml
+module_id:    module_2_static_security
+module_name:  Static analysis + security analysis
+service:      m2-analysis (FastAPI)
+port:         8003
+responsibility: >
+  Receives the PR unified diff passed by m1 (the orchestrator) and
+  runs static analysis (pylint / radon / eslint) and
+  security scanning (bandit / semgrep — OWASP Top 10).
+  Converts the analysis result (list of IssueItem + severity summary) into a Markdown comment (comment_body)
+  and includes it in the AgentResult.
+  Module 4 collects the comment_body from m2 and m3 to create and post the final GitHub comment.
+
+orchestration: >
+  m1 is the single orchestrator. When a PR triggers, m1 fetches diff_url once,
+  puts it in pr_diff and calls m2 and m3 in parallel with asyncio.gather.
+  (Planned for m1 — currently a sequential await. The m1 owner needs to be notified.)
+  m1 collects the m2 and m3 results and passes them to m4.
+  m4 handles collecting comment_body, the verdict and posting the GitHub comment.
+
+uses_db:        false
+uses_llm:       true    # LLM-judge added to the mini-orchestrator — re-judges severity based on context
+                        #   (no-op with the default USE_MOCK_LLM=true; real calls only when false)
+uses_kms:       true    # if context is empty, the mini-orchestrator fills it from m0 GET /kms/search (graceful)
+uses_langsmith: false   # planned for integration week
+```
+
+---
+
+## Endpoints
+
+| Method | Path                | Description                                              |
+|--------|---------------------|----------------------------------------------------------|
+| GET    | `/health`           | Health check → `{"status":"ok","service":"m2-analysis"}` |
+| POST   | `/analyze/static`   | Static analysis (pylint / radon / eslint) + comment_body |
+| POST   | `/analyze/security` | Security scan (bandit / semgrep) + comment_body          |
+
+The two POST endpoints have **identical request/response schemas**; only the `agent` / `agent_name` / `comment_body` header section differs.
+
+---
+
+## Input — `M2AnalyzeRequest`
+
+```yaml
+M2AnalyzeRequest:
+  task_id:   str              # required — tracking key per trigger
+  pr_id:     str              # required — PR number (string)
+  pr_diff:   str              # required — unified diff body (result of m1 fetching diff_url)
+  context:   AnalysisContext  # optional — if empty, the mini-orchestrator fills it from m0 KMS. Basis for the LLM-judge
+  developer: DeveloperProfile | null   # optional — the LLM-judge uses skill level/stack in its judgment
+  trace_id:  str | null       # optional
+
+AnalysisContext:
+  architecture_docs:  list[str]   # default []
+  coding_conventions: str         # default ""
+  previous_pr_issues: list[str]   # default []
+
+DeveloperProfile:
+  id:          str
+  skill_level: "junior | mid | senior"   # default "junior"
+  tech_stack:  list[str]                 # default []
+```
+
+> `context` (filled from m0 `GET /kms/search` if empty) and `developer` are used by the mini-orchestrator's
+> LLM-judge as the basis for re-judging severity. With `USE_MOCK_LLM=true` (default) the judge is a
+> no-op and the tool results pass through unchanged; only with `false` (integration/demo) does a real LLM re-judge (graceful).
+
+### required_state_fields
+
+```yaml
+- task_id
+- pr_id
+- pr_diff
+```
+
+If `pr_diff` is empty or contains no files with a supported extension, an empty result is returned (not an error).
+
+---
+
+## Output — `AgentResult`
+
+The endpoints return the **`AgentResult`** from `app/contract.py`.
+It is a **superset** of the existing `M2AnalyzeResponse` (task_id/agent/issues/summary/execution_ms).
+
+> **Backward compatibility**: m1 deserializes with `M2AnalyzeResponse(**resp.json())`, and
+> the Pydantic v2 default (`extra="ignore"`) ignores the extra fields.
+
+```yaml
+AgentResult:
+  # ── Fields compatible with M2AnalyzeResponse ──
+  task_id:           str
+  agent:             "static_analysis | security_scan"
+  issues:            list[IssueItem]       # default []
+  summary:           IssueSummary          # counts by severity
+  execution_ms:      int                   # always >= 1
+
+  # ── MODULE_CONTRACT fields ──
+  trace_id:          str | null
+  sub_trace_id:      str                   # pr_{12hex}_{agent}_{4hex}
+  agent_name:        "StaticAnalysisAgent | SecurityScanAgent"
+  module_id:         "module_2"            # fixed
+  status:            "success | fail | hitl_pending"
+  validation_result: "pass | fail | skip"
+  error_message:     str | null
+  next_agent:        null
+
+  # ── New field in Option A ──
+  comment_body:      str | null            # Markdown comment for the m2 section
+                                           # Module 4 collects it → creates the final GitHub comment
+                                           # null if there are no issues
+
+IssueItem:
+  severity:   "Critical | Major | Minor"
+  line:       int | null
+  file:       str | null     # relative path from the temporary working directory
+  message:    str
+  rule_id:    str | null     # the prefix identifies the tool
+  suggestion: str | null
+
+IssueSummary:
+  critical: int   # default 0
+  major:    int
+  minor:    int
+```
+
+### comment_body Format (comment_generator.py)
+
+The comment itself is generated in Korean; English glosses are shown here.
+
+```markdown
+## 🔍 정적 분석 결과   ← static_analysis ("Static analysis results")
+## 🔒 보안 스캔 결과   ← security_scan ("Security scan results")
+
+| 심각도 | 파일 | 라인 | 규칙 | 설명 | 제안 |      (Severity | File | Line | Rule | Description | Suggestion)
+|--------|------|------|------|------|------|
+| 🔴 Critical | auth.py | 42 | SEC-B601 | ... | ... |
+| 🟡 Major    | api.py  | 10 | SA-W0611 | ... | ... |
+
+> Critical N건 / Major N건 / Minor N건      (N issues each)
+```
+
+- If there are no issues, `comment_body = null` (m4 omits that section)
+- Severity emoji: Critical=🔴, Major=🟡, Minor=🔵
+
+---
+
+## rule_id Prefix → Tool Mapping
+
+| Prefix   | Tool                    | agent           | Target language  |
+|----------|-------------------------|-----------------|------------------|
+| `SA-`    | pylint / radon          | static_analysis | Python           |
+| `JS-`    | eslint                  | static_analysis | JS / TS          |
+| `SEC-`   | bandit                  | security_scan   | Python           |
+| `OWASP-` | semgrep (owasp-top-ten) | security_scan   | Python / JS / TS |
+
+Special rule_id: `SA-COMPLEXITY` (radon cyclomatic complexity > 10 → Major).
+
+### Tool Routing
+
+```text
+static_analysis:
+  python         → pylint + radon
+  javascript/ts  → eslint
+security_scan:
+  python         → bandit + semgrep
+  javascript/ts  → semgrep
+```
+
+Supported extensions: `.py .js .jsx .ts .tsx`
+
+### Severity Mapping
+
+```yaml
+pylint:  {E,F → Critical,  W → Major,  C,R → Minor}
+bandit:  {HIGH → Critical, MEDIUM → Major, LOW → Minor}
+semgrep: {ERROR → Critical, WARNING → Major, INFO → Minor}
+eslint:  {2 → Critical, 1 → Major, 0 → Minor}
+radon:   {complexity > 10 → Major}
+```
+
+---
+
+## validation_rule
+
+```yaml
+- Stage 1: AgentResult Pydantic validation (response_model)
+- Stage 2: execution_ms > 0 (guaranteed by max(_, 1)), type check of the issues list
+- Stage 3: check the rule_id prefix format (SA-/JS-/SEC-/OWASP-)
+
+validation_result:
+  "skip" — no issues
+  "fail" — execution_ms <= 0 or a rule_id with an invalid format
+  "pass" — issues present + every rule_id has a valid format
+```
+
+---
+
+## retry_rule / error_rule
+
+```yaml
+retry_rule:
+  - Tool missing (FileNotFoundError/OSError): graceful skip
+  - Tool timeout (30 seconds): graceful skip
+  - Failure to parse a tool's JSON output: empty result for that tool only
+
+error_rule:
+  - pr_diff empty or no supported files: empty issues + comment_body=null (HTTP 200)
+  - Individual tool failure: empty result without stopping the pipeline
+  - Exception in the analysis as a whole: make_timeout_result() → status="fail" + comment_body=null (HTTP 200)
+  - The temporary working directory is always cleaned up (shutil.rmtree)
+
+Platform constraints:
+  - Semgrep has no native Windows support → skipped without OWASP results
+  - Tool timeout: 30 seconds (_TOOL_TIMEOUT)
+```
+
+> **Failure handling on the m1 side**: if the call to m2 itself fails, m1's dispatch stops everything with `502 BAD_GATEWAY`.
+> If m2 returns a normal 200 with an empty result, the pipeline continues.
+
+---
+
+## Processing Flow
+
+```text
+pr_diff (unified diff)
+   │
+   ▼ analyzer.py
+   ├─ _parse_diff     → {relpath: post-image content}
+   ├─ _materialize    → restore files into a temporary directory
+   ├─ _run_tools      → run the tools (subprocess, 30s)
+   ├─ _summarize      → counts by severity
+   └─ normalize file paths
+   │
+   ▼ (issues, summary, execution_ms)
+   │
+   ▼ comment_generator.py
+   └─ generate_comment → Markdown comment (null if no issues)
+   │
+   ▼ contract.py
+   └─ build_agent_result → AgentResult (including comment_body)
+```
+
+---
+
+## Connections Between Modules (Option A)
+
+```text
+GitHub Webhook
+   │
+   ▼
+m1 (Orchestrator)  ── fetch diff_url once → pr_diff
+   │
+   ├─ asyncio.gather([
+   │     POST m2 /analyze/static    → AgentResult(comment_body=static analysis Markdown)
+   │     POST m2 /analyze/security  → AgentResult(comment_body=security scan Markdown)
+   │     POST m3 ...                → m3 AgentResult(comment_body=test/performance Markdown)
+   │  ])
+   │
+   ▼ m1 collects all results and passes them to
+m4 (verdict, comments, curriculum)
+   ├── collect m2.comment_body + m3.comment_body → post the final GitHub comment
+   ├── analysis_results → 3-way verdict (lgtm/rework/escalate)
+   ├── Slack escalation (on Critical)
+   └── generate the learning curriculum
+
+Frontend  ── shows the final review screen from m4's result
+           (the frontend does not call m2 directly)
+```
+
+> **Current state**: m1 uses a sequential await, and m3 is doing the aggregation and verdict.
+> The switch to Option A happens when m1 is implemented. **The m4 owner needs to be notified that the `comment_body` field was added.**
+
+---
+
+## Differences from the Design (docs/MODULE_CONTRACT.md)
+
+| Item            | docs design                         | This document / actual implementation        |
+|-----------------|-------------------------------------|----------------------------------------------|
+| Communication   | Shared PlatformState                | REST DTO (M2AnalyzeRequest → AgentResult)    |
+| comment_body    | m4 creates the whole comment        | **m2 creates its own section → m4 collects** (Option A) |
+| Output format   | AgentResult                         | **Implemented** (superset of M2AnalyzeResponse) |
+| Sub-trace ID    | `pr_{12hex}_static_analysis_{4hex}` | **Implemented**                              |
+| Validation      | pass/fail/skip                      | **Implemented**                              |
+| Status/error    | success/fail + make_timeout_result  | **Implemented**                              |
+| Execution model | Parallel asyncio.gather             | Sequential await — to change when m1 is implemented |
+| Downstream      | m4 handles verdict and comments     | **Option A: m4 collects** (switch after m1 is implemented) |
+| KMS usage       | uses_kms: true                      | Fills context from m0 GET /kms/search (graceful) |
+| LangSmith       | uses_langsmith: true                | Not applied (planned for integration week)   |
+
+---
+
+## GLOBAL_AGENT_RULE Compliance Mapping
+
+| Rule | Status | Notes |
+|------|------|------|
+| §1 Agent/Tool classification | ✅ | Deterministic Tool — no StateGraph needed |
+| §2 Clean Architecture | ✅ | main / analyzer, contract, comment_generator separated |
+| §3 PlatformState | N/A | REST DTO approach |
+| §4 Output Contract 10 fields | ✅ | All AgentResult fields + comment_body |
+| §5 3-stage Validation | ⚠️ Partial | Stages 1 and 2 implemented; stage 3 N/A because there is no LLM |
+| §6-1 Pydantic required | ✅ | All inputs and outputs are BaseModel |
+| §6-3 Enum | ⚠️ Partial | Uses Literal — review during integration |
+| §6-4 strict=True | ❌ | Planned for integration week |
+| §7 LangSmith | ❌ Deferred | sub_trace_id is generated but not sent |
+| §8 Tests | ✅ | Covered by test_contract and test_contract_model |
+| §9 HITL | N/A | m2 is the end of its analysis; no HITL |
+| §10 Retry | ✅ | Graceful skip + make_timeout_result |
+| §11 agent_traces | ❌ Deferred | No DB connection |
+| §12 Error Handling | ✅ | Records error_message and returns fail |
+
+### Deferred Items (Planned for Integration Week)
+
+| Rule | Reason | Plan |
+|------|------|------|
+| §7 LangSmith | analyze() is a sync function (to_thread) | Wrap in AgentHarness |
+| §11 agent_traces | No DB session | Recorded automatically once AgentHarness is introduced |
+| §6-4 strict=True | m1 is the only input trust boundary | Apply across the board after agreeing on a common policy |
+
+> This table is an **internal m2 document**. The shared `docs/GLOBAL_AGENT_RULE.md` is not modified.
+
+---
+
+## Contract Change Procedure
+
+1. Edit this document.
+2. State `CONTRACT CHANGE: module_2 output 변경` (module_2 output change) in the PR description.
+3. Notify the owners of affected modules (m1, **m4**) directly.
+4. Update `backend/m2/tests/test_contract.py` at the same time.
+
+---
+
+<!-- Korean original below -->
+
 # MODULE_CONTRACT.md — Module 2 (정적 분석 + 보안 분석) 실제 구현 계약
 
 **버전**: v1.2 (안 A — comment_body 추가) | **작성일**: 2026-06-12

@@ -1,3 +1,128 @@
+# Dev3 TASKS — TDD Module Breakdown
+
+> One task at a time. Do not start the next task until the current one passes. Every task includes the negative cases from PRD §5.4.
+
+## Task 1. contracts.py
+- **Input**: none (Pydantic model definitions)
+- **Output**: `RepoInfo`, `Developer`, `Dev3Context`, `Dev3Input`, `Issue`, `SummaryCount`, `AgentOutput`
+- **Red tests**:
+  - `Issue(severity="WrongValue", ...)` → ValidationError
+  - `AgentOutput(... metrics={"coverage_line": 0.2}, ...)` is created successfully
+  - `AgentOutput.summary.major += 1` works
+- **Completion criteria**: 5+ model creation/validation tests PASS
+
+## Task 2. config/settings.py
+- **Input/output**: centralize the constants
+- **Red tests**: 
+  - `COVERAGE_THRESHOLD == 0.80`, and `DB_CALL_NAMES` contains a narrow set (query/execute/filter/fetchone/fetchall/scalar)
+- **Completion criteria**: 3+ tests that import the constants and check their defaults PASS
+- **§18 principle**: start DB_CALL_NAMES narrow (expansion is optional)
+
+## Task 3. assemble/output.py
+- **Input**: `task_id, scan_id, pr_id, agent, issues[], metrics, execution_ms`
+- **Output**: `AgentOutput`
+- **Red tests**:
+  - No issues → all summary counts are 0
+  - Accurate severity counts (3 Critical, 2 Major, 5 Minor)
+  - metrics=None allowed for the performance agent
+- **Completion criteria**: 4+ PASS
+
+## Task 4. test_verification/coverage.py
+- **Input**: `repo_path` (`coverage.json` must be present)
+- **Output**: `(list[Issue], metrics: dict | None)`
+- **Red tests** (both positive and negative):
+  - 20% line coverage → TEST-001 Major + coverage_line=0.2
+  - 90% line coverage → 0 issues
+  - No coverage.json → ([], None)
+  - num_statements=0 → metrics empty or None
+  - Branch data present → coverage_branch is computed
+  - Function coverage computed via AST (if only the def line executes, func is 0.0)
+- **Completion criteria**: 6+ PASS
+
+## Task 5. test_verification/missing_funcs.py
+- **Input**: `repo_path`, `changed`
+- **Output**: `list[Issue]`
+- **Red tests**:
+  - Both function bodies executed → 0
+  - One function body not executed → 1 (that function only)
+  - ★ **Only the def lines executed and the bodies not executed → both must be caught** (trap case)
+  - No coverage.json → graceful 0
+- **Completion criteria**: 4+ PASS, including the def-line trap test
+
+## Task 6. performance/nplus1.py
+- **Input**: `repo_path`, `changed`
+- **Output**: `list[Issue]` (PERF-002 Major)
+- **Red tests (positive)**:
+  - `.query()` inside a for loop → 1 issue
+  - while + `.execute()` → 1 issue
+  - Nested loop + inner `.filter()` → 1 issue
+- **Red tests (negative — the traps found yesterday)**:
+  - ★ `.get()` / `.all()` / `.first()` / `.count()` inside a loop → **0 issues** (excluded from DB_CALL_NAMES)
+  - A single `.query()` outside a loop → 0 issues
+  - Self-reference `self.query()` → 0 issues
+  - Ordinary arithmetic inside a loop → 0 issues
+- **Completion criteria**: 7+ PASS; **there must be more negative cases than positive ones**
+
+## Task 7. performance/complexity.py
+- **Input**: `repo_path`, `changed`
+- **Output**: `list[Issue]` (PERF-001)
+- **Red tests**:
+  - No loops → 0
+  - A single loop → 0
+  - Double nesting → 1 Minor (O(n²))
+  - Triple nesting → 1 Major (O(n³))
+  - Two adjacent, non-nested single loops → 0
+  - List comprehension → treated as a single loop (0)
+- **Completion criteria**: 6+ PASS
+
+## Task 8. filter/diff_filter.py
+- **Input**: `pr_diff: str` / `issues, changed, repo_path`
+- **Output**: `changed: dict[str, set[int]]` / filtered `issues`
+- **Red tests**:
+  - Hunk parsing: only `+` lines are added to changed
+  - file=="(전체)" ("(all)") or line==None → always kept
+  - Issues in files outside the diff → dropped
+  - Issues within the function scope of a changed line (1-hop) → kept
+- **Completion criteria**: 5+ PASS
+
+## Task 9. main.py (run)
+- **Input**: `Dev3Input`, (optional `repo_path`)
+- **Output**: `list[AgentOutput]` (test_verification + performance)
+- **Red tests** (detectors mocked):
+  - Mocked detector results → exactly 2 AgentOutputs returned
+  - If one detector raises an Exception → only that detector's result is an empty list; the rest are normal
+  - scan_id/pr_id are passed through accurately during assembly
+- **Completion criteria**: 4+ PASS
+
+## Task 10. validation/eval.py
+- **Input**: `outputs` (list[AgentOutput])
+- **Output**: scoring report
+- **Red tests**:
+  - Run with the fixture → compare with expected_output.json → recall 1.0 / false_alarm 0.0
+  - Extra issue in a fake output → false_positive increases
+  - Issue removed from a fake output → false_negative increases
+- **Completion criteria**: 3+ PASS + PASS against the actual fixture
+
+## ✅ MVP Completion Criteria
+- All of Tasks 1–10 PASS
+- `py main.py` → fixture input → JSON output with 5 issues
+- `py validation/eval.py` → recall 1.0 / false_alarm 0.0 / PASS
+- Negative case tests pass for every detector
+
+## 🔜 Next Steps (After the MVP)
+- Task 11. prepare/repo.py (clone)
+- Task 12. prepare/sandbox.py (Docker)
+- Task 13. persist.py (SQLite + persist_pg on GCP)
+- Task 14. tracing.py
+- Task 15. edge_cases.py + memory_leak.py (heuristic + LLM)
+- Task 16. harness.py (LangSmith)
+- Task 17. Handoff for permanent generation of M4 scan_summaries
+- Task 18. Live integration with M6 Dev1/Dev4
+
+---
+
+<!-- Korean original below -->
+
 # Dev3 TASKS — TDD 모듈 분해
 
 > 한 번에 한 태스크. 통과 전엔 다음 시작 X. 매 태스크는 PRD §5.4 부정 케이스 포함.

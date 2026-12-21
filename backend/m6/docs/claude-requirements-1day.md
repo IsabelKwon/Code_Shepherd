@@ -1,3 +1,401 @@
+# claude-requirements-1day.md — Code-Sheperd-Team UI Implementation (1–2 Days)
+
+> **Final requirements document**. An MVP implementation specification that can be completed within one to two days when handed directly to Claude.
+> 
+> Source: the 11 steps of `code-sheperd-team-adaptation.md` → condensed, with **clearly defined inputs and outputs**
+
+---
+
+## Executive Summary
+
+**Objective**: Implement Code-Sheperd-Team's `/graph` route as a **five-stage knowledge graph pipeline UI**.  
+**Scope**: Essential components only (atoms, selected molecules, core hooks, main page).  
+**Completion criteria**: 
+- Passes TypeScript strict mode
+- The `/graph` page opens and shows the five-stage indicator
+- Clicking the "Get Started" button → step status changes and a toast is shown
+
+---
+
+## Required Files & Specifications
+
+### 1️⃣ Type Definitions (1 Hour)
+
+**File**: `frontend/src/types/graph/pipeline.ts`
+
+```typescript
+// Required types
+export type PipelineState = "IDLE" | "RUNNING" | "WAITING_APPROVAL" | "COMMITTING" | "FINISHED" | "ERROR";
+export type StepStatus = "PENDING" | "RUNNING" | "DONE" | "FAILED";
+export type StepStatuses = Record<"Input" | "Crawler" | "Extractor" | "Writer" | "Resolver", StepStatus>;
+
+export interface PipelineContext {
+  docId: string;
+  sessionId: string;
+  currentStep: PipelineState;
+  stepStatuses: StepStatuses;
+}
+
+// Acceptance criteria:
+// ✓ Exactly five steps are defined
+// ✓ Each step has an independent status
+```
+
+### 2️⃣ Constants & Colors (30 Minutes)
+
+**File**: `frontend/src/lib/graph/constants.ts`
+
+```typescript
+export const STEPS = [
+  { name: "Input", desc: "Link validation and ETag analysis" },
+  { name: "Crawler", desc: "DOM cleanup" },
+  { name: "Extractor", desc: "Gemini extraction" },
+  { name: "Writer", desc: "Database load" },
+  { name: "Resolver", desc: "Duplicate merging" },
+];
+
+export const COLORS = {
+  statusPending: "#D1D5DB",
+  statusRunning: "#3B82F6",
+  statusDone: "#10B981",
+  statusFailed: "#EF4444",
+};
+
+// Acceptance criteria:
+// ✓ Exactly five STEPS[i].name entries
+// ✓ Every key in COLORS is defined (no undefined)
+```
+
+### 3️⃣ StatusDot Component (1 Hour)
+
+**File**: `frontend/src/components/graph/atoms/StatusDot.tsx`
+
+**Props**:
+- `status: StepStatus` (required)
+- `label?: string` (optional)
+
+**Specification**:
+- PENDING → · (gray, #D1D5DB)
+- RUNNING → · (blue, #3B82F6) + `animate-pulse` CSS
+- DONE → ✓ (green, #10B981)
+- FAILED → ✕ (red, #EF4444)
+- Size: `h-2.5 w-2.5` circle
+
+**Acceptance criteria**:
+- ✓ Correct color and icon for all four states
+- ✓ `animate-pulse` works in the RUNNING state
+- ✓ Passes TypeScript strict mode
+
+### 4️⃣ Button Component (1 Hour)
+
+**File**: `frontend/src/components/graph/atoms/Button.tsx`
+
+**Props**:
+- `variant: "primary" | "danger"` (required)
+- `disabled?: boolean` (optional)
+- `onClick?: () => void` (optional)
+- `children: React.ReactNode` (required)
+
+**Specification**:
+- primary → blue (#3B82F6), darker blue on hover
+- danger → red (#EF4444), darker red on hover
+- disabled → grayed out
+
+**Acceptance criteria**:
+- ✓ Both variants are clearly distinguished by color
+- ✓ Clicks are ignored in the disabled state
+- ✓ Implemented with Tailwind classes
+
+### 5️⃣ PipelineStepIndicator (Molecule) (1.5 Hours)
+
+**File**: `frontend/src/components/graph/molecules/PipelineStepIndicator.tsx`
+
+**Props**:
+- `stepStatuses: StepStatuses` (required)
+
+**Specification**:
+- Show the five steps as a **vertical list**
+- Each step: `[StatusDot] Step name — description`
+- The step currently RUNNING: light blue background (bg-blue-50), bold font
+- Structure:
+  ```
+  div (flex flex-col space-y-4)
+    ├─ Step 1: StatusDot + Text
+    ├─ Step 2: StatusDot + Text
+    └─ ...
+  ```
+
+**Acceptance criteria**:
+- ✓ All five steps are displayed
+- ✓ The RUNNING step is visually highlighted
+- ✓ The structure is clear and easy to read
+
+### 6️⃣ DiffSummaryCard (Molecule) (1 Hour)
+
+**File**: `frontend/src/components/graph/molecules/DiffSummaryCard.tsx`
+
+**Props**:
+- `newCount: number` (required)
+- `updateCount: number` (required)  
+- `mergeCount: number` (required)
+
+**Specification**:
+- A simple card component
+- Content: `{newCount} new · {updateCount} updated · {mergeCount} merged`
+- Background: white, with a border and rounded corners
+
+**Acceptance criteria**:
+- ✓ All three counts are displayed accurately
+- ✓ The format is clear
+
+### 7️⃣ useToast Hook (1.5 Hours)
+
+**File**: `frontend/src/hooks/graph/useToast.ts`
+
+**API**:
+```typescript
+const { toasts, addToast, dismiss } = useToast()
+```
+
+**Specification**:
+- `toasts`: `Array<{id: string, kind: "success"|"error"|"info", message: string}>`
+- `addToast(kind, message)`: add a toast
+- `dismiss(id)`: remove a toast
+- **Automatic dismissal**: removed automatically after 4 seconds
+
+**Acceptance criteria**:
+- ✓ A toast appears on screen immediately when added
+- ✓ It disappears automatically after 4 seconds
+- ✓ It is removed immediately when dismiss is called
+- ✓ No duplicate IDs (using uuid is recommended)
+
+### 8️⃣ usePipelineState Hook (1 Hour)
+
+**File**: `frontend/src/hooks/graph/usePipelineState.ts`
+
+**API**:
+```typescript
+const { state, stepStatuses, updateStep } = usePipelineState()
+```
+
+**Specification**:
+- `state: PipelineState` — overall pipeline state
+- `stepStatuses: StepStatuses` — status of each step
+- `updateStep(stepName, status)` — update a step's status
+- **Storage**: saved to localStorage (persists across page reloads)
+
+**Acceptance criteria**:
+- ✓ State changes are reflected immediately
+- ✓ Saved to localStorage (check: DevTools → Application → localStorage)
+- ✓ State is restored after a page reload
+
+### 9️⃣ KnowledgePipeline Page (1.5 Hours)
+
+**File**: `frontend/src/pages/graph/KnowledgePipeline.tsx`
+
+**Structure**:
+```tsx
+import { usePipelineState } from '@/hooks/graph/usePipelineState'
+import { useToast } from '@/hooks/graph/useToast'
+import PipelineStepIndicator from '@/components/graph/molecules/PipelineStepIndicator'
+import Button from '@/components/graph/atoms/Button'
+
+export default function KnowledgePipeline() {
+  const { state, stepStatuses, updateStep } = usePipelineState()
+  const { toasts, addToast } = useToast()
+
+  const handleStart = () => {
+    updateStep('Input', 'RUNNING')
+    addToast('info', 'Pipeline started...')
+  }
+
+  return (
+    <div className="p-8">
+      <h1 className="text-3xl font-bold mb-6">Knowledge Graph Pipeline</h1>
+      
+      <PipelineStepIndicator stepStatuses={stepStatuses} />
+      
+      <Button 
+        variant="primary" 
+        onClick={handleStart}
+        className="mt-6"
+      >
+        Get Started
+      </Button>
+
+      {/* Toast container */}
+      <div className="fixed top-4 right-4 z-50 space-y-2">
+        {toasts.map(t => (
+          <div 
+            key={t.id} 
+            className="bg-white border rounded px-4 py-2 shadow-lg"
+          >
+            {t.message}
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+```
+
+**Acceptance criteria**:
+- ✓ On page load, the title, indicator and button are displayed
+- ✓ Clicking the "Get Started" button → step status changes
+- ✓ The toast disappears after 4 seconds
+- ✓ Passes TypeScript strict mode
+
+### 🔟 Routing (30 Minutes)
+
+**File**: `frontend/src/pages/graph/index.ts`
+
+```typescript
+export { default } from './KnowledgePipeline'
+```
+
+**File**: `frontend/src/App.tsx` (modified)
+
+```typescript
+// Remove the existing Placeholder route:
+// <Route path="/graph" element={<Placeholder />} />
+
+// Add the new route:
+import KnowledgePipeline from '@/pages/graph'
+// ...
+<Route path="/graph" element={<KnowledgePipeline />} />
+```
+
+**Acceptance criteria**:
+- ✓ After `npm run dev`, `http://localhost:5173/graph` is accessible
+- ✓ The page loads (no errors)
+
+---
+
+## Implementation Order (Taking Dependencies into Account)
+
+| Order | File | Time | Dependencies |
+|------|------|--------|------|
+| 1 | pipeline.ts (types) | 1h | None |
+| 2 | constants.ts | 0.5h | None |
+| 3 | StatusDot | 1h | constants.ts |
+| 4 | Button | 1h | None |
+| 5 | PipelineStepIndicator | 1.5h | StatusDot, constants.ts |
+| 6 | DiffSummaryCard | 1h | None |
+| 7 | useToast | 1.5h | None |
+| 8 | usePipelineState | 1h | pipeline.ts |
+| 9 | KnowledgePipeline.tsx | 1.5h | All of the above |
+| 10 | index.ts + App.tsx | 0.5h | KnowledgePipeline |
+
+**Total time: 9–10 hours** (one day, or two days with buffer)
+
+---
+
+## Folder Structure (To Be Created)
+
+```
+frontend/src/
+├── components/graph/
+│   ├── atoms/
+│   │   ├── StatusDot.tsx
+│   │   ├── Button.tsx
+│   │   └── Badge.tsx (optional: later)
+│   └── molecules/
+│       ├── PipelineStepIndicator.tsx
+│       └── DiffSummaryCard.tsx
+├── hooks/graph/
+│   ├── usePipelineState.ts
+│   └── useToast.ts
+├── lib/graph/
+│   └── constants.ts
+├── pages/graph/
+│   ├── KnowledgePipeline.tsx
+│   └── index.ts
+└── types/graph/
+    └── pipeline.ts
+```
+
+---
+
+## Final Input (To Be Passed to Claude)
+
+```markdown
+Implement Code-Sheperd-Team's /graph page based on the requirements below.
+
+### Required Items
+
+1. **Type definitions** (`frontend/src/types/graph/pipeline.ts`)
+   - PipelineState: "IDLE" | "RUNNING" | "WAITING_APPROVAL" | "COMMITTING" | "FINISHED" | "ERROR"
+   - StepStatus: "PENDING" | "RUNNING" | "DONE" | "FAILED"
+   - StepStatuses: a StepStatus for each of {Input, Crawler, Extractor, Writer, Resolver}
+
+2. **Constants** (`frontend/src/lib/graph/constants.ts`)
+   - STEPS array: five steps + descriptions
+   - COLORS object: four status colors
+
+3. **StatusDot component** (`frontend/src/components/graph/atoms/StatusDot.tsx`)
+   - Props: status (StepStatus), label (optional)
+   - A distinct color and icon for each of PENDING/RUNNING/DONE/FAILED
+   - animate-pulse when RUNNING
+
+4. **Button component** (`frontend/src/components/graph/atoms/Button.tsx`)
+   - Props: variant ("primary" | "danger"), disabled, onClick, children
+   - Two color variants
+
+5. **PipelineStepIndicator** (`frontend/src/components/graph/molecules/PipelineStepIndicator.tsx`)
+   - Props: stepStatuses
+   - Five steps in a vertical list, with the step currently RUNNING highlighted
+
+6. **DiffSummaryCard** (`frontend/src/components/graph/molecules/DiffSummaryCard.tsx`)
+   - Props: newCount, updateCount, mergeCount
+   - Displays the summary counts
+
+7. **useToast hook** (`frontend/src/hooks/graph/useToast.ts`)
+   - API: { toasts, addToast, dismiss }
+   - Automatic dismissal after 4 seconds
+
+8. **usePipelineState hook** (`frontend/src/hooks/graph/usePipelineState.ts`)
+   - API: { state, stepStatuses, updateStep }
+   - Saved to localStorage
+
+9. **KnowledgePipeline page** (`frontend/src/pages/graph/KnowledgePipeline.tsx`)
+   - Title + PipelineStepIndicator + "Get Started" button
+   - Button click → step status changes + toast is shown
+
+10. **Routing** (`frontend/src/pages/graph/index.ts`, `App.tsx`)
+    - /graph → KnowledgePipeline
+
+### Completion Criteria
+
+✓ Passes TypeScript strict mode
+✓ npm run dev → /graph is accessible
+✓ Clicking "Get Started" → step status changes + toast is shown
+✓ State is saved to localStorage
+```
+
+---
+
+## Out of Scope (To Be Implemented in Phase 2)
+
+❌ TopologyViewer (react-force-graph)  
+❌ ApprovalPanel (HITL approval)  
+❌ ConceptInspector  
+❌ LogConsole (SSE)  
+❌ Backend API connection  
+❌ Modals (MetadataLearnModal, DuplicateDocumentModal)  
+
+---
+
+## Notes
+
+Leverage the existing project structure:
+- Tailwind CSS is already set up → use `className`
+- Use the `@/*` path alias (`@/components`, `@/hooks`, etc.)
+- TypeScript strict mode is recommended
+
+---
+
+<!-- Korean original below -->
+
 # claude-requirements-1day.md — Code-Sheperd-Team UI 구현 (1~2일 소요)
 
 > **최종 요구사항 문서**. Claude에게 직접 전달하면 1~2일 안에 완성 가능한 MVP 구현 스펙.

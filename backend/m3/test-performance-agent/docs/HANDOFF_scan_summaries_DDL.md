@@ -1,3 +1,111 @@
+# 📨 [For Dev2] Request to Create the scan_summaries Table
+
+> **From**: Dev3 (test-performance-agent)
+> **To**: Dev2 (owner of the shared DB)
+> **Request**: create the `scan_summaries` table once in the shared GCP DB (`tasklink`)
+> **Checked on**: 2026-06-01 — this table does not currently exist in GCP (only `scan_executions` and `scan_issues` exist)
+
+---
+
+## 1. Request in One Line
+
+> Dev3 needs a `scan_summaries` table to store the **summary (severity counts) + coverage measurements** of its analysis results. Please run the DDL below as is.
+
+---
+
+## 2. Why It Is Needed
+
+- `scan_issues` stores **each individual issue** (N+1, insufficient coverage, etc.) as a separate row → too granular.
+- If Dev4 (evaluation) has to run a COUNT every time to answer **"how many Major issues?"** when determining a verdict, it is slow → a **summary row** is needed.
+- Coverage measurements (`coverage_line/branch/func`) are accumulated as a time series to **track new hires' progress** → a `metrics` column is needed.
+
+→ `scan_issues` (detail) + `scan_summaries` (summary) are siblings. Dev2's static analysis and security results share the same table.
+
+---
+
+## 3. DDL (Run As Is)
+
+```sql
+CREATE TABLE IF NOT EXISTS scan_summaries (
+    id        bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    scan_id   bigint NOT NULL
+              REFERENCES scan_executions(id) ON DELETE CASCADE,
+    agent     text NOT NULL
+              CHECK (agent IN ('static_analysis','security_scan',
+                               'test_verification','performance')),
+    critical  int  NOT NULL DEFAULT 0,
+    major     int  NOT NULL DEFAULT 0,
+    minor     int  NOT NULL DEFAULT 0,
+    metrics   jsonb,                       -- coverage, etc. NULL = not measured
+    CONSTRAINT uq_scan_summaries_scan_agent UNIQUE (scan_id, agent)
+);
+```
+
+---
+
+## 4. Column Descriptions
+
+| Column | Meaning |
+|---|---|
+| `id` | Auto-increment PK |
+| `scan_id` | Which PR scan (→ FK to `scan_executions.id`) |
+| `agent` | Which agent's result. **Dev3 uses `test_verification` / `performance`** (Dev2 uses `static_analysis` / `security_scan`) |
+| `critical/major/minor` | Number of issues by severity (aggregated) |
+| `metrics` | Measurements such as coverage. e.g. `{"coverage_line":0.20,"coverage_branch":0.0,"coverage_func":0.25}`. **Decimals from 0 to 1.** NULL for the performance/security agents |
+| `UNIQUE(scan_id, agent)` | One summary row per scan × agent. Updated via UPSERT on rerun |
+
+---
+
+## 5. Relationship to the Existing Schema
+
+```
+scan_executions (one PR scan)
+   ├── scan_issues      (N issues)                  ← already exists
+   └── scan_summaries   (summary = one row per agent)  ← requested addition
+```
+
+- **No changes to existing tables.** Only one new table is added.
+- The `scan_issues.agent` CHECK already includes `test_verification`/`performance`, so the same allowed values have been applied to `scan_summaries`.
+
+---
+
+## 6. How Dev3 Uses It (For Reference)
+
+```sql
+-- Query executed by Dev3 (persist.py → persist_pg)
+INSERT INTO scan_summaries (scan_id, agent, critical, major, minor, metrics)
+VALUES (%s, %s, %s, %s, %s, %s)
+ON CONFLICT (scan_id, agent) DO UPDATE SET
+    critical = excluded.critical, major = excluded.major,
+    minor = excluded.minor, metrics = excluded.metrics;
+```
+
+- The `scan_executions` row is **created by Dev1, one per PR** → Dev3 receives that `scan_id` and adds child rows only (Dev3 does not create `scan_executions`).
+- **UPSERT** (ON CONFLICT) is used to prevent duplicates on rescans.
+
+---
+
+## 7. Verification Completed (For Reference)
+
+The Dev3-side code (`persist_pg`) has already **passed a transaction + rollback integration test** against the same structure as this DDL (loading and reading back 5 scan_issues rows + 2 scan_summaries rows confirmed, with zero changes to the shared DB). Data can be stored for real as soon as the table is created.
+
+---
+
+## 8. Dev3's Follow-Up After Creation
+
+Once you confirm that the table has been created:
+1. Remove `CREATE TABLE IF NOT EXISTS` from `persist_pg` (no longer needed now that the table exists permanently)
+2. Verify one real INSERT (an actual commit, not a rollback)
+3. Mark Task 17 as complete in 진행상황.md (progress log)
+
+---
+
+*Contact: Dev3 / Reference document: DEV3_TECH_SPEC.md §11*
+
+---
+
+<!-- Korean original below -->
+
 # 📨 [Dev2 전달용] scan_summaries 테이블 생성 요청
 
 > **From**: Dev3 (test-performance-agent)

@@ -1,3 +1,44 @@
+# Plan for the 90-Minute Time-Boxed Webhook Check (D1 — Go/No-Go Decided by Jeonghyeon)
+
+Objective: verify the three pass criteria in brief §2.5 within 90 minutes. **If any one fails → automatic no-go → Streamlit only.**
+
+- [ ] ① The payload includes the diff (or information from which the diff can be retrieved)
+- [ ] ② A PR comment POST using the PAT succeeds
+- [ ] ③ The ngrok tunnel stays up for 30 minutes
+
+## Preliminary Analysis (Based on Reading the Code, Confirmed Before Execution)
+
+- Source to reuse: `Desktop\Code-Shepherd\backend\m3\webhook-gateway\` (server.py / gateway.py / registry.py)
+- A GitHub PR webhook payload contains **no diff body**; it provides `repository.full_name` + `number` →
+  the existing `gateway.fetch_pr_diff()` retrieves it with `Accept: application/vnd.github.v3.diff` (the path that satisfies criterion ① is already implemented).
+- server.py reads the `.env` in its own folder → for the check, inject the repo root `.env` as environment variables or change the path.
+- ngrok: installation via winget confirmed (`ngrok.exe` is on PATH). On the free plan, an authtoken must be registered and the URL changes on every run → a procedure for re-registering the webhook URL right before the demo is needed.
+- The existing Postgres loading and pr-comment-agent paths are not used (cut until v2) — the check also bypasses those paths.
+
+## Timeline (90 Minutes Total)
+
+| Time | Task | Pass signal | On failure |
+|---|---|---|---|
+| 0–10' | Confirm flask in the venv; validate `GITHUB_TOKEN`: `GET /user`, `GET /repos/kskt1234-netizen/code_review_agent` (check only login and permissions in the response; do not print the token) | 200 + push permission | Reissue the PAT (scope: repo) and retry once |
+| 10–25' | Create a test branch + one PR in the demo repo → receive the diff via `GET /pulls/{n}` (Accept: v3.diff) | Diff text received = **criterion ①** | Check the API response headers and permissions; if unresolved within 15 minutes, record criterion ① as failed |
+| 25–40' | POST a comment on the same PR (`POST /issues/{n}/comments`, deleted after the test) | 201 = **criterion ②** | A 403 indicates a scope problem — reissue the PAT once only |
+| 40–55' | Start `ngrok http 5000` (register the authtoken if needed) + start server.py locally (injecting the root .env) → register the URL + secret in GitHub Webhooks → ping/redelivery 200 | Delivery succeeds | If signature verification fails, check once that the secret matches; if it still fails, isolate and test with an empty secret (demo mode) and record the cause |
+| 55–85' | Push an empty commit to the test PR (synchronize) → one E2E run of receipt → diff retrieval → comment. Observe that the tunnel stays up during these 30 minutes (monitoring from the 40' start, /health check every 5 minutes) | E2E comment posted + no disconnection = **criterion ③** | If it drops, restart once and observe again; if it recurs, criterion ③ fails |
+| 85–90' | Tally the checklist → write the go/no-go recommendation → submit to Jeonghyeon | — | — |
+
+## Scope of the D4 Connection If Go (Agreed in Advance)
+
+Reuse the server.py skeleton + fetch_pr_diff, implement the comment POST directly with urllib (≈20 lines), and replace the analysis call with
+the single line `src.graph.run_review()`. The registry/DB/pr-comment-agent code is not brought over.
+
+## If No-Go
+
+Streamlit-only demo (scene 1 is performed in Streamlit). No further webhook attempts — protects D4 time.
+
+---
+
+<!-- Korean original below -->
+
 # 웹훅 90분 타임박스 점검 계획 (D1 — go/no-go는 정현 결정)
 
 목표: 브리프 §2.5 통과 기준 3종을 90분 안에 검증. **하나라도 실패 → 자동 no-go → Streamlit 단독.**

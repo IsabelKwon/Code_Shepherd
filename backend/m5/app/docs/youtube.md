@@ -1,3 +1,231 @@
+Develop the backend and frontend of the multi-criteria YouTube ranking recommendation feature in the backend/m5 and frontend/src/pages/youtube directories.
+
+> The search queries are generated in Korean in the implementation; the query templates below are English renderings. The Korean original follows at the end of this document.
+
+---
+
+## Guidelines for the Multi-Criteria YouTube Ranking Recommendation Engine
+
+### 1. Core Mechanism Logic (Engine Blueprint)
+
+* **Principle:** Based on the combination of nodes the user has selected (`Concept` required + `Mechanism` optional + `Code` optional), the backend builds the largest keyword set it can assemble.
+* **Dynamic fallback:** For a vulnerability with no child data (`CodeExample`), the framework/language combinations are excluded automatically, and the five slots are filled with keywords based on the parent nodes (Concept, Component).
+
+---
+
+## 2. Search Keyword Generation and Ranking Map by Condition
+
+This is the logic by which, when the user clicks `[Get YouTube Recommendations]`, the backend checks which data is available and generates search queries in priority order (ranks 1 to 5).
+
+### Case A: All Data Is Available (Top-Tier Full-Stack Recommendation)
+
+> **User selection:** CSRF (concept) + CsrfMiddleware (mechanism) + Django/Python (code)
+
+1. **Rank 1 (targeted solution):** `"{specific framework} {concept} {mechanism} implementation defense"`
+* e.g. `Django CSRF CsrfMiddlewareProtection implementation defense`
+
+
+2. **Rank 2 (hands-on coding):** `"{specific language} {concept} practical example"`
+* e.g. `Python CSRF practical example`
+
+
+3. **Rank 3 (component impact):** `"{affected components} {concept} vulnerability"`
+* e.g. `middleware view CSRF vulnerability` (uses `affected_components` from Neo4j)
+
+
+4. **Rank 4 (core mechanism):** `"{concept} {mechanism} concept"`
+* e.g. `CSRF CsrfMiddlewareProtection concept`
+
+
+5. **Rank 5 (fundamentals):** `"{concept} vulnerability attack principles overview"`
+* e.g. `CSRF vulnerability attack principles overview`
+
+
+
+---
+
+### Case B: No Code Example Is Available (Intermediate Fallback)
+
+> **User selection:** a specific vulnerability (concept) + mechanism only (no framework/language information)
+> **System behavior:** since the framework/language combinations for ranks 1 and 2 are not possible, the five ranks are rebalanced around keywords focused on the parent concept and the infrastructure/components.
+
+1. **Rank 1 (concept + mechanism):** `"{concept} {mechanism} countermeasures"`
+2. **Rank 2 (component area):** `"{concept} vulnerabilities arising in the {affected components} structure"`
+3. **Rank 3 (combined with standard security IDs):** `"{CWE_ID} {OWASP_ID} {concept} analysis"`
+* e.g. `CWE-352 OWASP A01 CSRF analysis` (this surfaces expert-level videos)
+
+
+4. **Rank 4 (root cause analysis):** `"{concept} {Root_Cause} solution"`
+* e.g. `CSRF absence_of_request_origin_validation solution`
+
+
+5. **Rank 5 (fundamentals):** `"{concept} vulnerability attack principles overview"`
+
+---
+
+## 3. Backend Algorithm and API Pseudocode (Python)
+
+The backend determines the user's selections and the DB state, dynamically builds the `search_queries` array, and retrieves **exactly one top video per query**, producing five videos of distinct character.
+
+```python
+@app.post("/api/v1/security/recommend/ranked")
+def get_ranked_recommendations(payload: RecommendationPayload):
+    keyword = payload.concept_name
+    selected_mech = payload.mechanism_name  # Optional
+    selected_code = payload.code_id         # Optional
+
+    # 1. Load base metadata from Neo4j
+    graph_data = db.fetch_neo4j_metadata(keyword)
+    
+    concept = graph_data['concept_name']
+    components = " ".join(graph_data['affected_components']) # e.g. "middleware view"
+    cwe = graph_data['cwe_id']
+    
+    # 2. Build the ranking stack (list) dynamically
+    search_queries = []
+    
+    # [Branch] Is CodeExample data available?
+    if selected_code and graph_data.get('has_code_example'):
+        code_meta = db.fetch_code_metadata(selected_code)
+        framework = code_meta['framework']
+        lang = code_meta['lang']
+        
+        # Place the framework/language combinations at ranks 1 and 2
+        search_queries.append(f"{framework} {concept} {selected_mech or ''} implementation defense")
+        search_queries.append(f"{lang} {concept} practical coding guide")
+    else:
+        # Without code, replace the top ranks with mechanism and security standard ID combinations
+        if selected_mech:
+            search_queries.append(f"{concept} {selected_concept_mech_spaces(selected_mech)} countermeasures")
+        search_queries.append(f"{cwe or ''} {concept} security standard analysis")
+
+    # Add the common lower-rank stack (until five are filled)
+    search_queries.append(f"{concept} vulnerability response in the {components} area")
+    if selected_mech:
+        search_queries.append(f"{concept} {selected_mech} principles")
+    search_queries.append(f"{concept} vulnerability attack principles overview")
+    
+    # Remove duplicates and finalize the top five queries
+    final_queries = unique_list(search_queries)[:5]
+
+    # 3. Call the YouTube API concurrently or sequentially (max_results=1 per keyword)
+    final_recommendations = []
+    for index, query in enumerate(final_queries):
+        video = youtube_search_api(q=query, max_results=1)
+        if video:
+            final_recommendations.append({
+                "rank": index + 1,
+                "recommendation_type": determine_type(index, payload), # e.g. "Framework-specific", "Theory overview"
+                "query_used": query,
+                "video_data": video[0]
+            })
+            
+    return {"concept": concept, "videos": final_recommendations}
+
+```
+
+---
+
+## 4. Product Perspective
+
+When the user clicks [CSRF] ➔ [CsrfMiddleware] ➔ [Django] in order on screen and presses the button, the YouTube area on the right does not simply show five similar videos; instead, the videos are arranged like a carefully structured **five-course curriculum**:
+
+* **Card 1 🥇 (tailored to my code):** "How to block CSRF with middleware in Django" (hands-on)
+* **Card 2 🥈 (tailored to the language):** "Python web security fundamentals" (language level)
+* **Card 3 🥉 (components):** "Security vulnerabilities in the middleware/view layers of web architecture" (structural learning)
+* **Card 4 🏅 (mechanism):** "How CSRF token validation works" (technical depth)
+* **Card 5 🏅 (concept):** "What is a CSRF attack?" (concept refresher)
+
+The following is a **UI interaction and internal data flow scenario** showing how the data changes and how the recommendation engine calculates its weighting as the user clicks through from the graph on the left to the YouTube area on the right.
+
+This scenario provides clear guidance for frontend development on which state to pass to which components and how to bind events.
+
+---
+
+## 🖥️ UI Interaction and Dynamic Data Flow Guide
+
+### 🎬 Scenario 1: Full-Stack Data Is Available (Concept + Mechanism + Code All Selected)
+
+#### 1. Left Area (A): Clicking Graph Nodes
+
+* **User action:** In the graph, the user clicks the `Concept (CSRF)` node, then the `Mechanism (CsrfMiddlewareProtection)` branching from it, and finally the lowest child, the `CodeExample (Django/Python)` node, in that order.
+* **UI change:** The clicked nodes are highlighted (inverted color or an active border).
+
+#### 2. Right Area (C): Real-Time Interaction in the Recommendation Panel
+
+* **UI change (button enabled):** The information the user selected is assembled and shown at the top of the right panel.
+* `[Technical concept]: CSRF` ➔ the required condition is met, so the `[Get YouTube Recommendations]` button turns orange and is enabled (`disabled = false`).
+* Below it, small badges for the sub-options the user selected are added: `[Selected mechanism: CsrfMiddlewareProtection]` `[Selected framework: Django (Python)]`
+
+
+
+#### 3. The User Clicks `[Get YouTube Recommendations]`
+
+* **UI change (loading):** The button turns into a loading spinner, and five blurred skeleton cards (skeleton UI) appear in the area below.
+* **Data sent to the backend (payload):**
+```json
+{
+  "concept_name": "CSRF",
+  "mechanism_name": "CsrfMiddlewareProtection",
+  "code_id": "121" // ID of the node holding the Django and Python information
+}
+
+```
+
+
+* **Result screen (ranked results):** From the top-ranked video tailored to the code down to the fifth-ranked concept overview, **the five cards land from top to bottom with a sequential fade-in animation**.
+
+---
+
+### 🎬 Scenario 2: Fallback When Child Data Is Missing (Only the Concept Is Selected Before Clicking the Button)
+
+#### 1. Left Area (A): Clicking a Graph Node
+
+* **User action:** The user clicks only the `Concept (CsrfAttack)` node in the graph and turns to the right panel without selecting any child nodes.
+
+#### 2. Right Area (C): Real-Time Interaction in the Recommendation Panel
+
+* **UI change:** * `[Technical concept]: CSRF` ➔ the required condition is met, so the `[Get YouTube Recommendations]` button is enabled.
+* However, no sub-option badges appear below it: `[Selected mechanism: none]` `[Selected framework: none]`
+
+
+
+#### 3. The User Clicks `[Get YouTube Recommendations]`
+
+* **Data sent to the backend (payload):**
+```json
+{
+  "concept_name": "CSRF",
+  "mechanism_name": null,
+  "code_id": null
+}
+
+```
+
+
+* **Dynamic fallback in the internal ranking engine:**
+* The backend inspects the data and finds that `mechanism_name` and `code_id` are `null`.
+* The engine removes keywords such as "Django" and "Python" from ranks 1 and 2 and instead retrieves the `CWE-352` (security standard ID) and **`middleware view` (affected components)** metadata from Neo4j to recombine the keywords.
+
+
+* **Result screen (fallback results):**
+* Instead of hands-on framework coding videos, the user is shown a "CWE-352 security standard analysis video" and a **"guide to security vulnerabilities in the component layers of web architecture"** as the first- and second-ranked cards.
+* Even without selecting any code, the user receives the five most valuable alternative videos suited to the depth of the selected concept.
+
+
+
+---
+
+## 💡 Key Points for Developers Implementing the UI Interaction
+
+1. **Keep state management simple:** Store only three values in the frontend's global state (`Vuex`, `Pinia` or `Redux`): `selectedConcept`, `selectedMechanism` and `selectedCode`.
+2. **Limit when calls are triggered:** Bind the function that calls the YouTube API only to the `[Get YouTube Recommendations] @click` event on the right. (Clicking a node only updates the state variables and does not call the API.)
+3. **Ranking UI design tip:** Dynamically adding content-type tags (badges) such as `🥇 1st: Recommended for your code`, `🥈 2nd: Language guide` and `🏅 5th: Fundamentals refresher` at the top left of each card gives users a strong sense that the dashboard is analyzing their actions and tailoring its recommendations precisely.
+
+---
+
+<!-- Korean original below -->
+
 다중 조건 기반 유튜브 랭킹 추천 기능을 backend/m5, frontend/src/pages/youtube 디렉토리 위치에 백엔드 , 프론트 엔드를 개발한다.
 ---
 

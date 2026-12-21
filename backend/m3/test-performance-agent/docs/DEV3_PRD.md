@@ -1,3 +1,600 @@
+# Test Verification + Performance Analysis Module (Dev3) — PRD
+
+**Version**: v1.0
+**Date**: 2026-05-28
+**Owner**: Dev3
+**Status**: MVP in progress (core pipeline, Docker measurement, GCP loading and tracing verified)
+**Reference documents**: `DEV3_TECH_SPEC.md` (implementation design) · master `PRD_조직지식관리_온보딩_플랫폼.md` (Organizational Knowledge Management & Onboarding Platform PRD)
+
+> This PRD is limited to the Dev3 module. Because Dev3 is **an analysis agent called by the orchestrator (Dev1)** rather than a REST service, it focuses on **inter-agent data contracts** and **visualizations of the detection logic and workflow** instead of "API endpoints."
+
+---
+
+## 1. Product Overview
+
+### 1.1 One-Line Definition
+A **parallel analysis agent** that receives a new developer's PR code, automatically analyzes **test sufficiency** and **performance issues**, and generates standard issue JSON that it passes to the evaluation agent (Dev4).
+
+### 1.2 Background and Problem
+- Senior engineers spend one to two hours a day reviewing new hires' PRs and give the same feedback repeatedly (N+1, missing tests).
+- Test coverage and performance anti-patterns are hard for people to catch by eye every time, and are often missed.
+- Sending entire code bases to an LLM leads it to flag the wrong places (hallucination) and wastes money.
+
+### 1.3 Dev3's Role
+> Dev3 is **not "the one who writes review opinions" but "the one who produces the evidence for reviews (test and performance data)."**
+
+- The pass/fail verdict belongs to **Dev4**. Dev3 produces **only issue facts**.
+- Security, conventions and static analysis belong to **Dev2**. Dev3 handles **only testing and performance**.
+- Core demo scenario = **N+1 query detection (F-PERF-02, P0)**.
+
+### 1.4 Goals and Success Metrics (Initial Targets · To Be Adjusted After Measurement on the Label Set)
+
+> The figures below are **initial targets**. They will be recalibrated against measured results as the label set grows. Items grounded in the master PRD/design are marked "Confirmed"; proposed values are marked "Provisional."
+
+| Goal | Metric | Target | Basis |
+|------|-----------|--------|------|
+| Detection accuracy | Recall (share of ground-truth issues detected, on the label set) | ≥ 0.9 | Provisional (to be confirmed once the label set is available) |
+| False positive suppression | false_alarm_rate (share of false positives in the output) | ≤ 0.10 | Confirmed (DESIGN `FALSE_ALARM_THRESHOLD`) |
+| Coverage measurement accuracy | Error of measured % vs. ground-truth % | ≤ ±3 pp | Provisional (actual error expected ≈ 0 because it is measured with pytest-cov) |
+| Analysis latency | PR received → result returned (Dev3 alone) | ≤ 30 seconds | Confirmed (master PRD non-functional requirement) |
+| Tolerance of partial failure | Remaining results returned even if one detector fails | 100% | Confirmed (design principle `return_exceptions=True`) |
+
+### 1.5 How Dev3 Differs from the Other Devs — Distinguishing Features (Why Dev3 Is Distinctive)
+
+| Point of difference | What is specific to Dev3 | Why it matters |
+|---|---|---|
+| **Execution-based measurement** | The other Devs only perform static analysis, documentation and verdicts. **Only Dev3 actually runs the new hire's code in Docker to measure coverage** | Estimating without measuring risks hallucination and misjudgment |
+| **Division of labor between AST and LLM** | Strict separation of facts (AST: loops, call locations) and judgment (LLM: Big O, edge cases, leaks) | Addresses accuracy, cost and hallucination at the same time |
+| **Zero human intervention (no HITL)** | Dev1 and Dev4 include a human review step. Dev3 **completes automatically within 30 seconds with three layers of self-verification** | The only path by which new hires receive immediate feedback |
+| **Tolerance of partial failure** | Six detectors run independently in parallel; if one fails, the rest survive (`return_exceptions=True`) | Robust to LLM instability and infrastructure failures |
+| **Source of learning data for new hires** | Dev3's `metrics` (coverage, Major trends) are the direct source for **Dev5's growth graphs and curriculum progression criteria** | The entire learning system is only as accurate as Dev3 |
+| **Core demo scenario** | Automatic N+1 detection (PERF-002) — the part with the greatest presentation impact belongs to Dev3 | A visible indicator of the project's success |
+
+→ **In one line**: Dev3 is *"the only agent that actually runs and measures the PR."* While the other Devs stay with static analysis, documentation and verdicts, only Dev3 runs the real code in an isolated container.
+
+---
+
+## 2. Position in the Pipeline
+
+```mermaid
+flowchart LR
+    PR["New hire submits a GitHub PR"] --> D1
+    subgraph ORC["Dev1 orchestrator"]
+        D1["Receive webhook · classify intent · KMS search<br/>create scan_executions row → issue scan_id"]
+    end
+    D1 -->|"task_id·scan_id·pr_diff·repo·developer"| PAR
+    subgraph PAR["Four analysis agents (asyncio.gather · 60-second budget)"]
+        direction TB
+        D2A["Dev2 static analysis"]
+        D2B["Dev2 security scan"]
+        D3A["Dev3 test verification ★"]
+        D3B["Dev3 performance analysis ★"]
+    end
+    PAR -->|"4 AgentOutputs (sharing scan_id)"| D4
+    D4["Dev4 evaluation<br/>LGTM / rework / escalation"] --> OUT["GitHub comment · Slack · Dev5 feedback loop"]
+
+    style D3A fill:#cde,stroke:#369,stroke-width:2px
+    style D3B fill:#cde,stroke:#369,stroke-width:2px
+```
+
+| Counterpart | Direction | What is exchanged |
+|------|------|------------|
+| **Dev1** | Input ← | `task_id`, `scan_id`, `pr_id`, `pr_diff`, `repo{clone_url,commit_sha,test_command}`, `developer` |
+| **Dev2** | Shared | Writes to the same DB tables with the same `scan_id` · shares the Docker sandbox |
+| **Dev4** | Output → | 2 `AgentOutput`s (`test_verification`, `performance`) as JSON |
+| **Dev5** | Indirect | Aggregates Dev3's `scan_issues` → `mistake_patterns` → Dev1 provides context for the next PR |
+
+---
+
+## 3. Core Design Principles
+
+```mermaid
+flowchart TD
+    subgraph P1["① AST = facts / LLM = judgment"]
+        A1["Extract structure (loops, functions, calls) precisely with AST"] --> A2["LLM handles only judgment, explanation and suggestions"]
+        A2 --> A3["Anything measurable is measured with tools<br/>(prevents hallucination)"]
+    end
+    subgraph P2["② Tolerance of partial failure"]
+        B1["Six detectors independently in parallel"] --> B2["If one fails, replace it with an empty result<br/>and pass the rest to Dev4"]
+    end
+    subgraph P3["③ Intersection with the diff"]
+        C1["Check the entire project"] --> C2["Flag only the scope of functions the new hire changed<br/>(legacy excluded)"]
+    end
+    subgraph P4["④ Honesty"]
+        D1["Do not invent numbers when measurement is impossible"] --> D2["Report 'unable to measure' honestly"]
+    end
+```
+
+1. **AST = fact extraction / LLM = judgment and explanation.** Coverage, N+1 locations and nested loops are facts with definite answers → handled with tools. Edge case reasoning and final Big O determination → handled by the LLM.
+2. **Tolerance of partial failure.** `asyncio.gather(return_exceptions=True)` — the rest survive even if one detector times out or raises an exception.
+3. **Intersection with the diff.** Execution scope = the entire repository (required for coverage); flagging scope = the changed functions + 1 hop.
+4. **Honesty.** When measurement is impossible, for example because dependency installation fails, report "unable to measure" instead of inventing numbers.
+
+---
+
+## 4. User Stories
+
+### P0 — Required (MVP)
+```
+US-DEV3-01: When a new hire opens a PR, test coverage (against an 80% line threshold) and
+            the presence of N+1 queries are analyzed automatically within 30 seconds and reported as issues.
+US-DEV3-02: Dev4 can collect Dev3's test and performance results in one go using a single scan_id.
+US-DEV3-03: New hires are flagged only for the parts they changed, and are not burdened with issues in legacy code.
+US-DEV3-04: Even if one detector fails, the remaining analysis results are delivered normally (tolerance of partial failure).
+```
+
+### P1 — Next Phase
+```
+US-DEV3-05: Receive suggestions for functions without tests and for missing edge cases (null, 0, negative values, boundaries).
+US-DEV3-06: Receive points of O(n²) or higher complexity and suspected memory leaks, together with suggested improvements.
+US-DEV3-07: The verification layer automatically scores the false positive rate and coverage accuracy to track quality.
+```
+
+---
+
+## 5. Functional Requirements
+
+### 5.1 Test Verification (F-TEST)
+
+| ID | Requirement | Priority | Module | Method | severity / rule_id |
+|----|----------|:---:|------|------|------|
+| F-TEST-01 | Coverage measurement (line/branch/function) | **P0** | `coverage.py` | Docker `pytest --cov` → coverage.json | metrics |
+| F-TEST-02 | Coverage < 80% is Major | **P0** | `coverage.py` | Line < 0.80 | Major / `TEST-001` |
+| F-TEST-03 | Detection of missing edge cases | P1 | `edge_cases.py` | Structured LLM output | Minor / `TEST-003` |
+| F-TEST-04 | Suggestions for functions without tests | P1 | `missing_funcs.py` | AST functions ∖ executed functions | Minor / `TEST-004` |
+
+### 5.2 Performance Analysis (F-PERF)
+
+| ID | Requirement | Priority | Module | Method | severity / rule_id |
+|----|----------|:---:|------|------|------|
+| F-PERF-01 | Time complexity estimation (O(n²) and above) | P1 | `complexity.py` | AST nested loops + final Big O by the LLM | O(n²) Minor · O(n³)+ Major / `PERF-001` |
+| F-PERF-02 | N+1 query detection | **P0** | `nplus1.py` | AST: DB calls inside a loop body | Major / `PERF-002` |
+| F-PERF-03 | Memory leak patterns | P1 | `memory_leak.py` | AST leak patterns + LLM review | Minor / `PERF-003` |
+| F-PERF-04 | Bottleneck detection and optimization suggestions | P2 | (next version) | — | — |
+
+### 5.3 Validation (Checking the Scorer)
+
+| ID | Requirement | Priority | Module |
+|----|----------|:---:|------|
+| F-VAL-01 | Validation of coverage measurement accuracy | P1 | `validation/eval.py` |
+| F-VAL-02 | Tracking false alarms in performance analysis | P1 | `validation/eval.py` |
+
+> **Severity mapping summary**: coverage < 80% → Major (TEST-001), N+1 → Major (PERF-002), O(n²) → Minor · O(n³)+ → Major (PERF-001), edge cases/missing functions/memory leaks → Minor. Critical rarely arises in Dev3's area (security = Dev2).
+
+### 5.4 Negative Cases by Detector — "What Must Not Be Flagged" (For Writing TDD Red Tests)
+
+> Each detector must pass not only **positive cases (must be flagged) but also negative cases (must not be flagged)**. The following are the negative cases that must be included in TDD, plus pitfalls found in actual measurement.
+
+**nplus1 (PERF-002)**
+- A single DB call outside a loop → 0 issues
+- Do not flag self-referencing methods such as `self.query()` (e.g. a `query()` method in a test class)
+- ⚠️ **Found in actual measurement (6 false positives on icecream yesterday)**: `.get/.all/.first/.count` collide with ordinary method names. Start with `DB_CALL_NAMES` **narrowed to `{query, execute, filter, fetchone, fetchall, scalar}`**. For greater precision, add constraints based on the context of the call target (`.session/.db/.cursor/.engine`)
+- A simple loop with only arithmetic/string manipulation → 0 issues
+
+**complexity (PERF-001)**
+- A single loop (O(n)) → 0 issues
+- Two adjacent, non-nested loops → 0 issues
+- A list/dict comprehension `[f(x) for x in xs]` → treated as a single loop (0 issues)
+- A try/except in a function does not by itself add loop depth
+
+**missing_funcs (TEST-004)**
+- ⚠️ **Pitfall (already encountered once)**: def lines always execute on import. Determine coverage by intersecting the function body range (`body[0].lineno ~ end_lineno`) with `executed_lines`. **Looking only at the def line wrongly marks every function as covered** → always check the body only
+- An empty function (only `pass`) → treated as covered if the single body line executes
+- No coverage.json → graceful skip (0 issues, no exception)
+
+**coverage (TEST-001/002)**
+- If `num_statements == 0`, measurement is impossible → leave metrics empty or None; never produce NaN such as 0/0
+- No coverage.json → metrics=None, no issues (honesty principle)
+- Line coverage ≥ 80% → no issues (metrics only)
+- If there is no branch data, omit the `coverage_branch` key from metrics entirely (do not set it to null)
+
+**edge_cases (TEST-003)**
+- A function with no arguments → 0 issues
+- If the LLM answers "no edge cases needed," do not create an issue
+- Messages in heuristic mode must carry the `[heuristic]` prefix (to distinguish them visually from LLM results)
+
+**memory_leak (PERF-003)**
+- A `with open(...) as f:` block → 0 issues
+- An assigned `fh = open(...)` → 0 issues (treated as the caller's responsibility)
+- Appending to a local list/dict → 0 issues (released automatically when the function exits)
+- If LLM confidence is < 0.7, discard the issue (false positive suppression)
+- A temporary dict inside a function is not a leak (only globals are suspect)
+
+> **Verification obligation**: PRD 5.4 is satisfied only when all of the negative cases above pass with 0 issues. Write a set of negative cases equivalent to `check_detectors.py` first, in the TDD Red stage of the new code.
+
+---
+
+## 6. Overall Workflow
+
+```mermaid
+flowchart TD
+    IN["Receive input<br/>task_id · scan_id · pr_id · pr_diff · repo · developer"]
+    S1["STEP 1 — Preparation<br/>shallow clone + checkout(commit_sha)"]
+    S1B["STEP 1b — Docker sandbox<br/>measure with pytest --cov → coverage.json"]
+    PD["parse_diff(pr_diff)<br/>= set of changed lines"]
+    COV["coverage.measure()<br/>TEST-001 + metrics (runs first)"]
+
+    subgraph GATHER["STEP 1.5 — asyncio.gather (tolerates partial failure)"]
+        direction TB
+        T4["missing_funcs · TEST-004"]
+        N1["nplus1 · PERF-002"]
+        CX["complexity · PERF-001"]
+        EC["edge_cases · TEST-003 ☆opt-in"]
+        ML["memory_leak · PERF-003 ☆opt-in"]
+    end
+
+    F["STEP 2 — Diff intersection filter<br/>only issues within the scope of changed functions"]
+    AS["STEP 3 — Assembly<br/>2 AgentOutputs + summary"]
+    ST["STEP 4 — Storage/tracing<br/>scan_issues · scan_summaries · agent_traces"]
+    OUT["Output → Dev4 (2 JSON objects)"]
+
+    IN --> S1 --> S1B --> PD
+    S1B --> COV
+    PD --> GATHER
+    COV --> F
+    GATHER --> F --> AS --> ST --> OUT
+```
+
+> **Note on execution order**: `coverage.measure()` runs before the gather (`missing_funcs` depends on coverage.json). Timing: coverage ≤ 15 seconds + gather ≤ 8 seconds = **≤ 23 seconds** (within the 30-second budget).
+
+---
+
+## 7. Visualization of the Detection Logic
+
+### 7.1 The AST → LLM Principle (Detection Dog → Detective)
+
+```mermaid
+flowchart LR
+    SRC["New hire's PR source"] --> AST["AST parsing<br/>(fact extraction)"]
+    AST -->|"Candidates: nested loops, DB calls in loops, leak patterns"| LLM["LLM cross-validation<br/>(judgment, explanation, suggestions)"]
+    LLM -->|"Pydantic structured output enforced"| ISS["Issue (severity, message, suggestion)"]
+    LLM -.->|"Confidence below 0.7 → excluded/demoted"| DROP["False positive removed"]
+```
+
+### 7.2 N+1 Detection (PERF-002, Core of the Demo)
+
+```mermaid
+flowchart TD
+    A["AST walk: for / while nodes"] --> B{"Calls to .query / .execute / .filter ...<br/>inside the loop body?"}
+    B -->|Yes| C["N+1 candidate → Major (PERF-002)"]
+    B -->|No| D["Pass"]
+    C --> E["Record line · suggestion (joinedload/selectinload)"]
+```
+
+### 7.3 Diff Intersection Filter (Only the Parts the New Hire Changed)
+
+```mermaid
+flowchart TD
+    I["Issue raised by a detector"] --> Q1{"file == '(전체)' ('all') or line == None?"}
+    Q1 -->|Yes| KEEP["Keep (file-independent, e.g. coverage)"]
+    Q1 -->|No| Q2{"Is the file in the diff?"}
+    Q2 -->|No| DROP["Remove (legacy/unchanged file)"]
+    Q2 -->|Yes| Q3{"Is the line a changed line or<br/>within the scope of a changed function (1 hop)?"}
+    Q3 -->|Yes| KEEP
+    Q3 -->|No| DROP
+```
+
+---
+
+## 8. Input/Output Data Contract
+
+### 8.1 Sequence (Dev1 → Dev3 → Dev4)
+
+```mermaid
+sequenceDiagram
+    participant D1 as Dev1 orchestrator
+    participant D3 as Dev3 (test_verification ∥ performance)
+    participant DB as Shared DB (GCP Postgres)
+    participant D4 as Dev4 evaluation
+
+    D1->>DB: Create scan_executions row → scan_id
+    D1->>D3: Dev3Input(task_id, scan_id, pr_id, pr_diff, repo, developer)
+    D3->>D3: clone → Docker coverage → parallel detection → diff filter → assembly
+    D3->>DB: scan_issues INSERT + scan_summaries UPSERT + agent_traces
+    D3-->>D4: AgentOutput × 2 (test_verification, performance)
+    D4->>DB: Collect the four agents' results by scan_id
+```
+
+### 8.2 Input (Dev1 → Dev3)
+```json
+{
+  "task_id": "uuid-1234", "scan_id": 42, "pr_id": "PR-001",
+  "pr_diff": "diff --git a/src/posts.py ...",
+  "repo": { "clone_url": "https://github.com/team/proj.git",
+            "commit_sha": "abc123", "language": "python",
+            "test_command": "pytest --cov=src --cov-report=json" },
+  "developer": { "id": "junior_dev_01", "skill_level": "junior",
+                 "tech_stack": ["python","fastapi","postgresql"] }
+}
+```
+
+### 8.3 Output (Dev3 → Dev4) — One per Agent, Two in Total
+```json
+{
+  "task_id": "uuid-1234", "scan_id": 42, "pr_id": "PR-001",
+  "agent": "test_verification",
+  "issues": [
+    { "severity": "Major", "file": "(전체)", "line": null,
+      "message": "Test line coverage 20.0% < threshold of 80%.",
+      "rule_id": "TEST-001", "suggestion": "Add tests." }
+  ],
+  "summary": { "critical": 0, "major": 1, "minor": 2 },
+  "metrics": { "coverage_line": 0.20, "coverage_branch": 0.0, "coverage_func": 0.25 },
+  "execution_ms": 1500
+}
+```
+
+(Messages are generated in Korean; English shown here. `"(전체)"` means "(all)".)
+
+| Field | Notes |
+|------|------|
+| `scan_id` / `pr_id` | For Dev4's DB join and for posting the GitHub comment (included in the output) |
+| `metrics` | Populated only for `test_verification` (`null` for `performance`). **Decimals from 0 to 1**, keys: `coverage_line/branch/func` |
+| `rule_id` | Testing = `TEST-xxx`, performance = `PERF-xxx` (security `SEC-xxx` belongs to Dev2) |
+
+### 8.4 UI Presentation Guide — Issue Cards (FE Mapping)
+
+Dev3 itself does not render screens; **it only produces the output JSON.** The FE/Dev4 PR viewer renders `issues[]` as **issue card components** according to the conventions below.
+
+**Wireframe**
+
+```
+┌─ 🟧 Major  PERF-002   src/posts.py:7  [GitHub↗] ───────┐
+│  N+1 query: DB calls are repeated inside a loop.        │
+│  💡 Fetch outside the loop with joinedload()/selectinload() │
+└─────────────────────────────────────────────────────────┘
+┌─ 🟧 Major  TEST-001   (all) ───────────────────────────┐
+│  Test line coverage 20.0% < threshold of 80%.           │
+│  💡 Add tests to raise coverage to 80% or higher.       │
+└─────────────────────────────────────────────────────────┘
+┌─ 🟨 Minor  TEST-004   src/posts.py:4   [GitHub↗] ──────┐
+│  No test execution recorded for function 'get_posts'.  │
+│  💡 Add a unit test for get_posts().                    │
+└─────────────────────────────────────────────────────────┘
+```
+
+**Field → UI mapping (props)**
+
+| `issues[].field` | UI element | Display convention |
+|---|---|---|
+| `severity` | Color bar + icon | Critical = 🟥 red, **Major = 🟧 orange**, **Minor = 🟨 yellow** |
+| `rule_id` | Badge (monospace) | `TEST-*` = blue tones, `PERF-*` = purple tones (visually distinct from Dev2's security `SEC-*`) |
+| `file` + `line` | path:line number + GitHub link | `file == "(전체)"` or `line == null` → show "(all)" without a link |
+| `message` | Card body | 1–2 lines |
+| `suggestion` | 💡 expandable area | Hide the area entirely if the string is empty |
+| `agent` (outside the card) | Group header | Split and sort into two sections: `test_verification` ↔ `performance` |
+
+**Card grouping/sorting conventions**
+1. Split into two sections by `agent`: **🧪 Test Verification** · **⚡ Performance Analysis**.
+2. Sorting within each section: severity (Critical→Major→Minor) → rule_id → line, ascending.
+3. **Show the summary in the header**: `summary.critical/major/minor` as small badges (e.g. `Major 1 · Minor 2`).
+
+**State-specific display (optional)**
+- On card hover, clicking `rule_id` deep-links to the internal guide (KMS search results) → follow-up integration with Dev1.
+- If there is a `severity="Critical"` issue (which arises only from Dev2), show a "Senior review required" banner at the top of the card.
+
+**All the FE implementation needs is the mapping above.** As long as Dev3 does not change the `issues[]`/`summary`/`metrics` schema, there is no impact on the UI.
+
+---
+
+## 9. Execution Sandbox (Docker)
+
+Untrusted third-party code is not run directly on the host; it runs in an isolated container. (Shared with Dev2.)
+
+```mermaid
+flowchart TD
+    A["Copy the cloned repo → ASCII temporary folder (mkdtemp)"] --> B{"requirements.txt /<br/>pyproject / setup.py present?"}
+    B -->|"No"| C["--network none (full isolation)<br/>python -m pytest --cov"]
+    B -->|"Yes"| D["--network bridge<br/>pip install && pytest"]
+    C --> E["Collect coverage JSON via a stdout marker<br/>(the host writes work/coverage.json)"]
+    D --> E
+    E --> F["coverage.json + source → detector input"]
+```
+
+| Item | Policy |
+|------|------|
+| Isolation | `--network none` (no dependencies) · `--memory 512m` · timeout |
+| Dependencies | When requirements/pyproject is detected, install with `--network bridge`, then run |
+| Coverage collection | Windows + Docker bind-mount read issue → **passed via a stdout marker**, then written by the host |
+| Command normalization | `pytest …` → `python -m pytest …` (cwd import) + `--cov-branch` |
+
+---
+
+## 10. Data Storage (Shared DB)
+
+Dev3 does not create its own tables; it writes to tables shared with Dev2 using the same `scan_id`.
+
+```mermaid
+erDiagram
+    scan_executions ||--o{ scan_issues : "scan_id"
+    scan_executions ||--o{ scan_summaries : "scan_id"
+    users ||--o{ scan_executions : "user_id"
+
+    scan_executions {
+        bigint id PK
+        text task_id
+        text pr_id
+        uuid user_id FK
+        int execution_ms
+    }
+    scan_issues {
+        bigint id PK
+        bigint scan_id FK
+        text agent "test_verification|performance"
+        text severity
+        text rule_id
+        text file
+        int line
+        text message
+        text suggestion
+    }
+    scan_summaries {
+        bigint id PK
+        bigint scan_id FK
+        text agent
+        int critical
+        int major
+        int minor
+        jsonb metrics "coverage_line/branch/func"
+    }
+```
+
+| Table | Dev3 behavior | Notes |
+|--------|-----------|------|
+| `scan_executions` | **Not created** (Dev1 creates one row per PR) | Actual column `user_id uuid` (FK to users) |
+| `scan_issues` | INSERT | The `agent` CHECK includes Dev3's values (applied) |
+| `scan_summaries` | UPSERT `(scan_id, agent)` | **Ensured by Dev3 via `CREATE IF NOT EXISTS`** (does not currently exist in GCP) |
+| `agent_traces` | INSERT (one summary row) | §12 |
+
+---
+
+## 11. Self-Verification and Safety Nets (No HITL — Completes Automatically)
+
+> Dev3 is **not** LangGraph (HITL, conditional branching). Because it uses an `asyncio` parallel structure, it has a three-layer safety net that **corrects itself** within 30 seconds without human intervention.
+
+```mermaid
+flowchart TD
+    subgraph L1["Layer 1 — Self-correction inside the detectors"]
+        A["LLM output fails Pydantic validation → retry (≤2)"]
+        B["AST↔LLM cross-validation → excluded if rejected"]
+        C["Confidence below 0.7 → discarded or demoted to Minor"]
+    end
+    subgraph L2["Layer 2 — Pipeline safety net"]
+        D["return_exceptions=True (survives even if one detector fails)"]
+        E["asyncio.wait_for timeout per detector"]
+        F["Coverage cannot be measured → honest report (no number manipulation)"]
+        G["Failed detector → agent_traces.error_message (partial_fail)"]
+    end
+    subgraph L3["Layer 3 — Post-hoc self-evaluation"]
+        H["Score recall and false_alarm on the label set"]
+        I["False positive rate > 0.10 → prompt/rule improvement loop"]
+    end
+    L1 --> L2 --> L3
+```
+
+---
+
+## 12. Observability (LangSmith + agent_traces)
+
+| Tool | Role |
+|------|------|
+| **LangSmith** | Automatic collection of deep traces (LLM calls, tokens, tree) + eval datasets |
+| **agent_traces** (Postgres) | One summary row (success rate, time) — no duplicate storage |
+
+> **Measured constraints (GCP)**: `agent_traces.status` allows only `running/success/fail/review` → Dev3's `partial_fail` is **mapped to `success`** (the original is preserved in `error_message` + `output_summary.dev3_status`). `task_id` is of **type uuid** (non-uuid values become NULL and are preserved in output_summary), and because there is no dedicated `scan_id` column, it is **included in `output_summary`**.
+
+---
+
+## 13. Non-Functional Requirements
+
+| Item | Requirement |
+|------|----------|
+| Latency | PR → comment in 60 seconds (four in parallel); 30-second budget for Dev3 alone |
+| Isolation/security | Third-party code runs in Docker (`--network none`, memory/CPU limits, timeouts) |
+| Honesty | No invented numbers when measurement is impossible (prevents hallucination) |
+| Traceability | A `trace_id` for every run + LangSmith/agent_traces |
+| Extensibility | Detectors share the `detect(repo_path, changed)->list[Issue]` signature → easy to add/replace |
+| Configuration | Thresholds, timeouts and model names centralized in `config/settings.py` (no hard-coding) |
+| Testing | Unit tests per detector + E2E for the verification layer (`eval.py`) |
+
+### 13.1 Timeouts / Partial Failure
+
+| Level | Limit | Handling |
+|------|------|------|
+| Entire agent | 30 seconds | If exceeded, Dev1 excludes the result |
+| Individual detector | coverage 15s / each LLM call 8s | `asyncio.wait_for` |
+| Docker | 120s + forced termination | Guards against infinite loops |
+| Exceptions | `return_exceptions=True` | Empty result + `partial_fail` logged |
+
+---
+
+## 14. Configuration / Environment Variables
+
+| Variable / setting | Default | Description |
+|------|--------|------|
+| `COVERAGE_THRESHOLD` | `0.80` | TEST-001 threshold |
+| `COMPLEXITY_MINOR/MAJOR_DEPTH` | `2 / 3` | Nested loop depth |
+| `DB_CALL_NAMES` | query·execute·filter… | DB calls used to identify N+1 |
+| `AGENT/DOCKER/COV/LLM_TIMEOUT_S` | 30 / 120 / 15 / 8 | Timeouts |
+| `LLM_MODEL` · `LLM_MAX_RETRY` · `LLM_CONFIDENCE_MIN` | gpt-4o-mini · 2 · 0.7 | LLM |
+| `FALSE_ALARM_THRESHOLD` | `0.10` | Triggers the improvement loop |
+| `POSTGRES_URL` | (required) | GCP Cloud SQL connection |
+| `OPENAI/ANTHROPIC/GOOGLE_API_KEY` | (optional) | Enables the LLM detectors |
+| `LANGCHAIN_API_KEY` · `LANGCHAIN_PROJECT` | (optional) | LangSmith |
+
+---
+
+## 15. Status of Unit and Integration Verification (Implementation and Verification Only — Production Loading Is Separate)
+
+> The following are unit/integration verifications **based on fixtures and rollbacks**. "PASS" means "the implemented path works correctly"; **real PR loading, live integration and the LLM path are still outside the scope of verification** (see §16).
+
+| Verification script | Scope | Result (fixture/rollback) |
+|------|------|------|
+| `main.py` → `validation/eval.py` | Consistency with the 5 golden issues (recall 1.0 / false_alarm 0.0) | 🟢 PASS |
+| `prepare/sandbox.py` | pytest measured in a Docker container (fixture 20% · repo with dependencies 93.1%) | 🟢 PASS |
+| `validation/verify_db.py` | Loading of GCP scan_issues/summaries (transaction + rollback) | 🟢 PASS |
+| `validation/verify_e2e.py` | Clone-less Docker → detection → GCP integration | 🟢 PASS |
+| `validation/verify_trace.py` | agent_traces logging to GCP (status mapping, uuid) | 🟢 PASS |
+
+→ **What "PASS" means**: it proves only that the code paths run without obstruction. Real PRs, real loading and the LLM are covered in M4–M6.
+
+---
+
+## 16. Milestones / Roadmap — "Implemented ≠ Done"
+
+> M1–M3 are complete **only through implementation and unit verification** (based on fixtures and rollbacks). Real loading and live integration are completed in M4–M6. In other words, **the current stage is "everything has been built, and it needs adjustment as it is connected to the production environment."**
+
+| Stage | Goal | Status |
+|------|------|------|
+| M1 | Golden detectors (N+1, complexity, coverage, missing functions) + pipeline | 🟢 Implemented and verified |
+| M2 | Coverage measured in Docker + GitHub clone + automatic dependency installation | 🟢 Implemented and verified |
+| M3 | GCP loading (persist_pg) + agent_traces logging + three metrics | 🟢 Implemented, verified with rollback (no real commit) |
+| M4 | Permanent creation of `scan_summaries` by the team → one real commit | ⏳ Awaiting team agreement |
+| M5 | LLM connection (edge_cases, complexity Big O, memory_leak) + LangSmith harness | ⏳ API key needed |
+| M6 | Live E2E integration with Dev1 and Dev4 (real PR → comment posted) | ⏳ Planned |
+
+---
+
+## 17. Out of Scope (MVP)
+
+- F-PERF-04 bottleneck profiling (runtime measurement) — next version
+- Analysis of multilingual/non-Python repositories — next version
+- Making verdicts itself (= Dev4's area) · writing GitHub comments (= Dev4)
+- Ownership of the long-term accumulated mistake pattern table (`mistake_patterns`) — Dev5
+- Document pipeline/HITL (= Dev1/KMS area)
+
+---
+
+## 18. Extensibility — Future Branches (Not to Be Blocked When Writing Code)
+
+> The PRD MVP stays narrow, but the branches below can be extended easily in the future thanks to **a unified module signature (`detect(repo_path, changed) -> list[Issue]`) + separated infrastructure (sandbox/LLM/DB adapters)**. When writing new code, **avoid decisions that block these branches**.
+
+| Branch | What it means | Entry cost |
+|---|---|---|
+| **Language expansion** (JS, TS, Java) | The detector signature is language-agnostic. The same pipeline can be reused by adding only a per-language AST adapter | Medium |
+| **Additional detectors** | Beyond the six, add race conditions, dead code, dependency staleness, deprecated APIs, etc. with the same signature | Low |
+| **Severity weighting per new hire** | Read Dev5's `mistake_patterns` and weight repeated mistakes → adjust the intensity of personalized feedback | Low |
+| **IDE plugin** | Local analysis in VS Code/JetBrains before opening a PR (early detection) | Medium |
+| **Direct CI/CD integration** | A standalone GitHub Actions mode (even without the Dev1 webhook) | Low |
+| **Time-series dashboard** | Accumulate `scan_summaries` → graphs of team and individual coverage/Major trends | Medium |
+| **Self-learning loop** | Compare Dev3's output with senior engineers' verdicts using LangSmith Eval → adjust detection thresholds automatically | Medium–high |
+| **Comparison across PRs** | Cumulative analysis of a series of PRs → progress tracking such as "this new hire went from 7 N+1 issues to 1" | Low |
+
+### 18.1 Four Coding Principles That Keep These Branches Open
+
+1. **Detectors do not break the `detect(repo_path, changed) -> list[Issue]` signature** — so that adding a new detector takes no more than writing one module.
+2. **Isolate the language/execution environment behind adapters** — so that `sandbox.py` becomes a "sandbox adapter interface" rather than "Python-only."
+3. **Receive personalization information (skill_level, previous_pr_issues) through `Dev3Context` and pass it along** — keeps hooks for weighting and intensity adjustment open in advance.
+4. **Make every output joinable by `scan_id`** — so that time series and multi-PR comparisons take a single line of SQL.
+
+---
+
+*Dev3 PRD v1.0 · Basis: `DEV3_TECH_SPEC.md` · Written against the verified implementation*
+
+---
+
+<!-- Korean original below -->
+
 # 테스트 검증 + 성능 분석 모듈 (Dev3) — PRD
 
 **버전**: v1.0

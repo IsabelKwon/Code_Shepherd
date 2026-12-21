@@ -1,3 +1,48 @@
+# prd.md — PRD for the Automated Knowledge Graph Construction Pipeline
+
+> These guidelines are a single consolidated statement of the valid product intent, reverse-engineered from the **current implementation** (`neo4j_repo.py`, `hybrid_resolver.py`, `seed_postgres.py`, `schema.sql`, `worker/tasks.py`). Use it as the framework when porting to another project's sidebar + a new page.
+
+## 1.1 Overview and Purpose
+
+A pipeline that crawls official external technical documentation and internal knowledge bases, has AI agents automatically extract a **4-layer knowledge ontology** (Domain→Concept→Mechanism/Property/RootCause/Component→CodeExample), and loads it **idempotently** into hybrid storage consisting of **PostgreSQL + pgvector** (semantic search) and **Neo4j** (higher-order relationship reasoning), with minimal human intervention.
+
+Purpose: accumulate security (OWASP Top 10) and performance (CWE anti-pattern) knowledge as a structured graph, and guarantee progressive incremental updates without duplication, inconsistency or omissions.
+
+## 1.2 Core Functional Scope
+
+| Area | Scope |
+|------|------|
+| Input | URL registration + pre-scan (framework/language/version inference, driven by the `framework_metadata` DB) |
+| Collection | Crawler (DOM cleanup, text extraction), duplicate blocking based on ETag/`content_hash` |
+| Extraction | Gemini (`gemini-2.5-flash`) JSON extraction → DRAFT loaded into `staging_concepts` |
+| Validation | HITL approval gate (`/approve` `/reject` `/commit` `/diff`) |
+| Loading | Graph Writer (domains → multi-label MERGE) + Link Resolver (3-factor similarity) |
+| Visualization | Three-layer topology view, virtual node preview, concept inspector |
+
+Out of scope: natural-language Q&A and RAG search UI, multi-tenancy.
+
+## 1.3 User and System Flow (Workflow)
+
+```
+Administrator → enter URL → Pre-scan (HITL metadata correction if confidence < 0.8)
+   → Crawl → Extract (DRAFT + precomputed similarity)
+   → HITL review (virtual node preview / approve or reject)
+   → Write & Resolve (MERGE/RELATED_TO/NEW) → COMMITTED
+```
+- Real-time progress is reflected in the five-stage indicator via a **single-channel SSE** (`/api/pipeline/stream/{session_id}`).
+- State machine: document `PENDING→CRAWLING→EXTRACTING→EXTRACTED→COMMITTED|FAILED`.
+
+## ★ Bug Prevention and Improvement Requirements (PRD)
+
+- ★ **Confidence gate**: pre-scan `infer_confidence < 0.8` or an undetected domain → HITL interlock (automatic progression prohibited). If omitted, extraction proceeds with the wrong framework.
+- ★ **Idempotent FAILED cleanup**: before rerunning, clean up the `staging_concepts`/`pipeline_logs` for the relevant `session_id`, then reset to `PENDING` (prevents partial loads from remaining).
+- ★ **HITL concurrency**: approvals are serialized with `SELECT FOR UPDATE SKIP LOCKED` (prevents double commits).
+- ★ **Traceability**: propagate `doc_id` through every stage from pre-scan to commit to guarantee source traceability (`REFERENCES` edge).
+
+---
+
+<!-- Korean original below -->
+
 # prd.md — 자동 지식그래프 구축 파이프라인 PRD
 
 > 본 지침서는 **현재 구현 코드**(`neo4j_repo.py`, `hybrid_resolver.py`, `seed_postgres.py`, `schema.sql`, `worker/tasks.py`)에서 역추출한 유효 기획 의도 단권화본이다. 타 프로젝트 사이드바+신규 페이지 이식 시 뼈대로 사용한다.

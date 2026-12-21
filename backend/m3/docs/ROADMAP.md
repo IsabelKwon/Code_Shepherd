@@ -1,3 +1,170 @@
+# ROADMAP.md — Planned Work (v2+)
+
+> Bugs and remaining items to address now are tracked in ISSUES.md. This document covers only "features to add or improve later."
+> Each item starts with its background, so that the rationale remains clear when revisited later.
+
+---
+
+## v1 Completion Status (Baseline)
+
+- Webhook → m1 → m2 → m3 (dev3 RAG) → GitHub comment → DB load → trace shown in the frontend
+- Six-node LangGraph pipeline (claude-sonnet-4-6 + bge-m3 + ChromaDB)
+- 8 corpus rules, 12 golden set PRs, eval 12/12 (100% detection rate, 0 false positives, 0 hallucinations, 100% gap accuracy)
+- Integrated into the team stack (single docker compose, m3 slot replaced)
+
+---
+
+## 🌟 v2-1. Real-Time Trace Display (Top Priority — Demo Impact)
+
+### Why It Is Needed (Background)
+The frontend currently uses **polling**. When a PR is opened → the backend analyzes it (tens of seconds) → only once it finishes are the results fetched in one batch. As a result, a user who opens a PR and returns to the website **sees an empty screen until the analysis completes**, with no indication that the analysis is even running.
+
+The trace timeline (⓪→⑤, with the time taken at each step) is already included in the result and rendered in the frontend — but it appears **all at once, after completion**. (For reference: the `RAG pipeline execution flow` toggle shows ⓪ input collection → ① concept extraction → ② KMS search → ③ sufficiency judgment → ④ rule verdict → ⑤ comment generation, each with its time in ms.)
+
+### Goal (What to Build)
+From the moment the user opens a PR and returns to the website, **the steps of the analysis fill in one by one in real time**:
+```
+PR created
+  ↓ (real time)
+⓪ Input collection ✓ (421 characters)
+① Concept extraction ✓ (36ms, 4 concepts)
+② KMS search ... ← in progress (spinner)
+③ Sufficiency judgment (waiting)
+④ Rule verdict (waiting)
+⑤ Comment generation (waiting)
+```
+This is shown in an expandable toggle, so that while waiting the user can see in real time "which step is running now and how long each step took."
+
+### Phased Implementation Path
+- **Phase A (half a day, first)**: show a loading state
+  - While the frontend polls GET /review and receives `found: false`, show "Analyzing..." + a spinner
+  - When `found: true`, switch to the completed trace timeline
+  - The step progress is not yet real time — but it is visible that "the analysis is running"
+- **Phase B (1–2 days, true real time)**: SSE (Server-Sent Events)
+  - m3 pushes an event to the frontend each time a node finishes
+  - The frontend receives it and fills in the timeline one step at a time
+  - Endpoint: `GET /review/stream/{owner}/{repo}/{pr_number}` (SSE)
+  - Add per-node callbacks to run_review → emit events
+
+### Notes
+- Keep the contract (M3ReviewResponse) itself unchanged and add SSE as a separate endpoint (compatible with the existing polling)
+- The frontend connects to m3 directly, without going through m1 (the same structure in which ReviewDetail currently polls m3 directly)
+
+---
+
+## v2-2. Connect to the Team KMS (m0)
+
+### Why It Is Needed
+We currently use our own corpus/ (8 local Markdown rules). The team has a separate m0 KMS pipeline (document upload, parsing, chunking, storage in Neo4j/pgVector). In v2, we switch to a structure in which **the team uploads convention documents to m0 and our agent searches them**.
+
+### What Changes (Three Points)
+1. m0's ChunkItem has no `rule_id` → since our search is based on rule_id, mapping or extraction logic is needed
+2. Switch ingestion.py's source so that it reads m0's output (or the pgVector data loaded by m0) instead of the local corpus
+3. Align embedding dimensions — everything is currently standardized on bge-m3 at 1024d, so m0 is compatible if it uses the same model
+
+### Prerequisites
+- m0's output format is finalized and the method for assigning rule_id is agreed with the team
+
+---
+
+## v2-3. Full Repository Source Analysis (AST, Coverage, Performance)
+
+### Why It Is Needed
+The original design was to "pull in, via AST, the changed PR lines plus every related function around them for analysis." Test coverage and performance analysis were also planned. These three share **a common prerequisite** — the full repository source must be on disk. Currently, m1 does not clone the repository on a PR event and passes **only the diff (the changed lines)** to m3. As a result, all three are disabled or stubbed.
+
+### What to Do
+- **AST function context** (the code already exists and is only waiting for input): activated automatically when a checkout path is provided in `repo_meta["files_root"]`. Extracts the full function containing each changed line to enrich the judge input.
+- **Measured test coverage** (`/verify/tests` is currently an empty stub): requires running the tests (full code + runner + sandbox).
+- **Measured performance analysis** (`/analyze/performance` is currently an empty stub): static analysis of time complexity, N+1, etc.
+
+### Prerequisites
+- m1 clones the repository on a PR → passes `files_root` to m3 (a change to the m1 module — requires team agreement)
+
+---
+
+## v2-4. Expand the Corpus Rules
+
+### Why It Is Needed
+There are currently 8 rules. Covering more of the issue categories the team actually uses (security, performance) increases practical value. The corpus can be expanded without any code changes simply by adding Markdown and running `make reindex` (a benefit of the hot-swap architecture).
+
+### Candidates
+- **Security**: SQL injection (✅ CONV-SQL-008 exists), clickjacking (new — but because it targets frontend code, its fit with the current structure, in which the golden set assumes Python, needs to be reviewed)
+- **Performance**: N+1 query (✅ CONV-DB-004 exists), time complexity (new — nested O(n²) loops, etc.)
+
+### Work
+- For each rule: write the incident motivation + prohibited pattern + internal remediation guidance → corpus/*.md → reindex
+- Add corresponding violating/clean cases to the golden set (Gate 1 label confirmation)
+
+---
+
+## v2-5. LLM-Assisted Analysis for KMS Gap Areas (Two Tiers)
+
+### Why It Is Needed
+The current principle is "if the KMS has no rule, report a gap (do not flag)." This is a differentiator ("when it does not know, it says so"), but from a practical standpoint, ignoring gap areas entirely may be a missed opportunity.
+
+### Goal (Two-Tier Structure)
+- **Tier 1 (current)**: KMS-grounded findings — rule_id citation + guaranteed string match
+- **Tier 2 (new)**: LLM-assisted analysis when the KMS has a gap — "No KMS rule. LLM advisory analysis: O(n²) pattern detected (for reference only)"
+  - Severity always fixed at Info
+  - Explicitly labeled "not an official rule"
+  - Stored separately in the DB with a `source="llm_advisory"` flag
+
+### Notes
+- Keep the tiers separate so that Tier 1's 0% hallucination guarantee (string match) is not contaminated by Tier 2
+- Adding this changes the labels of the gap PRs (pr_011, pr_012), so Gate 1 must be reconfirmed
+
+## v2-6. Integration with the m4 Curator Agent (Detecting Repeated Mistakes in review_issue)
+
+### Background
+m4 reads the review_issue table and, when the same user repeats a mistake with the same keyword+sub_category,
+generates a personalized explanation (curator agent). m4 works only if we
+load data into review_issue correctly.
+
+### Data Pattern m4 Requires
+The curator is triggered when the same github_id + keyword combination recurs three or more times.
+
+### Scenario PRs We Need to Create (Same User, Same Keyword Repeated Three Times)
+
+| keyword | sub_category | Corpus rule | Status |
+|---|---|---|---|
+| SQL injection | SQL built with f-strings | CONV-SQL-008 | ✅ Already detectable |
+| SQL injection | Misuse of cursor.execute() | CONV-SQL-008 | ✅ Corpus addition needed |
+| SQL injection | Dynamic ORDER BY sorting | None | ❌ New corpus rule needed |
+| N+1 query | N+1 on ForeignKey access | CONV-DB-004 | ✅ Already detectable |
+| N+1 query | N+1 on ManyToMany access | CONV-DB-004 | ✅ Already detectable |
+| N+1 query | Individual save() inside a loop | CONV-DB-004 | ✅ Already detectable |
+| Time complexity | Nested loop O(N²) | None | ❌ New corpus rule needed |
+| Time complexity | Linear search in a list O(N) | None | ❌ New corpus rule needed |
+| Clickjacking | XFrameOptions not configured | None | ❌ New corpus rule needed |
+
+### Work Order
+1. Write the new corpus rules (time complexity, clickjacking, ORDER BY SQL injection)
+2. make reindex
+3. Create PRs repeated three times per keyword by the same user → load them with ENABLE_DB_WRITE=true
+4. Confirm that the m4 curator agent is triggered
+
+### Prerequisites
+- Load real review_issue data with ENABLE_DB_WRITE=true
+- Repeat PRs three times with the same github_id (same keyword)
+- Integration testing with m4 is done with the full team stack running
+
+---
+
+## Priority Summary
+
+| Rank | Item | Size | Dependency |
+|---|---|---|---|
+| 1 | v2-1 Real-time trace (Phase A) | Half a day | None |
+| 2 | v2-4 Corpus expansion | 1 hour per rule | None (hot swap) |
+| 3 | v2-1 Real-time trace (Phase B, SSE) | 1–2 days | Phase A |
+| 4 | v2-5 LLM Tier 2 | 1 day | Golden set reconfirmation |
+| 5 | v2-2 Team KMS connection | 2–3 days | Agreement with m0 |
+| 6 | v2-3 Full source analysis | 3–5 days | Agreement on m1 changes |
+
+---
+
+<!-- Korean original below -->
+
 # ROADMAP.md — 앞으로 할 것 (v2+)
 
 > 지금 처리할 버그·잔여는 ISSUES.md. 이 문서는 "나중에 추가/개선할 기능"만.

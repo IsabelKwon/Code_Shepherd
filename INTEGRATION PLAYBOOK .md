@@ -1,3 +1,136 @@
+# INTEGRATION PLAYBOOK — Integrating code_review_agent into the Team Stack as m3
+
+> This document is the master instruction for the integration session. Work through the Tasks in order and report after each one.
+> After Task 1, **always stop and get Jeonghyeon's approval**. All other Tasks proceed automatically.
+
+5. Commit and push only to feat/m3-dev3-integration. Before merging into dev, always run git fetch origin dev → merge → check for conflicts → report. No direct pushes to dev.> If blocked, do not apply an ad hoc workaround: stop and report.
+
+## Absolute Rules
+
+1. **Do not modify team files**: docker-compose.yml, backend/m0·m1·m2·m4·m5, api-core, frontend, _shared are all read-only. The only exceptions are replacing backend/m3/ and **adding a new** docker-compose.override.yml.
+2. Never print key or connection values in chat, logs or commits.
+3. Our source of truth: `C:\Users\user\새 폴더\code_review_agent` — read only, do not modify.
+4. Reference documents (read carefully first): the source repo's `docs/INTEGRATION_GUIDE.md`, `docs/INTEGRATION_READINESS.md`, and the integration invariants in `CLAUDE.md`.
+
+## Preparation (Done by Jeonghyeon Before the Session)
+
+- [ ] Docker Desktop is running
+- [ ] Ollama is running and `ollama list` shows bge-m3
+- [ ] Team repo URL obtained (replaces {https://github.com/ann-star20/Code-Shepherd.git} in Task 0)
+- [ ] Confirm the main session's DB column changes are **committed and pushed** (what we port must be the latest version)
+
+---
+
+## Conservative Operating Protocol (Permanent)
+
+1. If a team convention is unclear or conflicts with our approach: do not decide on your own. Raise a decision request with options A/B, a recommendation and the scope of impact, then stop.
+2. Exactly three things may be modified: `backend/m3/**`, `docker-compose.override.yml` (new), and `.env` (adding entries only). Not a single line of any other team file may be changed.
+3. If a container other than m3 fails to start: do not try to fix it; report a log summary only (this falls under the team's responsibility).
+4. All commits go to `feat/m3-dev3-integration` only. Right before committing, run `git status` and confirm there are zero unintended changes to team files.
+5. Failure report format: suspected cause + options + recommendation. If two speculative fixes fail at the same point, stop without exception.
+6. The dev branch is a moving target — before a PR, follow the existing Git rule: `git fetch origin dev → merge → report conflicts`.
+
+---
+
+## Adjustments
+
+### Adjustment 1 — Override Build Convention
+
+Keep the team's original context: `context: ./backend`, `dockerfile: m3/Dockerfile`. Use the `image:` tag only as an alias.
+
+```yaml
+services:
+  m3:
+    image: dev3-m3:latest   # tag only — the build context keeps the team convention
+    build:
+      context: ./backend
+      dockerfile: m3/Dockerfile
+```
+
+No build structure that differs from the team convention.
+
+### Adjustment 2 — Compose Merge Pitfall
+
+An override **merges with, rather than replaces,** the base. Given that the base volumes (`./backend/m3:/app/service`, `/app/service/.venv`) remain in effect:
+
+- In Task 3, check and report whether the code the container runs is **baked into the image or mounted**.
+- Hot-swap verification is mandatory: edit `backend/m3/corpus` on the host → reindex in the container → the verdict change is reflected. If this does not work, raise a mount-alignment proposal as an A/B decision request and stop.
+
+### Adjustment 3 — Do Not Delete Team Settings
+
+The base's `_shared:ro` mount is harmless even though it is unused, and must be retained. Any act of "removing" team settings in the override is prohibited — **only additions and replacements are allowed**.
+
+---
+
+## Task 0 — Clone + Pre-Check
+
+1. `git clone {https://github.com/ann-star20/Code-Shepherd.git} C:\Users\user\new`
+2. Check the latest commit in our source repo with `git log -1` — does it include the DB column change commit? If not, stop and report.
+3. Read the source repo's INTEGRATION_GUIDE.md / INTEGRATION_READINESS.md carefully and report a summary of the key procedures.
+4. Compare the team repo's .env.example (if any) with the keys our .env needs → report the **list of .env entries Jeonghyeon must fill in personally** (Jeonghyeon enters the values).
+
+## Task 1 — Structure Comparison (Read-Only) → Report, Then Stop ⛔
+
+1. Understand the team's `backend/m3/` conventions: folder structure, entry point (`app.main:app`), how the Dockerfile is written, how the `_shared` mount is used, port 8004.
+2. Write a comparison table of differences from our code_review_agent structure.
+3. Report a porting plan: what to change to fit our code to the m3 conventions (entry point wrapping, import paths, requirements↔uv, etc.).
+4. **Stop here. Task 2 after Jeonghyeon approves.**
+
+## Task 2 — Porting
+
+1. Move the contents of the team's `backend/m3/` to `backend/m3_original/` (do not delete — kept for rollback).
+2. Place our code_review_agent in `backend/m3/` following the conventions:
+   - Entry point: expose http_adapter's FastAPI app under the name `app` in `app/main.py`
+   - Include golden/, eval/, tests/ (make eval must still work after integration)
+   - Do not copy .env or the .chroma index (the index is rebuilt in Task 3)
+3. Write a new `docker-compose.override.yml` (no changes to the team compose file itself):
+   - m3 environment variables: EMBEDDING_PROVIDER=ollama, OLLAMA_BASE_URL=http://host.docker.internal:11434, ENABLE_DB_WRITE=false, ANTHROPIC_API_KEY, etc. (via env_file)
+   - Disable old m3-only settings (RAG_ENABLED, the hf_cache volume) via the override, or leave them unused
+4. Prepare .env: add the entries we need to the team .env (key names only — **Jeonghyeon enters the values personally and signals "done"**).
+5. Report: resulting tree + override contents.
+
+## Task 3 — Verify m3 Starts on Its Own
+
+1. `docker compose up -d m3` (or `docker compose up m3`)
+2. Confirm `/health` returns 200.
+3. Run reindex once inside the container (40 corpus chunks via bge-m3 — confirm the host.docker.internal:11434 connection). Confirm dimension 1024.
+4. Smoke test: one POST /review (fixtures/demo/scene1) → confirm findings are correct and include a trace.
+5. Run make eval inside the container → **confirm 12/12 still passes**. If it breaks, stop and report with a classification.
+6. Report: health, reindex, smoke and eval results.
+
+## Task 4 — Full-Stack E2E (Verify the Demo Path)
+
+1. `docker compose up -d` for everything (neo4j, m0–m5, api-core, frontend).
+2. If any container fails to start, report the list and a log summary (for issues in containers other than m3, **report only; do not fix** — these fall under the team's responsibility).
+3. Cache warm-up: run one scene1 review in advance (to stay within m1's 60-second timeout).
+4. Frontend check: http://localhost:5173 → enter a PR → m1 → our m3 → confirm the result renders:
+   - [ ] Findings + source citations shown
+   - [ ] Trace timeline (⓪→⑤) renders
+   - [ ] Finding detail expands (rule_quote, evidence, false positive check)
+5. RAG check: do comments quote the KMS rules (rule_id, clause) accurately?
+6. DB write check: set ENABLE_DB_WRITE=true once only → review_issue INSERT → dump the whole row (team standard format: keyword in Korean category / sub_category as the English issue name / code_snippet and name_of_function filled in) → switch back to false immediately.
+7. GitHub PR comment: confirm a comment is posted for one demo PR (-dev3-demo) via the webhook or POST /review.
+8. Report: results of 4–7 + pointers for screenshots.
+
+## Task 5 — Demo Wrap-Up
+
+1. `docs/INTEGRATION_E2E_REPORT.md`: aggregate the results of Tasks 3–4 + list of issues found and remaining risks.
+2. Update DEMO_SCRIPT.md for the integrated environment: the execution path for the four scenes (frontend as the main path, Streamlit as fallback), with hot swap done as edit host corpus → reindex in the container.
+3. Pre-demo checklist: Docker and Ollama running, one cache warm-up, ENABLE_DB_WRITE state, fixed ngrok domain, API keys valid.
+4. Final report.
+
+---
+
+## Fallbacks on Failure (Common to All Tasks)
+
+- Task 3 fails → the demo can be run directly from the source repo (without Docker); report the integration status and defer the decision to Jeonghyeon.
+- Issues with containers other than m3 in Task 4 → report only; try the frontend demo with the minimal m3 + api-core + frontend setup.
+- In every case, the Streamlit-only demo is the final fallback (make demo in the source repo).
+
+---
+
+<!-- Korean original below -->
+
 # INTEGRATION PLAYBOOK — code_review_agent를 팀 스택 m3로 통합
 
 > 이 문서는 통합 세션의 마스터 지시문이다. Task 순서대로 진행하고, 각 Task 완료마다 보고한다.

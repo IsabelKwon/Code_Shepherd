@@ -1,3 +1,121 @@
+# pr-comment-agent TASKS — Code Review Aggregation + LLM Comment Writing
+
+> Scope: combine the M2+M3 results to determine a verdict → generate a personalized LLM comment → post it to the GitHub PR.
+> Slack, KMS-RAG and DB storage are out of scope (to be added later if needed).
+
+## Task B1. contracts.py
+- **Models**: `CombinedIssue`, `Verdict` (Literal lgtm/rework/escalate), 
+  `ReviewReport` (verdict, summary, comment_md, escalation_needed)
+- **Red tests**:
+  - ReviewReport is created successfully
+  - Invalid verdict value → ValidationError
+  - Summary counts are calculated automatically
+- **Completion criteria**: 4+ PASS
+
+## Task B2. config/settings.py
+- Constants:
+  - `CRITICAL_ESCALATE_THRESHOLD = 1`
+  - `MAJOR_REWORK_THRESHOLD = 3`
+  - `SKILL_LEVELS = {"junior", "mid", "senior"}`
+  - `LLM_MODEL = "gpt-4o-mini"`
+- env:
+  - `OPENAI_API_KEY` (or ANTHROPIC/GOOGLE)
+  - `GITHUB_TOKEN`
+  - `GITHUB_REPO` (e.g. "team/proj")
+- **Red tests**: confirm that the thresholds and SKILL_LEVELS exist
+- **Completion criteria**: 3+ PASS
+
+## Task B3. aggregator.py ★ Core of the Code Review
+- **Input**: `List[AgentOutput]` (0–2 from M2 + 2 from M3)
+- **Output**: `(combined_issues, verdict, summary)`
+- **Logic**:
+  - Validate scan_id consistency (ValueError if they differ)
+  - Deduplicate by the (rule_id, file, line) key
+  - Count by severity
+  - verdict: Critical ≥ 1 → "escalate" / Major ≥ 3 → "rework" / else → "lgtm"
+- **Red tests (positive and negative)**:
+  - Combining 2 AgentOutputs → accurate issue total
+  - Duplicates with the same (rule_id, file, line) → reduced to 1
+  - 1 Critical → escalate
+  - 3 Major → rework
+  - 2 Major + 5 Minor → lgtm
+  - Empty input → lgtm + 0 issues
+  - Different scan_ids → ValueError
+- **Completion criteria**: 7+ PASS
+
+## Task B4. llm_refiner.py ★ Core of Comment Writing
+- **Input**: `combined_issues`, `verdict`, `developer (skill_level)`
+- **Output**: Markdown string (PR comment body)
+- **Approach**:
+  - API key available → structured LLM output
+  - No key → heuristic template (by severity, using suggestion as is)
+- **Tone by skill_level**:
+  - junior: detailed + example code + why it is a problem + next steps
+  - mid: key points + suggested improvement
+  - senior: one-line summary
+- **Markdown structure** (the comment is written in Korean; English glosses shown):
+  ```
+  ## 🤖 자동 리뷰 ({verdict} · Major {n} · Minor {m})      ("Automated review")
+  
+  ### {sev_emoji} {severity}: {rule_id} ({file}:{line})
+  {message}
+  
+  💡 {suggestion}
+  ```
+- **Red tests** (LLM calls mocked):
+  - junior + N+1 → the comment includes example code + a friendly explanation
+  - senior + the same → a short one-liner
+  - No issues → "리뷰 통과 ✅" ("Review passed ✅") message
+  - No key → heuristic (clean, without example code)
+  - Every issue.suggestion is included in the body
+- **Completion criteria**: 5+ PASS
+
+## Task B5. github_poster.py
+- **Input**: `pr_url` (or owner/repo/pr_num), `comment_body`
+- **Output**: ID of the posted comment, or the dry-run result
+- **Approach**:
+  - GITHUB_TOKEN available → post the PR comment with PyGitHub or requests
+  - No token → dry run: save to `.dry_run_comments/PR-{n}.md`
+- **Red tests** (all mocked):
+  - Token available → verify that PyGitHub create_issue_comment is called
+  - No token → dry-run file is created
+  - 401 response → clear error message
+  - Empty comment → no attempt to post
+- **Completion criteria**: 4+ PASS
+
+## Task B6. main.py — Orchestration
+- **Input**: `List[AgentOutput]`, `Developer`, `pr_url`
+- **Output**: `ReviewReport` (verdict, summary, comment_md, gh_response)
+- **Flow**: aggregator → llm_refiner → github_poster
+- **Red tests** (mocked):
+  - Normal flow: aggregator, llm and github each called once
+  - escalate verdict → ReviewReport.escalation_needed=True
+  - LLM failure → heuristic fallback; the flow is not interrupted
+  - GitHub failure → error propagated (or dry-run fallback)
+- **Completion criteria**: 4+ PASS
+
+## Task B7. validation/eval.py + fixtures
+- **fixtures**: `sample_outputs.json` (4 AgentOutputs combining M2+M3)
+- **expected**: expected verdict + issue counts
+- **Red tests**:
+  - main(fixtures) → matches expected
+  - Verify that the dry-run file is created
+- **Completion criteria**: 3+ PASS
+
+## ✅ MVP Completion Criteria
+- All of B1–B7 PASS
+- `py main.py` → outputs a verdict for the fixtures + generates a dry-run comment
+
+## 🔜 Future Extensions (Out of Scope)
+- C1. kms_rag.py (RAG over internal documents)
+- C2. slack_notifier.py (Critical → notify a senior engineer)
+- C3. issue_persister.py (load into PostgreSQL)
+- C4. harness.py (LangSmith instrumentation)
+
+---
+
+<!-- Korean original below -->
+
 # pr-comment-agent TASKS — 코드 리뷰 종합 + LLM 코멘트 작성
 
 > 스코프: M2+M3 결과 합쳐서 verdict 판정 → 개인화 LLM 코멘트 생성 → GitHub PR 등록.

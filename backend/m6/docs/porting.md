@@ -1,3 +1,46 @@
+# porting.md — Guide to Porting into Another Project's Sidebar + a New Page
+
+> Source: `frontend/src/{pages,components,hooks,services}`, `vite.config.ts`, `backend/app/interfaces/api/*`.
+
+## 5.1 Frontend Structure (Current)
+
+- Routes: `/knowledge-pipe` hard-coded in `App.tsx` + `*` → redirect.
+- Page: `pages/MainPage.tsx` (a monolith of about 1,700 lines, with state and refs concentrated in it).
+- Layout: `templates/DashboardLayout.tsx` (sidebar | main | inspector, 3-column).
+- Core components: `PipelineStepIndicator` (five stages), `TopologyViewer` (react-force-graph-2d), `ConceptInspector`, `ApprovalPanel`, `MetadataLearnModal`, `LogConsole`.
+- Hooks: `usePipelineSSE`, `useStagingApproval`, `useDocumentInput`, `useGraphMerge`.
+- API client: `services/api.ts` (`axios`, `baseURL:"/api"`), `pipelineOrchestrator/stagingService/graphService`.
+- State management: no global store (concentrated in useState/useRef) → easy to port, but an extraction refactor is recommended.
+
+## 5.2 Backend API Surface (Contract to Be Ported)
+
+| Group | Endpoints |
+|------|-----------|
+| Documents | `POST /api/documents`, `POST /documents/check-duplicate`, `POST /documents/{doc_id}/prescan`, `POST /documents/metadata/learn` |
+| Pipeline | `POST /api/pipeline/trigger`, `GET /api/pipeline/stream/{session_id}` (SSE), `POST /pipeline/{session_id}/resume` |
+| Staging (HITL) | `GET /api/staging/{session_id}`, `POST .../approve`, `.../commit`, `.../reject`, `GET .../diff`, `PATCH .../nodes/{id}` |
+| Graph | `GET /api/graph/topology`, `GET /api/graph/concept/{name}/code`, `GET /api/graph/domains` |
+
+## 5.3 Porting Procedure (Sidebar Menu + Page)
+
+1. **Separate the routes**: register `/<ns>/knowledge-pipeline/*` in the parent app's router, and remove the `BrowserRouter`/automatic redirect from `App.tsx`.
+2. **Add a sidebar item**: add a menu entry to the parent app's navigation → link it to the route above.
+3. **Inject the API baseURL**: remove the hard-coded `"/api"` in `services/api.ts` → inject via env/context (`VITE_API_BASE`, etc.). For development, refer to the `vite.config.ts` proxy (`/api` → `:8001`).
+4. **Adapt the layout**: nest `DashboardLayout` inside the parent shell, or adjust the inspector/sidebar widths.
+5. **Align dependencies**: `react-force-graph-2d`, `axios`, `react-router-dom@7`, Tailwind (check the build configuration).
+6. **SSE reconnection**: verify the EventSource reconnection/heartbeat handling in `usePipelineSSE` on the target network.
+
+## ★ Coupling and Improvement Points
+
+- ★ **Hard-coded route/baseURL**: the two locations, `/knowledge-pipe` and `/api`, must be switched to environment injection to enable porting across multiple apps.
+- ★ **Monolithic page**: extracting `MainPage` state into `usePipeline()`/`useStaging()` hooks improves reusability and testability.
+- ★ **Error boundaries**: only a global ErrorBoundary exists — adding page-level isolation is recommended.
+- ★ **Authentication integration**: there is currently no global Provider. An injection point for the parent app's auth/session context is needed.
+
+---
+
+<!-- Korean original below -->
+
 # porting.md — 타 프로젝트 사이드바 + 신규 페이지 이식 가이드
 
 > 출처: `frontend/src/{pages,components,hooks,services}`, `vite.config.ts`, `backend/app/interfaces/api/*`.

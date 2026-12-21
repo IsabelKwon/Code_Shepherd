@@ -1,3 +1,48 @@
+# Interim Report — 2026-06-15 feature/module2-static-security
+
+## Summary of Changes
+
+Switched the M2 security pipeline visualization from **fake fixed timers → real-time polling of the actual analysis**.
+
+| File | Purpose of the change |
+|------|----------|
+| `backend/m2/app/progress.py` (new) | In-memory progress store keyed by task_id (start/set_stage/finish/fail/get, capped at 200). Volatile — no DB needed. |
+| `backend/m2/app/main.py` | `POST /orchestrate/run-case/{case_name}` (allowlist validation, vulnerable.py → unified diff with relative paths, background analysis, task_id returned immediately) + `GET /orchestrate/status/{task_id}`. Absolute paths shortened with `_display_file`. |
+| `backend/m2/app/orchestrator.py` | Decomposed `run_single_agent` into the `_analyze_tools`/`_judge`/`_persist_scan` primitives (same behavior). Reorganized `run_m2_orchestration(req, task_id=None)` to report measured timings for four stages (run_tools→vector_search→llm_judge→store). **Parallelized run_tools across both agents with asyncio.gather** (44s sequential → 34s max, identical results). |
+| `frontend/src/pages/security/SecurityPage.tsx` | Removed the fake `STAGE_MS` timers. Selecting a PR triggers run-case → 1-second polling reflects the stages in real time → when done, the result is fetched from `scan-results/task/{task_id}`. |
+| `backend/m2/Dockerfile` | Added `--extra llm` to `uv sync` — ensures the LLM packages are reproducible on rebuild (for the real LLM-judge). |
+| `backend/m2/tests/test_progress.py` (new) | 8 unit tests for the progress module + the run-case/status endpoints. |
+
+## Interim Assessment
+
+| Item | Status | Notes |
+|------|------|------|
+| Feature completeness | 🟢 Complete | run-case→status polling verified E2E; real LLM-judge operation confirmed |
+| Tests written | 🟢 Complete | All 8 new tests pass (77 passed overall) |
+| Documentation updated | 🟡 Partial | This report. Updating MODULE_CONTRACT with the added endpoints is recommended |
+| No security issues | 🟢 | Traversal blocked by the case_name allowlist; relative paths leave the original unchanged |
+
+## What Went Well
+
+- Removed the fake animation — each stage now progresses according to measured backend timings (run_tools ≈ 34s, vector_search ≈ 7s, llm_judge ≈ 35–48s with real Claude, store ≈ 2s).
+- Fixed, using relative-path diffs, the bug in which `uvicorn --reload` crashed when the original file changed during analysis.
+- Tool parallelization shortened run_tools by ~10s with no loss.
+- Backward compatibility with the existing `run_single_agent`/`/analyze/*` is maintained.
+
+## Areas for Improvement
+
+- semgrep (OSS 1.165) incurs a fixed cost of ~34s with the OWASP ruleset even for a single file — confirmed that a local bundle cannot shorten this (it is actually slower). Kept as is to preserve coverage.
+- Three pre-existing failing tests (2 in test_analyzer = resolving full tool paths in the container; 1 in test_persist = stale sub_category mapping) — unrelated to this change; to be cleaned up separately.
+
+## Next Steps
+
+- Monitor cost and latency when operating the real LLM-judge.
+- The dev branch currently duplicates module2-clean — the PR strategy needs to be reviewed (see below).
+
+---
+
+<!-- Korean original below -->
+
 # 중간 보고서 — 2026-06-15 feature/module2-static-security
 
 ## 변경 요약

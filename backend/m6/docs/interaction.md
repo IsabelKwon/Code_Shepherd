@@ -1,3 +1,20 @@
+3. Interaction Details: Linking the Inspector Panel
+The knowledge graph screen serves as a high-level map; details should appear only when the user clicks, to keep the view uncluttered.
+
+Initial state (Default): with the view spread out, allow sufficient vertical spacing between levels (dagLevelDistance) to minimize node overlap. Hide the text labels of L3 and L4 nodes, or show them only on hover, to reduce visual fatigue.
+
+Focus activation (focusNodeId): when the user clicks a specific anti-pattern in L2 (e.g. SQLi),
+
+a blue highlight ring appears on that node.
+
+Only the edges and nodes directly or indirectly connected to it (SQLi ➔ RootCause ➔ Mechanism ➔ CodeExample) are clearly lit, while unrelated nodes are dimmed to semi-transparent (opacity 0.2).
+
+At the same time, the slide-out panel on the right (GraphConceptInspector) opens and displays the actual Python/SQL guide code from L4, together with badges.
+
+---
+
+<!-- Korean original below -->
+
 3. 인터랙션 디테일: 인터펙터 패널 연동
 지식 그래프 화면은 거시적인 지도 역할을 하고, 세부 정보는 유저가 클릭했을 때 나와야 지저분하지 않습니다.
 

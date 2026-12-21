@@ -1,3 +1,118 @@
+# INTEGRATION READINESS — D5 Integration Gate Summary
+
+> 2026-06-12 (D5). Objective: a state in which the agent can be dropped into the team stack as m3.
+> Criteria: the integration invariants in CLAUDE.md + the four D5 gates.
+
+## Summary
+
+| Gate | Criterion | Result | Evidence |
+|---|---|---|---|
+| **G1 Contract** | http_adapter ↔ existing m3 M3ReviewRequest/Response match field by field | ✅ PASS | Comparison table below + live response dump (demo PR #4) |
+| **G2 Embeddings** | make eval stays at 12/12 with bge-m3 1024d | ✅ PASS | run_20260612-160913 — 12/12, 0 hallucinations, passed on the first attempt |
+| **G3 DB** | Successful INSERT into the actual review_issue schema | ✅ PASS | GCP Cloud SQL — connected via DB_HOST/PORT/NAME/USER/PASSWORD. Live INSERT of +2 rows confirmed (2026-06-12, 86→88). |
+| **G4 Isolation** | No team files modified + switching between direct run and Docker via .env only | ✅ PASS | The D5 session performed read-only access to Code-Shepherd only (the 39 pre-existing dirty files all predate D5 with mtime ≤ 06-11, and no code in the four prohibited areas changed — the m0 items are runtime data/storage/) · dev3-m3:latest built + started + /health 200 · compose override procedure documented |
+
+**Overall: 4/4 PASS — all gates passed.**
+
+## G1 — Contract Field Comparison Table
+
+Source of truth: `Code-Shepherd/backend/_shared/shared/contracts.py`
+
+### M3ReviewRequest (m1 → m3)
+
+| Field | Team source of truth | dev3 http_adapter | Result |
+|---|---|---|---|
+| task_id | str | str | ✅ |
+| pr_id | str | str | ✅ |
+| repository | str ("owner/repo") | str | ✅ |
+| pr_number | int | int | ✅ |
+| static_analysis | M2AnalyzeResponse \| None | Any=None (accepted, unused) | ✅ Wire-compatible |
+| security_scan | M2AnalyzeResponse \| None | Any=None | ✅ |
+| test_verification | M3VerifyResponse \| None | Any=None | ✅ |
+| performance | M3VerifyResponse \| None | Any=None | ✅ |
+| developer | DeveloperProfile \| None | Any=None | ✅ |
+| trace_id | str \| None | str \| None | ✅ |
+
+### M3ReviewResponse (m3 → m1)
+
+| Field | Team source of truth | dev3 | Result |
+|---|---|---|---|
+| task_id | str | str | ✅ |
+| pr_id | str | str | ✅ |
+| verdict | Literal["lgtm","rework","escalate"] | Same Literal | ✅ |
+| comment_posted | bool | bool | ✅ |
+| comment_url | str \| None | str \| None | ✅ |
+| persisted | bool | bool | ✅ |
+| trace | (none) | list[dict] \| None — **optional addition** | ✅ m1's pydantic ignores unknown fields |
+
+### GET /review/{owner}/{repo}/{pr_number} (Frontend → m3)
+
+The same nine response keys: owner, repo, pr_number, found, verdict, verdict_reason, comment, issues[], rich_issues[] (+ optional trace).
+- issues[i]: severity, file, line, message, rule_id, suggestion, rag_context, source_url — matches the 8 keys expected by ReviewPage.tsx
+- rich_issues[i]: agent, severity, keyword, sub_category, code_context, code_snippet, suggestion, name_of_function, programming_language, framework — all 10 keys match
+
+### Live Response Dump (2026-06-12, Demo PR #4)
+
+```json
+{
+  "task_id": "d5-g1-dump-0001",
+  "pr_id": "4",
+  "verdict": "rework",
+  "comment_posted": true,
+  "comment_url": "https://github.com/kskt1234-netizen/-dev3-demo/pull/4#issuecomment-4688426305",
+  "persisted": true
+}
+```
+
+### dev3 Verdict Mapping Rules
+
+| dev3 pipeline result | m3 verdict |
+|---|---|
+| violation findings ≥ 1 | rework |
+| gap_report (guideline gap) | escalate |
+| No findings | lgtm |
+
+## G2 — Embedding Switch Details
+
+- Default: **bge-m3 (ollama, 1024d)** / fallback: openai text-embedding-3-small (1536d) — switched only via `EMBEDDING_PROVIDER` in `.env`
+- Pre-validation: confirmed that ollama `/api/embed` returns 1024 dimensions
+- Safeguards: separate cache keys per model + provider/model/dims recorded in the Chroma collection metadata → retrieve raises an error immediately if the index and query models do not match (no automatic fallback — prevents silent index contamination)
+- Rollback path: the `.chroma_backup_openai` backup is preserved + `EMBEDDING_PROVIDER=openai && make reindex`
+- Judge prompt unchanged (complies with the invariants)
+
+## G3 — DB Details (PASS on 2026-06-12)
+
+- Connection: GCP Cloud SQL — `DB_HOST/PORT/NAME/USER/PASSWORD` (sslmode=require)
+- Verification: SELECT 1 OK → INSERT of +2 rows (86→88) confirmed
+- Table: `review_issue` (singular, gen_random_uuid() PK, pull_request_id/user_id via subqueries)
+- `pull_requests` subquery: matches pull_request_id/user_id using `github_pr_number` + `repository_full_name`
+- ENABLE_DB_WRITE: confirmed switched back to false after verification (no INSERTs during eval)
+- psycopg2-binary==2.9.10 added to requirements.txt
+
+## G4 — Isolation Details
+
+- The four team areas (docker-compose.yml, backend/api-core, backend/m0, frontend) were not modified — read access only
+- Replacement is done only by **adding** `docker-compose.override.yml` (procedure: docs/INTEGRATION_GUIDE.md)
+- .env differences for switching between direct run and Docker: INTEGRATION_GUIDE.md §4
+- Image: contains code only; no .env, keys or index (.dockerignore)
+
+## Known Risks
+
+| Risk | Details / mitigation |
+|---|---|
+| m1's 60-second timeout | ~25–40 seconds on a cache miss — passes, but with little margin. Under 5 seconds with cache warming before the rehearsal |
+| ollama not running | No automatic fallback (by design) — an explicit error + guidance on the EMBEDDING_PROVIDER=openai fallback procedure |
+| Container after a hot swap | When running in Docker, the container must be restarted after reindexing (Chroma handle cache) |
+
+## Presentation Figures (Locked at Gate 4 — Final Measurement with bge-m3)
+
+Detection rate 6/6 (100%) · 0 false positives · 0% hallucination rate · guideline gaps 2/2 (100%) · **12/12 PASS overall**
+(run_20260612-163506, temperature 0, claude-sonnet-4-6, bge-m3 1024d)
+
+---
+
+<!-- Korean original below -->
+
 # INTEGRATION READINESS — D5 통합 게이트 집계
 
 > 2026-06-12 (D5). 목표: 팀 스택에 m3로 drop-in 취합 가능한 상태.

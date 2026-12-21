@@ -1,3 +1,38 @@
+# Interim Report — 2026-06-14 feature/module2-static-security
+
+## Summary of Changes
+- `backend/m2/.gitignore` — added one-off local test scripts (asyncpg_test.py, db_test.py, result.txt, result_all.txt) to gitignore
+
+> The substantive code changes of this session (the COALESCE/pr_number fix in result_persist.py, passing pr_id in orchestrator.py, the scan-results endpoint in main.py, connecting SecurityPage to real data, the /m2-api proxy in vite.config) are included in the previous commit (a47fd3e9).
+
+## Interim Assessment
+| Item | Status | Notes |
+|------|------|------|
+| Feature completeness | Complete | E2E pipeline (analysis → DB → m4) working correctly |
+| Tests written | Complete | tests/ 59 passed |
+| Documentation updated | Complete | MODULE_CONTRACT.md and reports/ updated |
+| No security issues | Complete | Only SQL parameter binding is used |
+
+## What Went Well
+- pull_request_id, code_snippet, code_context and name_of_function are stored correctly in the review_issue table (5–16 issues each for PRs 101–106)
+- The COALESCE-based pull_request_id lookup by pr_number and the fallback to the latest PR work reliably
+- SecurityPage is connected to real data from m2 /scan-results/{pr_id}, with no mock data
+- The LLM-judge (mock) and KMS context population pipeline is complete
+
+## Areas for Improvement
+- framework/framework_version: currently None because the diff covers only the single file vulnerable.py — resolved automatically once real PR diffs include requirements.txt
+- m0 KMS AmbiguousParameterError ($2 IS NULL): the m0 owner needs to be asked to change it to CAST(:category AS text) IS NULL
+- webhook 502: an error in m3 /verify/tests — an issue for the m3 owner
+
+## Next Steps
+- Agree on the review_issue columns with m4 during Week 5 integration (finalize the severity mapping)
+- Verify the real LLM-judge with USE_MOCK_LLM=false + ANTHROPIC_API_KEY set
+- Reconfirm the m0 KMS integration (after the CAST bug is fixed)
+
+---
+
+<!-- Korean original below -->
+
 # 중간 보고서 — 2026-06-14 feature/module2-static-security
 
 ## 변경 요약

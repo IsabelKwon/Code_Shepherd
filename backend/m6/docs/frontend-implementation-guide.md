@@ -1,3 +1,461 @@
+# frontend-implementation-guide.md — Guide to Building the UI in a New Project
+
+> A complete guide to follow when **building** the knowledge graph pipeline UI **from scratch** in an empty React project.
+> For detailed component snippets, see `ui-ux-spec.md`.
+
+---
+
+## Context
+
+Build the **complete UI/UX** of the automated knowledge graph extraction pipeline in a new project.
+This covers tracking the status of the five-stage pipeline (Input→Crawler→Extractor→Writer→Resolver), the HITL approval gate, the three-layer topology visualization and a real-time log stream.
+
+---
+
+## 1. Tech Stack & Dependencies
+
+### 1.1 Core Framework
+```json
+{
+  "dependencies": {
+    "react": "^18.3",
+    "react-dom": "^18.3",
+    "react-router-dom": "^7.0",
+    "typescript": "^5.3",
+    "axios": "^1.6",
+    "tailwindcss": "^4.0"
+  },
+  "devDependencies": {
+    "vite": "^5.0",
+    "@vitejs/plugin-react": "^4.2",
+    "tailwindcss": "^4.0",
+    "autoprefixer": "^10.4"
+  }
+}
+```
+
+### 1.2 Graph Visualization
+```json
+{
+  "react-force-graph-2d": "^1.73.0"
+}
+```
+
+### 1.3 Optional (Not Yet Recommended for Addition)
+- State management: Zustand / Jotai (if needed)
+- Form validation: React Hook Form (if needed)
+- Notifications: a custom implementation is recommended over a toast library
+
+---
+
+## 2. Project Folder Structure
+
+```
+src/
+├── pages/
+│   └── graph/
+│       └── Placeholder.tsx      #  main page entry point for our feature
+│
+├── components/
+│   # 🚨 Never touch existing components (ChatBot, PipelineFlow, etc.)
+│   # 🎯 Pipeline-specific UI components in a flat layout that fully prevents name collisions
+│   ├── GraphStatusDot.tsx              # pipeline stage status dot
+│   ├── GraphBadge.tsx                  # domain/infer_action badge
+│   ├── GraphPipelineStepIndicator.tsx  # five-stage progress bar
+│   ├── GraphDuplicateDocumentModal.tsx # duplicate detection warning popup
+│   ├── GraphDiffSummaryCard.tsx        # staging data summary card
+│   ├── GraphMetadataLearnModal.tsx     # HITL metadata correction modal
+│   ├── GraphApprovalPanel.tsx          # HITL approve-all/reject-all control panel
+│   ├── GraphConceptInspector.tsx       # right-hand knowledge inspector panel
+│   ├── GraphTopologyViewer.tsx         # 2D Canvas-based network visualization viewer
+│   ├── GraphLogConsole.tsx             # real-time SSE rolling terminal log console
+│   └── GraphPipelineContainer.tsx      # 3-column shell container that absorbs the DashboardLayout structure
+│
+├── hooks/
+│   # 🎯 Isolated custom hook layer that controls only our feature
+│   ├── useGraphToast.ts                # notification hook that dismisses automatically after 4 seconds
+│   ├── useGraphPipelineSSE.ts          # hook that subscribes to the SSE real-time log stream
+│   ├── useGraphStagingApproval.ts      # hook that manages HITL state machine transactions
+│   ├── useGraphMerge.ts                # hook for virtually merging DRAFT nodes
+│   └── useGraphDocumentInput.ts        # hook that controls collection URL input and validation
+│
+├── lib/
+│   # 🚨 The services/ folder is fully replaced by the new project's src/lib/ convention
+│   ├── api.ts                          # shared Axios base instance of the parent app
+│   ├── graphPipelineApi.ts             # 🎯 single API file combining the pipeline feature's four service contracts
+│   └── graphFormatters.ts              # utilities for node styling, dates and confidence formatting
+│
+└── types/
+    └── graphPipeline.ts                # 🎯 single source for the pipeline state machine and topology type definitions
+```
+
+---
+
+## 3. Initial Setup
+
+### 3.1 package.json Scripts
+
+```json
+{
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "preview": "vite preview",
+    "type-check": "tsc --noEmit"
+  }
+}
+```
+
+### 3.2 vite.config.ts
+
+```typescript
+import react from '@vitejs/plugin-react'
+import { defineConfig } from 'vite'
+
+export default defineConfig({
+  plugins: [react()],
+  server: {
+    port: 5173,
+    proxy: {
+      '/api': {
+        target: process.env.VITE_API_BASE || 'http://localhost:8001',
+        changeOrigin: true,
+      },
+    },
+  },
+})
+```
+
+### 3.3 tsconfig.json
+
+```json
+{
+  "compilerOptions": {
+    "target": "ES2020",
+    "useDefineForClassFields": true,
+    "lib": ["ES2020", "DOM", "DOM.Iterable"],
+    "jsx": "react-jsx",
+    "module": "ESNext",
+    "skipLibCheck": true,
+    "strict": true,
+    "moduleResolution": "bundler",
+    "resolveJsonModule": true,
+    "baseUrl": ".",
+    "paths": {
+      "@/*": ["src/*"]
+    }
+  },
+  "include": ["src"],
+  "references": [{ "path": "./tsconfig.node.json" }]
+}
+```
+
+### 3.4 tailwind.config.js
+
+```javascript
+export default {
+  content: ['./index.html', './src/**/*.{js,ts,jsx,tsx}'],
+  theme: {
+    extend: {
+      colors: {
+        // domain colors are imported from constants/colors.ts
+      },
+      animation: {
+        'pulse-custom': 'pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite',
+      },
+    },
+  },
+  plugins: [],
+}
+```
+
+### 3.5 .env.example
+
+```
+# API settings
+VITE_API_BASE=http://localhost:8001
+
+# Optional
+VITE_APP_NAME=Knowledge Pipeline
+VITE_LOG_LEVEL=info
+```
+
+---
+
+## 4. Phased Implementation Roadmap
+
+### Phase 1: Foundations
+```
+[ ] 1. Initialize the project (vite, tailwind, typescript setup)
+[ ] 2. atoms: implement StatusDot, Badge, Button
+[ ] 3. constants/colors.ts: define color tokens
+[ ] 4. types/ folder: define the base interfaces
+[ ] 5. Router setup: register the KnowledgePipelinePage route
+```
+
+### Phase 2: Base Component Layer
+```
+[ ] 6. molecules: implement PipelineStepIndicator
+[ ] 7. molecules: implement DuplicateDocumentModal
+[ ] 8. molecules: implement DiffSummaryCard
+[ ] 9. molecules: implement MetadataLearnModal
+[ ] 10. DashboardLayout.tsx: 3-column layout
+```
+
+### Phase 3: High-Level Components
+```
+[ ] 11. organisms: implement ApprovalPanel
+[ ] 12. organisms: implement ConceptInspector (including the confidence bar)
+[ ] 13. organisms: implement LogConsole (auto-scroll)
+[ ] 14. organisms: implement TopologyViewer (react-force-graph-2d)
+        - DRAFT: strokeDasharray dashed line + 0.65 opacity
+        - MERGE_PENDING: purple ring
+        - COMMITTED: solid line, 1.0 opacity
+        - Legend (fixed at the bottom left)
+```
+
+### Phase 4: State Management & API
+```
+[ ] 15. hooks/useToast.ts: custom toast (dismissed automatically after 4 seconds)
+[ ] 16. hooks/usePipelineSSE.ts: EventSource subscription
+[ ] 17. hooks/useStagingApproval.ts: HITL state
+[ ] 18. hooks/useGraphMerge.ts: DRAFT node merge logic
+[ ] 19. services/api.ts: axios instance + VITE_API_BASE
+[ ] 20. services/{pipeline,staging,graph,document}Service.ts
+```
+
+### Phase 5: Page Assembly
+```
+[ ] 21. PipelineContainer.tsx: the full state machine
+[ ] 22. KnowledgePipelinePage.tsx: route entry point
+[ ] 23. App.tsx: router setup (compatible with the parent app)
+[ ] 24. Verify the SSE real-time update flow
+```
+
+### Phase 6: Integration & Testing
+```
+[ ] 25. Test the API endpoint connections
+[ ] 26. E2E flow from pipeline start to completion
+[ ] 27. Check mobile responsiveness (320px, 768px, 1440px)
+[ ] 28. Browser compatibility (Chrome, Firefox, Safari)
+```
+
+---
+
+## 5. State Machine & Data Flow
+
+### 5.1 Pipeline State Machine
+
+```typescript
+// types/pipeline.ts
+type PipelineState =
+  | "IDLE"              // initial; waiting for URL input
+  | "RUNNING"           // in progress
+  | "WAITING_APPROVAL"  // HITL gate
+  | "COMMITTING"        // final load in progress
+  | "FINISHED"          // complete
+  | "ERROR";            // failed
+
+type StepStatus = "PENDING" | "RUNNING" | "DONE" | "FAILED";
+type StepStatuses = Record<"Input"|"Crawler"|"Extractor"|"Writer"|"Resolver", StepStatus>;
+
+interface PipelineContext {
+  docId: string;
+  sessionId: string;
+  currentStep: PipelineState;
+  stepStatuses: StepStatuses;
+  toasts: ToastItem[];
+  logs: string[];
+  isDraft: boolean;
+  approvalDiff: DiffSummary | null;
+  selectedNode: GraphNode | null;
+}
+```
+
+### 5.2 SSE Event Binding
+
+```typescript
+// hooks/usePipelineSSE.ts
+source.onmessage = (e: MessageEvent) => {
+  const payload = JSON.parse(e.data);
+  
+  switch (payload.type) {
+    case "step_update":
+      // update StepStatuses → reflected automatically in PipelineStepIndicator
+      break;
+    case "log":
+      // append to LogConsole.logs → auto-scroll
+      break;
+    case "finished":
+      // pipelineState = "FINISHED" → enable ApprovalPanel
+      break;
+  }
+};
+```
+
+---
+
+## 6. API Service Integration
+
+### 6.1 Service Layer Structure
+
+```typescript
+// services/api.ts
+const apiClient = axios.create({
+  baseURL: import.meta.env.VITE_API_BASE || '/api',
+  timeout: 10000,
+});
+
+// services/pipelineService.ts
+export async function triggerPipeline(docId: string) {
+  return apiClient.post('/pipeline/trigger', { doc_id: docId });
+  // returns: { session_id, message }
+}
+
+export function subscribePipelineSSE(sessionId: string) {
+  return new EventSource(`/api/pipeline/stream/${sessionId}`);
+}
+
+// services/stagingService.ts
+export async function getStagingDraft(sessionId: string) {
+  return apiClient.get(`/staging/${sessionId}`);
+  // returns: { items: StagingConcept[] }
+}
+
+export async function approveStagingAll(sessionId: string) {
+  return apiClient.post(`/staging/${sessionId}/approve`);
+}
+
+// services/graphService.ts
+export async function getGraphTopology() {
+  return apiClient.get('/graph/topology');
+  // returns: { nodes: GraphNode[], edges: GraphEdge[] }
+}
+
+// services/documentService.ts
+export async function checkDuplicate(url: string) {
+  return apiClient.post('/documents/check-duplicate', { url });
+  // returns: { is_duplicate, doc_id }
+}
+```
+
+### 6.2 Required Backend API Endpoints
+
+```
+POST   /api/documents                    — register a URL
+POST   /api/documents/check-duplicate    — duplicate check
+POST   /api/documents/{doc_id}/prescan   — framework inference
+POST   /api/documents/metadata/learn     — HITL metadata learning
+
+POST   /api/pipeline/trigger             — start the pipeline
+GET    /api/pipeline/stream/{session_id} — SSE (text/event-stream)
+
+GET    /api/staging/{session_id}         — DRAFT list
+POST   /api/staging/{session_id}/approve — approve all
+POST   /api/staging/{session_id}/commit  — final load
+POST   /api/staging/{session_id}/reject  — reject all
+GET    /api/staging/{session_id}/diff    — change summary
+
+GET    /api/graph/topology               — topology (COMMITTED nodes)
+GET    /api/graph/concept/{name}/code    — code examples
+```
+
+---
+
+## 7. Implementation Checkpoints
+
+### 7.1 Verification After Each Phase
+
+**After Phase 1:**
+- No TypeScript errors (`npm run type-check`)
+- Color token definitions confirmed
+
+**After Phase 2:**
+- The five-stage indicator is displayed (static)
+- Popup test of the two modals (duplicate, metadata)
+
+**After Phase 3:**
+- The topology graph renders (sample data)
+- DRAFT nodes are shown with dashed lines
+- Confidence bar (0–100%) is displayed
+
+**After Phase 4:**
+- Toasts are dismissed after 4 seconds
+- SSE connection (check events with console.log)
+- API calls (check the Network tab)
+
+**After Phase 5:**
+- Full E2E: enter URL → prescan → HITL gate → approve → complete
+
+---
+
+## 8. Caveats & Troubleshooting
+
+### 8.1 Graph Rendering
+- **DRAFT dashed lines**: `strokeDasharray` cannot be applied via CSS; draw directly with the Canvas API
+  ```javascript
+  // in the react-force-graph-2d nodeCanvasObject callback
+  ctx.setLineDash([5, 3]);  // dashed pattern
+  ```
+
+### 8.2 SSE Proxy
+- When using nginx, this header must be added:
+  ```
+  X-Accel-Buffering: no
+  ```
+  Without it, backend logs are buffered and not delivered in real time.
+
+### 8.3 VITE_API_BASE
+- The `.env` file must be loaded explicitly:
+  ```typescript
+  // vite.config.ts
+  import { loadEnv } from 'vite'
+  const env = loadEnv(mode, process.cwd(), 'VITE_')
+  ```
+
+### 8.4 TypeScript Strict Mode
+- `strict: true` is recommended → enforces type definitions for component props
+- Example:
+  ```typescript
+  interface StatusDotProps {
+    status: StepStatus;
+    label?: string;
+  }
+  ```
+
+---
+
+## 9. Next Steps
+
+To **port** the finished UI to another project:
+1. See `porting.md` — route separation, injecting the API baseURL
+2. Remove all hard-coded `/api` values → inject via env
+3. Nest DashboardLayout inside the parent app's layout
+
+---
+
+## Appendix: Color Tokens at a Glance
+
+| Purpose | Color value | Tailwind |
+|------|--------|----------|
+| Domain-security | #1D9E75 | teal-600 |
+| Domain-performance | #BA7517 | amber-700 |
+| Domain-both | #534AB7 | purple-600 |
+| Status-PENDING | #D1D5DB | gray-300 |
+| Status-RUNNING | #3B82F6 | blue-500 |
+| Status-DONE | #10B981 | green-500 |
+| Status-FAILED | #EF4444 | red-500 |
+| Toast-success | #10B981 | emerald-600 |
+| Toast-error | #EF4444 | rose-600 |
+| Severity-critical | #DC2626 | red-600 |
+| Severity-high | #F97316 | orange-500 |
+| Severity-medium | #EAB308 | yellow-500 |
+| Severity-low | #16A34A | green-600 |
+
+---
+
+<!-- Korean original below -->
+
 # frontend-implementation-guide.md — 새 프로젝트 UI 신규 구현 가이드
 
 > 빈 React 프로젝트에서 지식그래프 파이프라인 UI를 **처음부터 구현**할 때 따를 완벽한 가이드.

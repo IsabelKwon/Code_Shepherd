@@ -1,3 +1,153 @@
+Implementation Guidelines for Enhancing the Knowledge Extraction (Extract) Stage
+🎯 1. Core Architecture and Prerequisites
+Trigger: the downstream pipeline (HybridResolver) runs only when concept_name exists in the LLM output and is not empty (Not Null / Not Empty). If there is no name, the record is discarded immediately (Skip).
+
+Idempotency guarantee: so that the graph structure does not break across repeated runs, every update is designed around UPSERT and set-based deduplication.
+
+🔍 2. Four-Stage Pipeline for Concept Matching and Resolution
+Matching between the existing concepts master table and the extracted data proceeds sequentially, strictly following the priority order (cascade) below.
+
+[Stage 1] Exact 1:1 Text Match
+Condition: compare the extracted concept_name with the concept_name values in the existing DB.
+
+Rule: compare after fully normalizing case and removing leading, trailing and internal whitespace.
+
+SQL guidance: WHERE LOWER(REPLACE(concept_name, ' ', '')) = LOWER(REPLACE($1, ' ', ''))
+
+Result: on a match, the record is immediately treated as the same concept and matching ends.
+
+[Stage 2] Alias Lookup
+Condition: check whether the extracted concept_name exists in the alias arrays (aliases) of existing concepts.
+
+SQL guidance: use the PostgreSQL array operator WHERE $1 = ANY(aliases)
+
+[Stage 3] Similarity Check 1 — Name and Alias Embedding (name_vector)
+Condition: merge the extracted concept_name and aliases (lowercased if in English) into a single space-separated string (" ".join()) and generate a new combined embedding vector.
+
+Rule: compare it with the existing DB's name_vector column using cosine similarity.
+
+[Stage 4] Similarity Check 2 — Description Embedding (desc_vector)
+Condition: generate a description vector from the extracted description_ko and compare it with the existing DB's desc_vector column using cosine similarity.
+
+🔀 3. Business Decision Matrix
+The results of the four stages are combined and routed to one of two paths (create new vs. merge into existing).
+
+Conditions for merging into an existing concept (if any one of the following is met):
+
+[Track A] Matched by the exact 1:1 match or the alias lookup
+
+[Track B] The exact match failed, but name_vector similarity >= 0.8 AND desc_vector similarity >= 0.8
+
+Condition for creating a new concept:
+
+If neither of the two conditions above is met, the record is treated as an entirely new concept that does not exist in the target domain and goes through the new-issuance flow.
+
+🔄 4. Detailed Guidelines for Merging into and Enriching Existing Concepts
+When a record is judged to be the same concept, the existing master data is updated precisely (UPSERT) according to the rules below.
+
+A. Updating Graph DB (Neo4j) Data
+Idempotency: when writing data to Neo4j, use MERGE statements for nodes and relationships to prevent duplicate creation entirely.
+
+Append properties: if an existing node has empty values (Null or "") and the LLM has provided new properties, fill in those fields.
+
+B. Duplicate-Free Expansion of the Alias Array (Set Operations)
+If the extracted concept_name does not exactly match the master's concept_name and is not in the master's aliases array, add it first.
+
+Then iterate over each element of the extracted aliases array and merge only the values not already in the master aliases, using a set structure to avoid duplicates.
+
+C. Vector Store Synchronization (Vector Re-indexing)
+Once enrichment is complete and text data such as concept_name, aliases and description_ko has changed, the backend must immediately re-index name_vector and desc_vector from the updated text (re-embed & update) to keep them synchronized.
+
+These requirements combine two advanced tasks:
+
+Coordinating branching of child assets (polymorphic data) when merging at the concept layer: a specification under which, when the parent concept is the same but the language/framework differs, a leaf CodeExample node must be appended rather than upserted
+
+Building real-time data isolation and a UI notification layer: a staging isolation viewer and a New Tag routing system for visualizing unapproved (DRAFT) temporary data
+
+The following are detailed architecture and frontend/backend change guidelines for the team to complete both tasks, with a clear view of the overall flow.
+
+📋 Implementation Guidelines for Extending the Concept Merge Conditions and Visualizing Staging
+🛠️ [Backend] 1. Guidelines for Language/Framework Branching and Append Within the Same Concept
+Even when a record is judged to be merged (MERGE) into an existing concept, a polymorphism rule must be applied at the child mechanism and code snippet layers: "if the programming language and framework differ, do not overwrite the existing data; append it as a new node."
+
+A. Neo4j Database Upsert Query Design Pattern
+When storing knowledge in Neo4j, bind the parent Concept and Mechanism with MERGE to prevent duplicates, but branch CodeExample using the combination of the language and framework properties as its identifier.
+
+Cypher
+// 💡 [Key point] If the language and framework combination differs, a new CodeExample node is created.
+MATCH (c:Concept {name: $target_concept_name})
+MERGE (c)-[:HAS_MECHANISM]->(m:Mechanism {name: $mechanism_name})
+ON CREATE SET m.description = $mechanism_desc
+
+// MERGE the CodeExample layer using language and framework as the identifier
+MERGE (m)-[:HAS_EXAMPLE]->(ce:CodeExample {
+    language: $extracted_lang, 
+    framework: $extracted_framework
+})
+ON CREATE SET 
+    ce.code = $extracted_code,
+    ce.description = $extracted_desc
+ON MATCH SET 
+    # If even the language and framework are identical, update with the latest source code
+    ce.code = $extracted_code,
+    ce.description = $extracted_desc
+B. Updated Backend Processing Pipeline Flow
+HybridResolver determines that the concept is the same (is_same_concept == True).
+
+Check the language and framework arguments among the extracted data's properties.
+
+[Branch] If no CodeExample with the same language and framework exists under the corresponding Concept -> Mechanism in the existing knowledge graph ➔ trigger the Append command (create a new code snippet node and add the relationship).
+
+🎨 [Frontend/API] 2. Visualizing Unapproved HITL Data in Staging and Binding the NEW Tag
+Even before the user presses the approve button on the HITL (Human-In-The-Loop) screen, the data must be bound so that newly extracted concepts in the DRAFT state are visible in the UI graph and panels.
+
+A. Changes to the API Data Contract
+Whereas the existing get_topology API returned only master data, it must now also include temporary nodes with state = 'DRAFT' from the staging_concepts table and send them to the frontend.
+To allow the frontend to recognize them, the node objects carry the flags is_staging: true and is_new: true.
+
+JSON
+// Example of the extended response specification for GET /api/v1/pipeline/topology/{session_id}
+{
+  "nodes": [
+    {
+      "id": "concept_django_abc123",
+      "name": "SQL Injection Defense",
+      "layer": "L2",
+      "status": "DRAFT",         // 👈 status explicitly set to DRAFT
+      "is_staging": true,        // 👈 flag indicating unapproved temporary data
+      "is_new": true             // 👈 flag for attaching the 'NEW' tag in the UI
+    }
+  ],
+  "edges": [...]
+}
+B. [Frontend] Canvas Changes in GraphTopologyViewer.tsx (Graph Visualization)
+Combine an is_new or status === "DRAFT" condition with the canvas drawing logic (paintNode) modified earlier, and draw a blinking border or a distinctive dashed ring around new nodes before approval to distinguish them visually.
+
+C. [Frontend] Panel Changes in GraphConceptInspector.tsx (Text Area)
+In the detail inspector panel on the right, if the selected node is is_new, dynamically render a Tailwind orange badge (New Tag) next to the title.
+
+A. [Backend] Publishing an SSE Event When a Skip Occurs (Example)
+```# Inside app/api/pipeline.py or the worker path
+if is_duplicate:
+    # 💡 Publish an event carrying the 'SKIP' state and the reason so the frontend can recognize it.
+    await pubsub.publish(f"pipeline:{session_id}", json.dumps({
+        "event": "step_update",
+        "state": "SKIPPED",
+        "reason": "An identical document (content) has already been analyzed, so the pipeline is skipped."
+    }))```
+B. [Frontend] Triggering a Popup (Toast) in the SSE Listener Hook
+Add skip-branch code to the message handler (onmessage) in the frontend's useGraphPipelineSSE.ts, and connect it to the notification popup used by the team (e.g. shadcn/ui's toast or alert).
+
+2. Reflecting HITL Approval in the Graph Area Immediately, in Real Time
+When the user presses the [Approve Concept] button on the HITL screen, the backend DB state changes from DRAFT to COMMITTED. At that point, without requiring the user to refresh the screen manually, the frontend's graph state array must be fully synchronized so that the orange dashed node turns into a regular solid node in real time.
+
+A. [Frontend] Optimizing the Approval Handler (onApprove)
+When the backend approval API call (POST /api/v1/pipeline/approve) succeeds (200 OK), update the node state held in frontend memory (nodesState) in accordance with React's immutability rules for state updates. The D3 simulator then detects the change and redraws the graph in real time.
+
+---
+
+<!-- Korean original below -->
+
 지식 추출(Extract) 단계 고도화 구현 지침서
 🎯 1. 핵심 아키텍처 및 선결 조건
 동작 트리거: LLM 결과물 중 concept_name이 반드시 존재하고 비어있지 않은 경우(Not Null / Not Empty)에만 후속 파이프라인(HybridResolver)을 구동합니다. 이름이 없으면 해당 데이터는 즉시 폐기(Skip)합니다.

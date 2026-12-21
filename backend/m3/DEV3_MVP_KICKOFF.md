@@ -1,3 +1,244 @@
+# Dev3 Code Review Agent — 5-Day MVP Kickoff Brief
+
+> This document is the master instruction for the Claude Code session. In the event of a conflict, this document takes precedence.
+> Objective: an agent that receives a PR diff and posts review comments **grounded solely in** the internal KMS conventions.
+> Three differentiators are to be proven in the demo: ① citations grounded in the KMS ② an honest "guideline gap" report when no guideline exists ③ the verdict changes when a guideline is edited, with no code changes (hot swap).
+
+---
+
+## 0. Jeonghyeon's Preparation Checklist Before Starting (By the Morning of D1)
+
+- [ ] Obtain an LLM API key and confirm the daily limit (exceeding the limit on demo day would be a critical incident)
+- [ ] Decide on the embedding model → see [Decision Request #1] (default: OpenAI text-embedding-3-small, which supports Korean documents)
+- [ ] Issue a GitHub PAT (scope: repo — PR read + comment write) and designate the demo target repo
+- [ ] Note the path and run instructions for the existing webhook + ngrok code → pass them to Claude Code as is
+- [ ] Confirm the path of the existing AST (N+1 detection) code (for the D4 stretch goal)
+- [ ] Confirm a Python 3.11+ virtual environment and that Streamlit can be installed
+- [ ] (Optional) LangSmith key — for tracing. If unavailable, console logging is used instead
+- [ ] Pre-test running ngrok + the local server on the presentation laptop (check venue Wi-Fi restrictions)
+- [ ] Note two or three coding rules heard in actual teams or the bootcamp → material for making the convention corpus realistic
+
+## 1. Items to Share with Team Members (During D1)
+
+1. **Scope statement** (may be shared as is):
+   "The Dev3 review agent will proceed as a **standalone MVP** until the D+5 demo. It uses its own mini KMS (5–8 Markdown rules + a local vector store); integration with the team KMS and orchestrator is in the v2 scope after the demo. Integration requests will not be accepted during the MVP period."
+2. **Share the interface contract** → with the orchestrator/integration owner:
+   - Input: `{diff: str, file_paths: list[str], repo_meta: dict}`
+   - Output: `{findings: list[Finding], comment_md: str, gap_report: dict | null}`
+   - In v2, integration simply uses this schema. No schema changes during the MVP.
+3. **Agree on the KMS document format** → align the template with the team member responsible for documents/KMS (reduces v2 integration cost):
+   - Rule document: `rule_id`, `severity(Major/Minor/Info)`, body organized by §, correct/incorrect example code, exception clauses
+4. **GitHub permissions**: if an org repo is used, request permission to configure webhooks and to create demo PRs
+5. **Secure a demo slot**: about 5–7 minutes for the four scenes + time for the live hot swap. Request that this be reflected in the presentation order
+6. **Agree on metric definitions**: align the denominator (golden set composition) of "detection rate 6/6, 0 false positives" with the team's presentation materials
+
+## 2. Operating Model — The "Decision Package" Approach (Important)
+
+Claude Code **first analyzes every area requiring judgment on its own and submits a decision package.** Jeonghyeon only approves, revises or rejects.
+
+### 2.1 Decision Package Format (This Format Is Mandatory)
+
+```
+[Decision Request #N] Title
+A) Option — pros / cons
+B) Option — pros / cons
+Recommendation: X (rationale in 1–2 sentences)
+Risk: 1 sentence + mitigation
+Cost of reversal: low/medium/high
+→ No-response deadline: D? HH:00 — proceed with the recommendation once it passes
+```
+
+### 2.2 Approval Gates (Only These Four May Not Proceed Without a Response; Explicit Approval Required)
+
+1. Changing, adding or deleting golden set labels
+2. Changing the contract schema (State, node I/O, input/output)
+3. Expanding scope (new features, new dependency tools)
+4. Interpretation of, and claim wording for, figures used in the presentation
+
+### 2.3 Everything Else — Proceed First with Defaults
+
+Everything outside the four gates **proceeds immediately with reasonable defaults**, and decision packages are reported afterward or batched at the tuning stage (D3). Raising decision requests for minor matters is prohibited — waiting on decisions is the greatest threat to a five-day schedule.
+
+### 2.4 Conversion Table for Items "Handled by Jeonghyeon Personally" into Decision Packages
+
+| Item | What Claude Code prepares | What Jeonghyeon does |
+|---|---|---|
+| Contract freeze | Complete State/node I/O/input-output schema proposal + one alternative | Approve (morning of D1) |
+| Convention corpus | Complete draft of 5–8 rules + demo scene mapping table | Review for realism; incorporate their own notes into 2–3 rules |
+| Golden set labels | 12 PRs + draft expected labels | Check every label (the only item reviewed in full) |
+| Judge prompt tuning | Root-cause classification of failure cases + revision options A/B | Choose between A/B on D3 |
+| Webhook go/no-go | Results of the D1 90-minute time-boxed check + recommendation | Make the go/no-go decision |
+| Demo figures | Measurement results + candidate wording for defensible claims | Finalize the wording (Gate 4) |
+| Presentation narrative | Draft script for the four-scene scenario | Revise and rehearse |
+
+### 2.5 Policy for Ambiguous Items (Final)
+
+- **Number of synonyms in concept extraction**: proceed with a default of 3 per concept → report recall on D3 and raise a decision request on adjustment
+- **Sufficiency judgment**: default = top-k 5, LLM relevance judgment (yes/no), at most one re-query → tune on D3
+- **Comment tone/template**: proceed with one default draft → one review by Jeonghyeon during the D4 demo build
+- **AST tool**: go only if the D4 tasks are complete as of 14:00 on D4. Otherwise it is cut automatically (no decision request needed)
+- **Webhook**: 90-minute time box on D1. Automatic no-go unless all three checks below pass → Streamlit only
+  - [ ] The payload includes the diff (or information from which the diff can be retrieved)
+  - [ ] A PR comment POST using the PAT succeeds
+  - [ ] The ngrok tunnel stays up for 30 minutes
+
+## 3. Technical Specification (To Be Frozen)
+
+- **Stack**: Python 3.11+, LangGraph (pinned version — specified in requirements.txt), Chroma (local, no Docker needed), Streamlit, OpenAI/Anthropic API
+- **Confirmed cuts**: Neo4j, Postgres, GitHub Actions, multi-agent integration — all v2. Not to be mentioned in the MVP
+- **Six-node pipeline**:
+
+| # | Node | Input | Output | Unit test criterion |
+|---|---|---|---|---|
+| ⓪ | assemble_input | diff, file_paths, repo_meta | State.pr_context (diff + full text of changed files) | Sample payload → passes schema validation |
+| ① | extract_concepts | pr_context | concepts[{name, synonyms[3]}], queries[] | Fixed diff → at least one key concept + 3 synonyms |
+| ② | retrieve | queries | chunks[{rule_id, section, text, severity, score}] (top-k 5/query, dedup) | The correct rule_id is retrieved from the seed corpus |
+| ③ | check_sufficiency | chunks, pr_context | route: proceed / requery (once) / gap_report | Empty result → gap; contains the answer → proceed |
+| ④ | judge | chunks, pr_context | findings[{rule_id, verdict, evidence_lines, severity, fp_note}] | Violating PR → violation; clean PR → no_violation |
+| ⑤ | compose_comment | findings or gap | comment_md (with source links) / guideline gap report + proposed new guideline | The comment cites a rule_id + the quoted text exists in the corpus |
+
+- ④ judge includes three steps inside a single CoT prompt: [plan the checks → compare clauses against the code → check for false positives]. Do not split these into separate nodes.
+- ③ requery happens at most once across the entire pipeline. Keep the counter in State.
+
+## 4. Golden Set & Evaluation Harness Specification
+
+### 4.1 Golden Set Structure (Do-Not-Modify Directory)
+
+```
+golden/
+  pr_001/
+    diff.patch
+    files/            # full text of the changed files
+    label.yaml        # expected: [{rule_id, verdict}] or expected: []  or expected: gap
+```
+
+- Composition: 6 violations (one of which must be judged "clean" because an exception clause applies — for the false positive avoidance demo), 3 clean, 2 guideline gaps
+- **Claude Code may not modify golden/ or contracts/. When a test fails, fix the code, not the golden set.** (If a change is needed, raise a Gate 1 decision request)
+
+### 4.2 Metrics (Output Automatically by the Harness)
+
+- Detection rate: share of violating PRs caught with the correct rule_id
+- False positives: number of violations raised on clean PRs
+- **Hallucination rate (automatically verifiable)**: whether the rule_id cited in a comment exists in the corpus + whether the quoted text string-matches the corresponding chunk. This verification code must be included in the harness
+- Guideline gap accuracy: whether both gap PRs were reported as gaps
+
+### 4.3 Execution
+
+- Run the entire golden set with a single `make eval` command → table-format report. Temperature fixed at 0
+- Save eval failure logs as JSON → Claude Code classifies the causes and reports
+
+## 5. Repo / Git Operations
+
+### 5.1 Directory Skeleton
+
+```
+dev3-review-agent/
+  CLAUDE.md
+  contracts/          # schema definitions (do not modify, Gate 2)
+  corpus/             # 5–8 KMS convention Markdown files
+  golden/             # golden set (do not modify, Gate 1)
+  src/
+    nodes/            # one file per node
+    graph.py          # LangGraph assembly
+    adapters/         # webhook_adapter.py, streamlit_adapter.py
+    ingestion.py      # corpus → chunk → embed → Chroma. One-command reindexing (for the hot swap)
+  eval/harness.py
+  app/streamlit_app.py
+  examples/langgraph_reference.py   # official example — to avoid version pitfalls; always follow this syntax
+  tests/
+  Makefile            # make eval / make reindex / make demo
+```
+
+### 5.2 Worktree Operations (Parallel Only on D1–D2; a Single Line from D3)
+
+```bash
+# Main session: pipeline (led by Jeonghyeon)
+# Session B: harness + Streamlit shell
+git worktree add ../dev3-harness -b feat/harness
+# Session C: ingestion + draft corpus
+git worktree add ../dev3-ingestion -b feat/ingestion
+
+# Remove after integration at the end of D2
+git worktree remove ../dev3-harness
+git worktree remove ../dev3-ingestion
+```
+
+- At most three concurrent sessions (including the main one). The only files shared between sessions are in contracts/ — which is why the contract is frozen on the morning of D1
+- Keep commits small: one node = at least one commit. Merge after Jeonghyeon confirms
+
+### 5.3 Required Contents of CLAUDE.md
+
+1. A one-line project description + a reference to this brief
+2. The location of the contract schemas (contracts/) and the run/test commands (make eval, etc.)
+3. **Do not modify: golden/, contracts/** + the four approval gates
+4. The decision package format + the proceed-first-with-defaults principle (copy of §2)
+5. Pinned LangGraph version + use only the `interrupt()`/`Command` syntax from examples/langgraph_reference.py
+6. Temperature 0; log the model name and prompt version for every LLM call
+
+## 6. Daily Plan
+
+| Day | Main session | Parallel sessions | Jeonghyeon |
+|---|---|---|---|
+| D1 | Repo skeleton, CLAUDE.md, freeze contracts/, 90-minute webhook check | B: harness skeleton + Streamlit shell / C: draft corpus and golden set + ingestion | Approve the contract, review the corpus, check every golden set label, webhook go/no-go, share with the team |
+| D2 | Straight-line E2E for ⓪–⑤ (no branches or loops) | Integrate B and C → remove worktrees | Check one E2E case, review the first measurements |
+| D3 | ③ branching, re-query and gap paths + prompt tuning loop | — | A/B decisions on failure cases, threshold decisions |
+| D4 | Complete Streamlit, hot swap (make reindex), webhook connection (if go), final measurement | — | Review comment tone, AST go/no-go (14:00), finalize figure wording |
+| D5 | Bug fixes only. **No new features** | — | Two rehearsals of the four demo scenes, recorded backup, presentation materials |
+
+## 7. The Four Demo Scenes (Presentation Order Fixed)
+
+1. Violation detection — requests inside an async function → a comment citing "External API Call Convention §2" (live: if the webhook is a go, comment on a real PR; if no-go, use Streamlit)
+2. False positive avoidance — batch code in scripts/, the same pattern but an exception clause applies → not flagged, or Info
+3. **Honest guideline gap report** — a pattern not covered by the KMS → no fabrication; a gap report + a proposed new guideline
+4. **Hot swap** — edit the corpus document "httpx → aiohttp" → `make reindex` → rerun the same PR → the verdict changes. "The check changes without modifying a single line of code."
+
+Presentation message: scenes 3 and 4 are the highlights. "A general code review AI judges by the world's standards; this agent judges by our company's standards. And when it does not know, it says so."
+
+## 8. Summary of Prohibitions
+
+- No new features on D5 / no modifications to golden or contracts / no proceeding on the four gates without approval
+- Demo runs require temperature 0 + two rehearsals with identical input + a recorded backup
+- No code related to Neo4j, Postgres or team integration (v2)
+
+## 9. Cost Optimization (In Order of Priority)
+
+1. **Local response cache (from D2, mandatory)**
+   Cache every LLM call on disk, keyed by sha256(model name + full prompt).
+   With temperature 0, identical input = identical output, so nothing is lost.
+   UI tests, demo rehearsals and reruns all cost nothing and are deterministic.
+   When a prompt changes, the hash changes and the cache misses automatically — no invalidation logic is needed.
+
+2. **Partial run modes for the harness**
+   make eval-failed (only the cases that failed last time), make eval-one PR=pr_003.
+   Do not run all 12 cases for every one-line prompt change.
+
+3. **Anthropic prompt caching**
+   Node prompt structure: [fixed prefix: system + check procedure + output schema + few-shot]
+   + [variable suffix: chunks + diff]. Apply cache_control to the prefix.
+   The fixed portion must come first for the cache to hit.
+
+4. **Input reduction**
+   Chunks passed to judge: capped at 6–8 after dedup.
+   Use the diff + context around the relevant function instead of the full file.
+   max_tokens per node: judge 2000, others 800.
+
+5. **Model downgrade (D4, conditional)**
+   Switch to Haiku 4.5 from ⑤ comment generation onward, and keep it only if a full golden set rerun passes.
+   ④ judge stays on Sonnet 4.6 — never downgrade it.
+   No model changes before D3 tuning is complete.
+
+## [Decision Request #1] Embedding Model (Deadline: Morning of D1)
+
+A) OpenAI text-embedding-3-small — handles Korean well, negligible cost, depends on an external API
+B) bge-m3 locally — free and offline, large initial download, setup uncertainty
+Recommendation: A (minimizes setup risk given the five-day schedule; an API outage during the demo is mitigated by the embedding cache)
+Cost of reversal: low (rerunning ingestion is sufficient)
+→ If there is no response by 12:00 on D1, proceed with A
+
+---
+
+<!-- Korean original below -->
+
 # Dev3 코드리뷰 에이전트 — 5일 MVP 킥오프 브리프
 
 > 이 문서는 Claude Code 세션의 마스터 지시문이다. 충돌 시 이 문서가 우선한다.

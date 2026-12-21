@@ -1,3 +1,89 @@
+All responses in Korean. Code, variable names and commit messages remain in English.
+# Dev3 Code Review Agent — Working Guidelines (CLAUDE.md)
+
+A five-day MVP of an agent that receives a PR diff and posts review comments **grounded solely in the internal KMS conventions**.
+Master instruction: **[DEV3_MVP_KICKOFF.md](DEV3_MVP_KICKOFF.md)** — the brief takes precedence in the event of a conflict with this file.
+
+## Contract and Run Commands
+
+- Contract schemas: `contracts/schemas.py` + the node I/O table in `contracts/README.md`
+- Running:
+  - `make eval` — full golden set evaluation (table report, temperature 0)
+  - `make eval-one PR=pr_003` / `make eval-failed` — partial runs (cost savings, brief §9.2)
+  - `make reindex` — reindex corpus → Chroma (a single command for the hot-swap demo)
+  - `make demo` — run Streamlit
+  - If make is not available on Windows, use `.\make.bat eval` with the same targets
+- Environment: `.venv` (Python 3.13); keys are in `.env` at the repo root — ANTHROPIC_API_KEY, OPENAI_API_KEY, GITHUB_TOKEN, GITHUB_WEBHOOK_SECRET
+- **Never print key values in code, logs, commits or chat. Do not commit `.env` (it is in .gitignore).**
+
+## Do-Not-Modify Rules + Four Approval Gates
+
+- **`golden/` and `contracts/` must not be modified.** When a test fails, fix the code. Do not change the golden set or the contracts.
+- The following four items **may not proceed without explicit approval** after a decision package is submitted (no proceeding on non-response):
+  1. Changing, adding or deleting golden set labels
+  2. Changing the contract schema (State, node I/O, input/output)
+  3. Expanding scope (new features, new dependency tools)
+  4. Interpretation of, and claim wording for, figures used in the presentation
+
+## Operating Model — Decision Packages (Summary of Brief §2)
+
+In every area requiring judgment, analyze independently first and submit a decision package. Jeonghyeon only approves, revises or rejects.
+
+```
+[Decision Request #N] Title
+A) Option — pros / cons
+B) Option — pros / cons
+Recommendation: X (rationale in 1–2 sentences)
+Risk: 1 sentence + mitigation
+Cost of reversal: low/medium/high
+→ No-response deadline: D? HH:00 — proceed with the recommendation once it passes
+```
+
+**Everything outside the four gates proceeds first with defaults**: proceed immediately with reasonable defaults and report afterward (or batch the reports at the D3 tuning stage). Do not raise excessive decision requests for minor matters — waiting on decisions is the greatest threat to a five-day schedule.
+
+## LangGraph Rules
+
+- Pinned version: do not use syntax from any version other than the `langgraph==` pin in `requirements.txt`
+- **Use only the syntax in `examples/langgraph_reference.py`** (including `interrupt()`/`Command`). Do not use APIs from other versions or blog syntax recalled from memory.
+- A straight six-node pipeline plus only the conditional branch at ③. Do not split ④ judge into multiple nodes.
+
+## LLM Call Rules
+
+- **Temperature fixed at 0. `claude-sonnet-4-6` for every node** (the model and prompt versions are managed only in `src/config.py` — no hard-coding in node code)
+- **Log the model name + prompt version** for every LLM call
+- Embeddings: OpenAI `text-embedding-3-small` (option A approved in [Decision Request #1])
+- Disk cache mandatory from D2: keyed by `sha256(model name + full prompt)` (brief §9.1)
+- Prompt structure: [fixed prefix: system + check procedure + output schema + few-shot, cache_control] first + [variable: chunks + diff] after (brief §9.3)
+- max_tokens: judge 2000, others 800. Judge input chunks capped at 6–8 after dedup (brief §9.4)
+- No model changes before D3 tuning is complete. ④ judge may never be downgraded (brief §9.5)
+
+## Session Boundaries (D1–D2 in Parallel, to Prevent Conflicts)
+
+| Session | Branch | Owned paths |
+|---|---|---|
+| Main (pipeline) | main | `src/nodes/`, `src/graph.py`, `src/adapters/`, `src/llm.py`, `src/config.py` |
+| B (harness + UI) | feat/harness | `eval/`, `app/`, `tests/test_harness*.py` |
+| C (corpus + ingestion) | feat/ingestion | `corpus/`, `golden/` (draft), `src/ingestion.py` |
+
+The only files shared between sessions are in `contracts/`, and they are read-only. **Do not modify paths owned by another session.** Remove the worktrees after integration at the end of D2.
+
+## Prohibitions (Brief §8)
+
+- No new features on D5 / no code for Neo4j, Postgres, GitHub Actions or team integration (all v2)
+- Demo runs require temperature 0 + two rehearsals with identical input + a recorded backup
+
+## Integration Invariants
+- We replace m3 in the team stack. Caller m1 (api-core), port 8004, contract M3ReviewRequest/Response.
+- Team files must never be modified: docker-compose.yml, backend/api-core, backend/m0, frontend
+- Do not modify golden/ or contracts/. Do not change the judge prompt arbitrarily while eval passes 12/12.
+- Default embeddings are bge-m3 (ollama, 1024d); openai (1536d) is the fallback.
+- Switch environments through .env only: direct run = localhost, Docker = host.docker.internal
+- DB writes only when ENABLE_DB_WRITE=true. No INSERTs during eval.
+
+---
+
+<!-- Korean original below -->
+
 모든 응답은 한국어로. 코드·변수명·커밋메시지는 영어 유지.
 # Dev3 코드리뷰 에이전트 — 작업 지침 (CLAUDE.md)
 

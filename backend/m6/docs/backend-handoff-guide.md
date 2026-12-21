@@ -1,3 +1,81 @@
+# backend-handoff-guide.md — Handoff for Implementing the Backend Pipeline in a New Session
+
+> Purpose: a package that conveys sufficient context in **a single prompt** when implementing the backend of Code-Shepherd's five-stage knowledge graph pipeline
+> (Celery + FastAPI + PostgreSQL + Neo4j) from scratch in another project (or a new Claude session). Following the principle of "do not hand over everything at once,"
+> Phase A (DB schema) is assumed to be handled in a separate session — this guide covers **Phase B (pipeline backend)** only.
+
+## A. Attached Guidelines (Full Text, Pasted in This Order)
+
+Paste the **full text** of the following three files into the body of the new session's prompt, in this order:
+
+1. `docs/schema.md` — the 4-layer ontology, PostgreSQL DDL (vector(1024), HNSW), Neo4j constraints. (If already implemented in Phase A, attach it only to verify schema consistency.)
+2. `docs/idempotency.md` — idempotent updates with MERGE/`apoc.coll.toSet`, 3-factor similarity (0.4/0.3/0.3, 0.88/0.72), centroid shifting, CodeExample `unq_id`.
+3. `docs/pipeline.md` — the five-stage lifecycle (Prescan→Crawl→Extract→HITL→Write&Resolve), SSE events, LLM/embedding details of the Extract stage (★ including this supplement).
+
+## B. Reference Source Code (Provided Together as an Implementation Reference)
+
+The guidelines explain "what" and "why"; the source below shows the actual implementation patterns for "how."
+Even if the new project's directory structure differs, port the **logic and query patterns** as they are.
+
+| File | Role |
+|------|------|
+| `backend/app/domain/models.py` | 4-layer schema (`ConceptExtractionSchema`, `MechanismIn`, `PropertyIn`, `CodeExampleIn`), snake_case normalization, consolidation of legacy fields into the new fields |
+| `backend/app/worker/tasks.py` | Five-stage Celery chain (`crawl_task`→`extract_task`→`write_graph_task`), state transitions (`_set_state`), logging (`_log`), clean reboot from FAILED |
+| `backend/app/infrastructure/graph/hybrid_resolver.py` | 3-factor score (Jaro-Winkler/Name Cosine/Desc Cosine), `MergeAction` (MERGE/RELATED_TO/NEW), `_do_merge` centroid shifting |
+| `backend/app/infrastructure/graph/neo4j_service.py` | `GraphWriterService` — `write_with_precomputed`/`write`, domain→label mapping (`{"security":"Security","performance":"Performance"}`), `_upsert_pg` on NEW/RELATED_TO |
+| `backend/app/adapters/db/neo4j_repo.py` | `MERGE` Cypher, `apoc.coll.toSet`, `apoc.create.addLabels`, loading CodeExample `unq_id`, `get_topology`/`get_concept_code` |
+| `backend/app/infrastructure/llm/factory.py` | `create_llm_client` (GeminiClient/MockClient by APP_MODE), `create_embedding_client` (BgeEmbeddingClient singleton) |
+| `backend/app/interfaces/api/documents.py` | `POST /api/documents` (batches of 1–5, `_build_doc_id`, clean reboot from FAILED), `POST /check-duplicate` |
+| `backend/app/interfaces/api/prescan.py` | `POST /{doc_id}/prescan` (DB-driven regex matching on `framework_metadata.url_patterns`, `CONFIDENCE_AUTO_THRESHOLD=0.8`), `POST /metadata/learn` |
+| `backend/app/interfaces/api/pipeline.py` | `POST /trigger`, `GET /stream/{session_id}` (SSE, polling `pipeline_logs` + `knowledge_documents.state`), `POST /{session_id}/resume`, `GET /logs/{session_id}` |
+| `backend/app/interfaces/api/staging.py` | `GET /{session_id}`, `POST .../approve|reject|commit`, `GET .../diff`, `PATCH .../nodes/{node_id}` |
+| `backend/app/interfaces/api/graph.py` | `GET /topology`, `GET /concept/{name}/code` |
+
+## C. Implementation Order Checklist
+
+1. **`worker/tasks.py`** — five-stage chain (Crawl→Extract→Write) + state transitions (`PENDING→CRAWLING→EXTRACTING→EXTRACTED→COMMITTED/FAILED`) + loading `pipeline_logs`. Concurrent approvals/commits are handled without blocking via `SELECT ... FOR UPDATE SKIP LOCKED`.
+2. **`hybrid_resolver.py`** — `Score = JaroWinkler×0.4 + CosineName×0.3 + CosineDesc×0.3`, `MERGE_THRESHOLD=0.88` / `RELATED_THRESHOLD=0.72`. When a MERGE is confirmed, re-embed the full alias pool → centroid shifting of the PG `name_vector`.
+3. **`neo4j_repo.py`** — `MERGE` (natural key) for every node/relationship, list fields appended and deduplicated with `apoc.coll.toSet(...)`, dynamic labels via `apoc.create.addLabels`. CodeExample is separated by version with `unq_id = f"{mechanism}_{lang}_{lang_version}_{framework}_{framework_version}"`.
+4. **FastAPI routers** — `/api/pipeline/trigger` (`{doc_id}` → issue a `session_id` + start the Celery chain), `/api/pipeline/stream/{session_id}` (SSE: `connected`/`log`/`step_update`/`heartbeat`/`finished`, `X-Accel-Buffering: no`), `/api/staging/{session_id}/{approve,reject,commit,diff}`, `PATCH .../nodes/{node_id}`.
+5. **★ Apply the corrections** (implement them correctly from the start in the new implementation):
+   - PostgreSQL vector columns are `vector(1024)` (for BGE-M3) — not 768.
+   - **Actually store** the `jaro`/`name_vec`/`desc_vec` component scores computed by `hybrid_resolver` in the `score_jaro_winkler`/`score_name_vector`/`score_desc_vector` columns (the original code has a bug that stores 0.0 — fix it so that results can be traced back).
+   - Standardize the embedding client on a single `BgeEmbeddingClient` singleton, with no mock/production branching.
+   - Even for the MERGE action, do not rerun the 4-layer MERGE every time; separate out the label/array (aliases/domains) updates to eliminate unnecessary cost.
+
+## D. Execution Prompt Skeleton (Paste As Is into the New Session)
+
+```
+Read the two guidelines below and implement the five-stage Celery pipeline and the Graph Resolver.
+
+[Paste the full text of outputs/idempotency.md]
+---
+[Paste the full text of outputs/pipeline.md]
+
+Reference source code (provided together, for porting the logic/query patterns):
+- domain/models.py, worker/tasks.py, infrastructure/graph/hybrid_resolver.py,
+  infrastructure/graph/neo4j_service.py, adapters/db/neo4j_repo.py,
+  infrastructure/llm/factory.py, interfaces/api/{documents,prescan,pipeline,staging,graph}.py
+
+Implementation order:
+1. worker/tasks.py — five-stage chain (Crawl→Extract→Write), state transitions, SELECT FOR UPDATE SKIP LOCKED
+2. hybrid_resolver.py — 3-factor (0.4/0.3/0.3), MERGE≥0.88 / RELATED_TO≥0.72, centroid shifting
+3. neo4j_repo.py — MERGE + apoc.coll.toSet + apoc.create.addLabels, CodeExample unq_id
+4. FastAPI routers — /pipeline/trigger, /pipeline/stream (SSE), /staging/{id}/approve|commit|diff
+5. ★ Corrections: vector(1024), actually store score_metrics, a single embedding client, minimize duplicate MERGE reapplication
+
+★ Implement the items marked ★ in pipeline.md/idempotency.md correctly from the start in the new implementation (do not reproduce the bugs).
+```
+
+## Notes
+
+- `outputs/prd.md`, `outputs/porting.md` and `outputs/cleanup-report.md` are not needed for this handoff (Phase B) — they are, respectively, a scope reference (prd), frontend porting (porting/Phase C) and a cleanup report for this project (cleanup-report).
+- Pass environment variables as keys only: `DB_HOST/PORT/USER/PASSWORD/NAME`, `NEO4J_URI/USER/PASSWORD`, `CELERY_BROKER_URL/RESULT_BACKEND`, `EMBEDDING_MODEL` (default `BAAI/bge-m3`), `GEMINI_API_KEY/MODEL`, `USE_REAL_LLM`, `USE_REAL_EMBEDDING`, `APP_MODE`. Do not copy the actual values directly from `.env`; fill them in according to the new project's secrets management approach.
+
+---
+
+<!-- Korean original below -->
+
 # backend-handoff-guide.md — 신규 세션 백엔드 파이프라인 구현 핸드오프
 
 > 목적: 다른 프로젝트(또는 새 Claude 세션)에서 Code-Shepherd의 5단계 지식그래프 파이프라인
