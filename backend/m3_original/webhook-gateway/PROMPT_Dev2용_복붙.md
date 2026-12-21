@@ -1,3 +1,105 @@
+# 🤖 [For Dev2] Copy-and-Paste Prompt for Claude Code
+
+> Anyone who receives this document (Dev2 or others) can follow it as written to connect
+> their own analysis agent to the shared gateway.
+
+---
+
+## 📦 Step 1: Files to Obtain (This Entire Folder)
+
+Obtain the entire `webhook-gateway/` folder. The key files are:
+
+```
+webhook-gateway/
+├── registry.py                       # plugin registration system (do not modify)
+├── gateway.py                        # cloning, aggregation, comments (do not modify)
+├── server.py                         # webhook receiver server (add one import line only)
+├── HANDOFF_Dev2_연동가이드.md         # detailed guide
+└── agents/
+    ├── dev3_adapter.py               # for reference (Dev3 example)
+    └── dev2_adapter_TEMPLATE.py      # copy this and fill it in
+```
+
+> Also have Dev2's own **analysis code** (ESLint/Pylint/security scan modules) ready.
+
+---
+
+## 💬 Step 2: Paste This Prompt into Claude Code As Is
+
+```
+I want to connect my analysis agent to the shared webhook gateway (webhook-gateway/).
+
+First, read the following files and understand the structure:
+  - webhook-gateway/HANDOFF_Dev2_연동가이드.md  (explains how to integrate)
+  - webhook-gateway/registry.py                 (registration conventions + PRContext definition)
+  - webhook-gateway/agents/dev3_adapter.py      (reference example)
+  - webhook-gateway/agents/dev2_adapter_TEMPLATE.py  (the template I will fill in)
+
+My analysis agent is [static analysis / security], and it does the following:
+  [describe your analysis here — e.g., "runs Pylint/ESLint on the cloned code and
+   detects SQL injection, XSS and OWASP Top 10 patterns"]
+My analysis code is located at [path or module name].
+
+Tasks:
+1. Copy dev2_adapter_TEMPLATE.py to agents/dev2_adapter.py
+2. Connect my actual analysis inside the analyze(ctx) function:
+   - ctx.work_dir = path of the cloned code. Read files here and analyze them
+   - Return the issues found in the standard dict format:
+     {"severity": "Critical|Major|Minor", "file": "...", "line": int,
+      "message": "...", "rule_id": "SEC-xxx or SA-xxx",
+      "suggestion": "...", "_agent": "security_scan"}
+   - Severity criteria: immediate risk such as SQL injection or authentication bypass = Critical,
+     important but not an immediate incident = Major, recommendations = Minor
+3. Add the single line "import agents.dev2_adapter" to server.py
+4. Confirm registration:
+   py -c "import agents.dev2_adapter; from registry import registered_agents; print([a.name for a in registered_agents()])"
+   → success if my agent's name appears in the list
+
+★ Important: do not touch the existing logic in registry.py / gateway.py / server.py.
+  (server.py only gets the one added import line)
+★ Use TDD: also create unit tests for my analyze() function (verify issue return with a fake ctx).
+```
+
+---
+
+## ✅ Step 3: How It Works After Connection (Automatic)
+
+Once the Dev2 adapter is registered, when a new developer's PR arrives:
+```
+PR received → clone → [Dev3 analysis + Dev2 analysis run concurrently]
+  → all issues merged → duplicates removed → verdict → Gemini comment → posted to GitHub
+```
+→ Dev2 is responsible **only for its own analyze() function**. The gateway handles everything else.
+
+---
+
+## 📋 Checklist (for Dev2 to Confirm Completion)
+
+- [ ] Created `agents/dev2_adapter.py`
+- [ ] `analyze(ctx)` returns `list[dict]` (standard format)
+- [ ] Applied the `@register("security_scan")` decorator
+- [ ] Added `import agents.dev2_adapter` to `server.py`
+- [ ] My agent's name appears in the registration check command
+- [ ] analyze() unit tests pass
+
+---
+
+## ⚠️ Common Sticking Points
+
+| Problem | Solution |
+|---|---|
+| Import error (my analysis module) | Add to sys.path inside the adapter (see dev3_adapter.py) |
+| Same-name module collision (contracts, etc.) | See the sys.modules cleanup pattern in dev3_adapter.py |
+| Issues do not appear in the comment | Confirm the dict key names are exact (severity/file/line/message/rule_id) |
+
+---
+
+*Provided by: Dev3 / Gateway inquiries: Dev3*
+
+---
+
+<!-- Korean original below -->
+
 # 🤖 [Dev2용] Claude Code 복붙 프롬프트
 
 > 이 문서를 받은 사람(Dev2 등)이 그대로 따라 하면, 자기 분석 에이전트를

@@ -1,3 +1,260 @@
+# 🔍 Dev3 Internal Convention RAG — Design Document (Option B · Self-Sufficient · Authoritative)
+
+> ⭐ **This file is the single authoritative source for the RAG design.** (Handoff §3 is only a summary; the details are here.)
+> This document = the implementation blueprint. Claude in VS Code only needs to implement it with TDD based on this document.
+> LLM = standardized on Gemini 2.5 Flash. Embeddings = **BGE-M3 (free, 1024 dimensions)**. Vector DB = **my GCP Postgres + pgvector**.
+
+> ### 🔄 Architecture Change History — Option A → Option B (2026-06-03)
+> The original design (Option A) was to **"delegate to the Dev1 KMS search API"**. However, as the upstream layers (orchestrator, API)
+> were removed, it switched to **Option B = "self-sufficient"**:
+> - **Dev3 itself** embeds the convention documents with BGE-M3 → **stores them in my pgvector table**.
+> - At runtime, **Dev3 itself** embeds the issue with BGE-M3 → **pgvector performs cosine search inside the DB** → top-k.
+> - **Absolute rule: storage embedding model == retrieval embedding model (both BGE-M3).** → Enforced structurally through a shared `embedder.py`.
+> - The **signature and return type of `search_convention()` are unchanged** → `augment.py`, `llm_refiner` and R8 are **left untouched** (only the internals are replaced).
+> - Risks 3 and 4 are **kept as is**; only risks 1 and 2 are updated to "perform directly + enforce an identical model".
+
+---
+
+## ⚠️⚠️ The Four Major Risks Found Through Design Review + Confirmed Solutions (Most Important — Read First)
+
+> Pitfalls found while reviewing the draft design. **These solutions must be followed.** If not, things will break in production.
+
+| # | Risk | Why it breaks | ✅ Confirmed solution (Option B) |
+|---|---|---|---|
+| **1** | **Storage/retrieval model mismatch** | If the embedding model (or its version) differs between loading and retrieval, the vector spaces diverge and **retrieval becomes entirely wrong** | **Standardize storage = retrieval on BGE-M3**, and place the embedding function **in one place, `rag/embedder.py`**, so the loading script and the retriever **share the same `embed()`**. Changing the model requires editing only one place |
+| **2** | **Tight coupling to the table schema** | If dimensions, columns and table names are hardcoded in many places, changing them breaks things without warning | **Single ownership of the `convention_embeddings` table (Dev3)** + the DDL/dimension (`vector(1024)`) concentrated in one module. Idempotent via `CREATE EXTENSION IF NOT EXISTS vector` |
+| **3** | **Natural-language parsing of quantitative values (the most dangerous)** | Parsing 0.9 from a sentence like "90% required for new code, 80% for legacy"? An LLM/regex malfunction → **PR pass/fail verdicts break = disaster** | **Quantitative rules are never extracted via RAG.** They are **structured** in `config/conventions.py`. RAG (natural language) is used **only for qualitative content (explanations, guidance)** *(same as Option A; retained)* |
+| **4** | **Vector search quality with short keywords** | Sending only the two words "N+1" makes vector search match the wrong documents | Use **the entire issue message** as the query. The full "N+1 query: a DB call is repeated inside a loop" becomes the search query *(same as Option A; retained)* |
+
+### Core Principles Changed by These Four
+```
+Quantitative criteria (coverage %, etc.)  → RAG ❌  →  structured in config/conventions.py ✅   (risk 3)
+Qualitative guidance (explanations, patterns) → RAG ✅ (limited to comment citations)
+Embedding, storage and retrieval          → performed directly by Dev3 ✅  →  but storage = retrieval model (BGE-M3) enforced   (risks 1 and 2)
+Search query                              → keywords ❌  →  the entire issue message ✅          (risk 4)
+```
+
+> **In short, the role of RAG is narrowed to "enhancing qualitative comments".** The quantitative criteria that determine PR verdicts stay outside RAG (structured data).
+
+---
+
+## 0. One-Line Definition
+
+> When evaluating a new developer's PR, **search the internal coding convention documents** and weave "our team's way + internal guidance" into the comment. The evaluation criteria (quantitative values such as coverage %) are aligned through `config/conventions.py`, not RAG. → Dev3 goes from a "general-purpose tool" to "a reviewer dedicated to our company".
+
+---
+
+## 1. ⚠️ What Is Needed Before Starting (Prerequisite Data) — Why We Cannot "Just Start"
+
+RAG works only **when there are documents to search**. Those documents do not exist yet. So, in sequence, **storage (preparing and loading documents) comes first**.
+
+### 1.1 Internal Convention Documents to Create (the Raw Material) — Paired with the Six Detectors
+Descriptive content (explanations, patterns) only. **Numbers (coverage %) are not parsed even if included in the documents — quantitative values live in `config/conventions.py`** (risk 3).
+
+| Document | Paired detector | Content (descriptive examples) |
+|---|---|---|
+| **Coverage guide** | TEST-001 | "Changes without tests must not be merged", "Be especially thorough with payments and authentication" (specific % values in config) |
+| **Missing tests guide** | TEST-004 | "Unit tests are mandatory for public functions", naming/placement rules |
+| **Edge case guide** | TEST-003 | "Always test null, empty, negative and boundary values", our team's checklist |
+| **N+1 guide** | PERF-002 | "No DB calls inside loops; selectinload is the standard", response when found |
+| **Complexity guide** | PERF-001 | "Review is mandatory for O(n²) and above", flattening/data structure patterns |
+| **Memory guide** | PERF-003 | "Beware of unbounded accumulation in global collections", cache expiry patterns |
+
+> **MVP**: write the documents above as short Markdown. If there are no real internal documents, start with public materials (Google Style Guide, etc.) + team-agreed values.
+
+### 1.2 What Dev3 Must Provide Itself (Option B — Performed Directly)
+- 🔧 **BGE-M3 embeddings** — `SentenceTransformer("BAAI/bge-m3")` from `sentence-transformers`. About 2GB, runs on CPU (fine, since there are few documents). Concentrated in one place, `rag/embedder.py` (absolute rule).
+- 🔧 **pgvector table** — `convention_embeddings` (`vector(1024)`) in my GCP Postgres. Requires `CREATE EXTENSION IF NOT EXISTS vector`.
+- 🔧 **Loading script** — chunks the §1.1 documents → `embed()` → INSERT into the table (once, in advance).
+- ✅ **Gemini 2.5 Flash** — already used for comment generation (R8 complete).
+- ✅ **`config/conventions.py`** — quantitative rules (R3 and R4 complete, risk 3).
+
+### 1.3 Conclusion
+Option B is a **self-sufficient retrieval and application layer** that does not depend on an external KMS. Dev3 itself (1) writes the documents, (2) embeds them with BGE-M3 and stores them in its own table, (3) searches them, and (4) cites them in comments. However, **storage and retrieval must use the same model** (risk 1).
+
+---
+
+## 2. Overall Flow (Three RAG Stages — Option B)
+
+```mermaid
+flowchart TD
+    subgraph STORE["③ Store (once, in advance)"]
+        DOC["Write internal convention documents<br/>(paired with the six detectors)"] --> EMB1["embedder.embed()<br/>BGE-M3"]
+        EMB1 --> TBL["convention_embeddings<br/>(my GCP pgvector)"]
+    end
+
+    subgraph RETRIEVE["① Retrieve (per PR)"]
+        ISSUE["Detected issue"] --> QUERY["Search query<br/>(the entire issue message)"]
+        QUERY --> EMB2["embedder.embed()<br/>BGE-M3 (same as storage!)"]
+        EMB2 --> SEARCH["pgvector cosine search<br/>(inside the DB, top-k)"]
+        SEARCH --> DOCS["Top-k relevant document chunks<br/>+ score (= 1 - distance)"]
+    end
+
+    subgraph AUGMENT["② Augment (per PR)"]
+        DOCS --> CMT["Cited in the Gemini comment<br/>(augment, llm_refiner — unchanged)"]
+    end
+
+    TBL -.stored vectors.-> SEARCH
+    EMB1 -.share the same function (absolute rule).-> EMB2
+```
+
+---
+
+## 3. ③ Store Design — Performed Directly by Dev3 (Reflecting Risks 1 and 2)
+
+### Tasks
+1. Write the §1.1 documents (Markdown).
+2. **B0**: confirm/install the pgvector extension in GCP Postgres (`CREATE EXTENSION IF NOT EXISTS vector`).
+3. **Create the `convention_embeddings` table** — a `vector(1024)` column + metadata (doc_title, source_url, content).
+4. **Run the loading script** — document chunks → `embedder.embed()` → INSERT.
+
+### Table (Example)
+```sql
+CREATE EXTENSION IF NOT EXISTS vector;
+CREATE TABLE IF NOT EXISTS convention_embeddings (
+    id         bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    doc_title  text NOT NULL,
+    source_url text DEFAULT '',
+    content    text NOT NULL,
+    embedding  vector(1024) NOT NULL   -- BGE-M3
+);
+```
+> ⚠️ The dimension (1024) and model (BGE-M3) **must be identical for storage and retrieval** (risk 1). Both go through `rag/embedder.py`.
+
+---
+
+## 4. ① Retrieve Design — Direct pgvector Search by Dev3 (Reflecting Risks 1, 2 and 4)
+
+### 4.1 Building the Search Query (Reflecting Risk 4)
+Keywords only ❌ → use **the entire issue message** as the query.
+
+| Issue | Search query (the entire message) |
+|---|---|
+| N+1 | "N+1 쿼리: 루프 안에서 DB 호출이 반복됩니다" ("N+1 query: a DB call is repeated inside a loop") |
+| Coverage | "테스트 라인 커버리지 26.7% < 기준 80%" ("Test line coverage 26.7% < threshold 80%") |
+
+> The queries remain in Korean because the issue messages and convention documents are in Korean.
+
+### 4.2 Retrieval — Query Embedding + pgvector Cosine Search (Performed Directly, Same Model)
+```python
+# rag/retriever.py (rewritten for Option B) — the signature and return type are the same as Option A!
+def search_convention(query_text: str, top_k: int = 3) -> list[dict]:
+    """The entire issue message (risk 4) → BGE-M3 embedding → pgvector cosine search.
+
+    Returns: [{content, doc_title, source_url, score}, ...] (empty list if none).
+    score = 1 - cosine distance (higher = more similar). Results below RAG_SCORE_MIN are removed (hallucination prevention).
+    No POSTGRES_URL / model load failure / exception → empty list (standard fallback).
+    """
+    # 1) embedder.embed([query_text]) → 1024-dimensional vector  (the same function as storage!)
+    # 2) SELECT content,doc_title,source_url, 1-(embedding <=> %s) AS score
+    #    FROM convention_embeddings ORDER BY embedding <=> %s LIMIT top_k
+    # 3) return only score >= RAG_SCORE_MIN
+```
+> ⚠️ Uses **the same `embed()`** as storage (risk 1). pgvector `<=>` = cosine distance.
+> External dependencies (model, DB) are **fully isolated with mocks** in tests.
+
+### 4.3 Hallucination Prevention (Risk and Integrity) — Same as Option A; Retained
+- Search results with **score < RAG_SCORE_MIN (0.5)** → removed ("no relevant internal documents").
+- If there is no DB, model or document → **empty result → industry-standard fallback** (no fabricated documents).
+
+---
+
+## 5. ② Augment Design — ⭐ No Changes (Interface Unchanged)
+
+### ⓐ Reflecting Evaluation Criteria (Quantitative) — Not RAG; Structured Data (Risk 3) — Complete (R3, R4)
+`COVERAGE_RULES` + `threshold_for()` in `config/conventions.py`. When the team changes the criteria, only this dict is edited. **Natural-language parsing via RAG is strictly prohibited.**
+
+### ⓑ Citation in Comments (Qualitative) — Complete (R7, R8); Unchanged in Option B
+- `format_context()` and `augment_issues()` in `rag/augment.py` → populate `Issue.rag_context`.
+- `pr-comment-agent/llm_refiner.py` cites `rag_context` in the prompt.
+- **Option B changes only the inside of the retriever, so not a single line of this layer changes** (identical return type guaranteed).
+
+---
+
+## 6. Module Structure (Option B)
+
+```
+test-performance-agent/
+├── config/conventions.py     # ✅ complete — quantitative rules (structured, risk 3)
+└── rag/
+    ├── embedder.py           # 🆕 BGE-M3 embed() — shared by storage and retrieval (absolute rule, risk 1)
+    ├── load_conventions.py   # 🆕 documents → embed → INSERT into convention_embeddings (once)
+    ├── retriever.py          # 🔄 rewritten — query embed + pgvector cosine search
+    └── augment.py            # ✅ unchanged — search results → rag_context formatting (qualitative only)
+```
+
+### Middleware Role (Unchanged)
+```
+Detector → DTO (Issue) → [RAG middleware] retriever (search) → augment (populate rag_context) → llm_refiner (comment citation)
+```
+- The output contract (AgentOutput) is **unchanged**. Issue.rag_context (optional field) stays as is.
+
+---
+
+## 7. Implementation Order (TDD) — 100% Isolated Tests (Without the Model or DB)
+
+> Unit tests must run without the real model/DB — BGE-M3 and psycopg2 are fully mocked.
+
+| Task | Content | Isolated test (mock) |
+|---|---|---|
+| **B0** | Confirm the pgvector extension exists (`CREATE EXTENSION IF NOT EXISTS vector` in the DDL) | — (coordination/confirmation) |
+| **B1** | `rag/embedder.py` — BGE-M3 `embed(texts)->list[vector]` (shared, single source) | Mock the model → verify the interface, 1024 dimensions and batching |
+| **B2** | `convention_embeddings` DDL + ensure function (following persist's `ensure_*` pattern) | Mock conn → verify the extension + table DDL are executed |
+| **B3** | `rag/load_conventions.py` — documents → `embed()` → INSERT | Mock embed and conn → verify N chunk INSERTs, **confirm embedder.embed is called (absolute rule)** |
+| **B4** | Rewrite `rag/retriever.py` — query embed → pgvector cosine → {content,...,score} | Mock embed and conn → verify return type, ordering, top_k, **confirm embedder.embed is called (absolute rule)** |
+| **B5** | Hallucination prevention — no POSTGRES_URL / model failure / exception → empty result | Inject failures → verify the fallback |
+| **R1** | Write the six convention documents (paired with detectors, descriptive) | Human review |
+| (unchanged) | `augment.py`, `llm_refiner`, R8 | **Only confirm green by re-running the existing tests** |
+
+> All external dependencies (BGE-M3, pgvector, Gemini) are **mocked**. → Unit tests run immediately without a model, DB or keys.
+
+---
+
+## 8. Key Decisions and Cautions (Final, Reflecting the Risks — Option B)
+
+- **Risks 1 and 2**: embedding, storage and retrieval are **performed directly by Dev3**. However, **storage = retrieval model (BGE-M3)** is enforced structurally by sharing `rag/embedder.py`. The table and dimension are concentrated in one module.
+- **Risk 3**: quantitative criteria (coverage %) are **structured in config/conventions.py** (no natural-language parsing via RAG). — Complete.
+- **Risk 4**: the search query is **the entire issue message**.
+- **RAG's role is limited**: **qualitative content only (citing guidance in comments).** No involvement in the quantitative logic of PR verdicts.
+- **Output contract unchanged**: the `search_convention()` signature and return type are unchanged → no modifications to augment, the LLM or R8.
+- **Hallucination prevention**: score < 0.5 / no DB or model → empty result → standard fallback. No fabricated documents.
+- **Prerequisites**: the pgvector extension in GCP. Downloading and running BGE-M3 (~2GB) on CPU.
+- **⚠️ source_url before production (found in the real-measurement demo)**: if `source_url` is empty when conventions are loaded, Gemini **fabricates fake links (`docs/...`)** in the comment (the cited "text" itself is from the real internal document). Before real operation, do one of the following: (1) populate `source_url` with the **internal wiki URL** for each loaded document, or (2) add an instruction to the `llm_refiner` prompt: **"do not create links when source_url is absent"**.
+
+---
+
+## 9. One-Line Summary (Option B)
+
+> **Dev3 performs embedding, storage and retrieval itself, but storage = retrieval model (BGE-M3) is enforced through a shared embedder. Quantitative criteria are structured in config (not RAG); only qualitative guidance goes through RAG (comment citations). The search query is the entire message; with score < 0.5 or no DB/model, the standard fallback applies. Because the search_convention return type is unchanged, augment, the LLM and R8 stay as they are. All tests are isolated with mocks.**
+
+---
+
+## 10. Kickoff Message for Claude in VS Code (Copy and Paste — Option B)
+
+```
+You are a senior architect on our team. Read RAG_설계서.md (Option B).
+I am not a developer by training and cannot read the code directly. Do not write production code right away;
+first present the plan according to the design document's §6 module structure + §7 TDD plan, and implement only after we agree.
+
+Must follow (the design document's ⚠️ four major risks — Option B):
+1. Storage = retrieval embedding model is identical (BGE-M3) → share embed() from the single location rag/embedder.py
+2. Concentrate the convention_embeddings table and dimension (1024) in one module; CREATE EXTENSION IF NOT EXISTS vector
+3. No natural-language RAG parsing of quantitative criteria (coverage %) → structured in config/conventions.py (complete)
+4. The search query is the entire issue message (no short keywords)
++ The search_convention() signature and return type are unchanged → do not touch augment, llm_refiner or R8
++ All external dependencies (BGE-M3, pgvector, Gemini) are mocked for 100% isolated unit tests
+
+TDD: tests first → pass → next. One thing at a time; if you get stuck, stop and ask.
+```
+
+---
+
+*Related: 다음_작업_인수인계.md §3 (summary only), DEV3_PRD.md. config/conventions.py (quantitative, complete), rag/augment.py (qualitative, unchanged).*
+
+---
+
+<!-- Korean original below -->
+
 # 🔍 Dev3 사내 컨벤션 RAG — 설계서 (B안·자급자족·정본)
 
 > ⭐ **이 파일이 RAG 설계의 유일한 정본.** (인수인계 §3은 요약일 뿐, 상세는 여기)

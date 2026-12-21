@@ -1,3 +1,305 @@
+# 🌿 Dev3 Extension Branch A2 — Real Query Counting (Runtime N+1 Proof)
+
+> **In one line**: A branch that proves not "an N+1 is suspected" but **"fetching 10 posts executed 87 queries"**.
+> **Identity**: Completes Dev3's "from estimation to measurement" philosophy in the N+1 domain.
+> **Status**: Design (not yet implemented). Reuses the existing Docker sandbox + nplus1.py (AST).
+
+---
+
+## 1. Why This Is Needed — The Root of the Problem
+
+### 1.1 N+1 Is Inherently a "Runtime Phenomenon"
+
+An N+1 query is a problem that **cannot be determined with 100% certainty by reading the code**, because:
+
+```python
+for post in posts:
+    author = post.author          # ← Is this a DB query or not?
+```
+
+If `post.author` is:
+- **already eager-loaded** → 0 queries (no problem)
+- **lazy-loaded** → a query on every iteration (N+1)
+
+**It cannot be distinguished from the code alone.** It depends on the ORM configuration, session state and relationship definitions.
+
+### 1.2 That Is Why Static Analysis (AST) Produces False Positives
+
+An incident we found directly in yesterday's measurement:
+
+> Running nplus1.py on `gruns/icecream` (a library that has nothing to do with databases) **produced 6 detections.**
+> Cause: `.get / .all / .first / .count` overlap with DB method names, so ordinary methods were mistaken for N+1.
+
+→ **AST can only tell that "the names look similar".** It cannot tell whether a real DB is being hit.
+
+### 1.3 Conclusion
+
+| | Static analysis (current nplus1.py) | Measurement (A2) |
+|---|---|---|
+| Method | "A .query() name appears inside a loop" | **Count actual queries while running the tests** |
+| Result | "Suspected N+1" (Major, weak evidence) | **"Executed 87 times" (Major, with evidence)** |
+| False positives | Many (6 on icecream) | **Close to 0 (counts only real queries)** |
+| Competing tools | SonarQube and Pylint operate at this level | **No one can do this** |
+
+---
+
+## 2. Core Idea — AST Points, the Runtime Proves
+
+```mermaid
+flowchart LR
+    A["① AST static scan<br/>(fast, cheap)"] -->|"candidate loop + DB call locations"| B
+    B["② Run tests in the Docker sandbox<br/>+ intercept queries"] -->|"actual query count per location"| C
+    C["③ Correlation analysis<br/>match locations ↔ query spikes"] --> D
+    D{"Is the query count<br/>proportional to<br/>the iteration count?"}
+    D -->|"Yes (1+N)"| E["✅ N+1 confirmed<br/>Major + concrete numbers"]
+    D -->|"No (constant)"| F["❌ Candidate rejected<br/>(false positive removed!)"]
+```
+
+> **Why this beats AST + LLM**: an LLM is just another guess. **A runtime count is a fact.**
+> AST narrows down "where to look" (cost savings), and the runtime proves "whether it is real" (accuracy).
+
+### 2.1 False-Positive Removal Comes for Free ⭐
+
+A2's biggest benefit: **false positives like icecream disappear automatically.**
+- AST flags `.get()` as an N+1 candidate → 0 actual queries at runtime → **rejected.**
+- "Ordinary methods with similar names" do not issue queries, so they are filtered out naturally.
+
+---
+
+## 3. How Queries Are Intercepted (Technical Detail)
+
+Each DB library has a hook that can be attached "just before a query executes".
+
+### 3.1 SQLAlchemy (the Most Common)
+
+```python
+from sqlalchemy import event
+from sqlalchemy.engine import Engine
+import traceback
+
+captured = []   # [(query_text, code_location)]
+
+@event.listens_for(Engine, "before_cursor_execute")
+def _count(conn, cursor, statement, params, context, executemany):
+    # Extract from the stack which line of code issued this query
+    loc = _extract_user_frame(traceback.extract_stack())
+    captured.append((statement, loc))
+```
+
+### 3.2 sqlite3 (Common as a Test DB)
+
+```python
+conn.set_trace_callback(lambda sql: captured.append((sql, _current_location())))
+```
+
+### 3.3 Django ORM
+
+```python
+from django.test.utils import CaptureQueriesContext
+from django.db import connection
+with CaptureQueriesContext(connection) as ctx:
+    run_target()
+# ctx.captured_queries → full list of queries
+```
+
+### 3.4 Generic Fallback (Monkeypatching the DB Driver)
+
+When the library is unknown: wrap `cursor.execute` and count the calls.
+
+```python
+import unittest.mock as mock
+orig = SomeDriver.Cursor.execute
+def wrapped(self, sql, *a, **k):
+    captured.append((sql, _current_location()))
+    return orig(self, sql, *a, **k)
+```
+
+> **Key trick — "attributing the location" via stack tracing**: at the moment a query runs, capture `traceback.extract_stack()` and find the user-code frame (a file within the PR). → This tells us "this query came from posts.py:7". This is the key to matching against the AST candidates.
+
+---
+
+## 4. N+1 Decision Algorithm
+
+### 4.1 Basic (MVP) — Query Count per Location
+
+```
+1. Extract the set of candidate locations L with AST  (e.g., {posts.py:7})
+2. Run the PR's tests in Docker + intercept queries
+3. Extract each query's origin location from the stack → group by location
+4. For each candidate location l ∈ L:
+     count(l) = total number of queries issued from l
+     if count(l) > THRESHOLD (e.g., 2):
+         → executed multiple times inside a loop = N+1 confirmed
+         → "posts.py:7 executed {count} queries"
+```
+
+### 4.2 Advanced (Precise) — Scaling Verification ⭐
+
+To distinguish a real N+1 from "legitimate batch processing", **run twice with different input sizes.**
+
+```
+Run with input N=5  → 6 queries at posts.py:7   (1 + 5)
+Run with input N=10 → 11 queries at posts.py:7  (1 + 10)
+
+query increase / input increase = (11-6)/(10-5) = 1.0
+  → one extra query per input item = a clear 1+N pattern → N+1 confirmed
+
+vs. normal (eager loading):
+Input N=5  → 1 query
+Input N=10 → 1 query
+  → slope 0 = independent of input = no problem
+```
+
+| Slope (queries/input) | Verdict | Severity |
+|:---:|---|:---:|
+| ≈ 1 (linear) | **N+1 confirmed** | Major |
+| ≈ 0 (constant) | Normal (eager/batch) | — (rejected) |
+| 0 < x < 1 | Suspected partial optimization | Minor |
+| > 1 (superlinear) | **Multiple nested N+1s** | Major |
+
+> The MVP starts with 4.1 (simple count) → powerful enough for the demo. 4.2 (scaling) requires a synthetic harness, so it is phase 2.
+
+---
+
+## 5. Data Contract
+
+```python
+from pydantic import BaseModel
+from typing import Literal, Optional
+
+class QueryEvidence(BaseModel):
+    """Runtime query measurement evidence — folded into Issue.message."""
+    file: str
+    line: int
+    query_count: int                 # actual number of queries observed (e.g., 87)
+    item_count: Optional[int] = None # N (loop iterations / fixture size, only when known)
+    pattern: Literal["n_plus_1", "constant", "batch", "unknown"]
+    scaling: Optional[float] = None  # query slope per input (when scaling verification is run)
+    sample_query: str = ""           # one representative query
+```
+
+Conversion to the existing `Issue` (the message text is emitted in Korean; shown here in English):
+
+```python
+Issue(
+    severity="Major",
+    file="src/posts.py",
+    line=7,
+    message=f"N+1 query confirmed: processing {ev.item_count} items executed {ev.query_count} queries "
+            f"({ev.scaling:.1f} per input). Example: {ev.sample_query[:60]}",
+    rule_id="PERF-002",
+    suggestion="Fetching everything at once with joinedload()/selectinload() reduces this to 1–2 queries.",
+)
+```
+
+> **No contract change**: the output is still a standard `Issue`. Only the message is strengthened from "suspicion" to "evidence (numbers)". → Zero code changes for Dev4 and pr-comment-agent.
+
+---
+
+## 6. Module Structure / Integration
+
+```
+performance/
+├── nplus1.py            (existing) AST static — FAST PASS, extracts candidates
+└── nplus1_runtime.py    (new) runtime measurement — CONFIRM PASS, proves/rejects
+```
+
+### 6.1 How the Two Passes Work Together
+
+```mermaid
+flowchart TD
+    START["PR code + tests"] --> AST["nplus1.py (AST)"]
+    AST -->|"0 candidate locations"| SKIP["skip runtime (fast)"]
+    AST -->|"N candidate locations"| HASTEST{"Do the tests<br/>use a DB?"}
+    HASTEST -->|"Yes"| RUNTIME["nplus1_runtime.py<br/>count queries in Docker"]
+    HASTEST -->|"No"| FALLBACK["keep the AST result<br/>(marked confidence=low)"]
+    RUNTIME --> CONFIRM{"Actual query<br/>spike?"}
+    CONFIRM -->|"Yes"| PROOF["✅ Major + numerical evidence"]
+    CONFIRM -->|"No"| DROP["❌ candidate rejected<br/>(false positive removed)"]
+```
+
+### 6.2 Graceful Fallback (Preserving the Integrity Principle)
+
+| Situation | Behavior |
+|---|---|
+| Tests have no DB | Keep the AST result; mark the message "static estimate (unverified)" |
+| Docker execution fails | Keep the AST result + partial_fail in agent_traces |
+| Cannot attach a query hook (unsupported DB) | Try the generic monkeypatch → fall back to AST on failure |
+| 0 queries at runtime but AST has candidates | **Reject the candidates** (= honestly acknowledge they were false positives) |
+
+> **We do not invent numbers.** If we cannot measure, we honestly say "estimate". If we can, we say "confirmed + the number".
+
+---
+
+## 7. Implementation Roadmap (TDD)
+
+| Task | Module | Key test | Difficulty |
+|---|---|---|:---:|
+| Q1 | Add `QueryEvidence` to `contracts.py` | Model validation | Low |
+| Q2 | `query_counter.py` (sqlite3 trace counter) | Run fixture code → query count N counted accurately | Medium |
+| Q3 | Stack location attribution `_extract_user_frame` | Query → posts.py:7 mapped accurately | Medium |
+| Q4 | `nplus1_runtime.py` decision (4.1 simple) | N+1 code → confirmed / normal code → rejected | Medium |
+| Q5 | Collaboration with the existing `nplus1.py` (AST → runtime) | icecream → **0 issues** (verifies false-positive removal) ⭐ | Medium |
+| Q6 | Scaling verification (4.2, optional) | Slope calculation for N=5 vs. N=10 | High |
+
+> **Highlight of the verification**: if re-running icecream in Q5, which produced 6 false positives yesterday, now yields **0 issues**, the value of this branch is proven in numbers.
+
+### 7.1 New Fixture (TDD Input)
+
+```python
+# tests/fixtures/db_repo/src/posts.py  — a sample that uses real sqlite
+import sqlite3
+db = sqlite3.connect(":memory:")
+
+def get_posts_bad(post_ids):        # N+1
+    out = []
+    for pid in post_ids:
+        out.append(db.execute(f"SELECT * FROM posts WHERE id={pid}").fetchone())
+    return out
+
+def get_posts_good(post_ids):       # normal (all at once)
+    q = "SELECT * FROM posts WHERE id IN (%s)" % ",".join("?"*len(post_ids))
+    return db.execute(q, post_ids).fetchall()
+```
+
+Expected: `get_posts_bad` → N queries for N items (confirmed); `get_posts_good` → 1 query (rejected).
+
+---
+
+## 8. Presentation Impact — The Moment It Appears on Screen
+
+**Before (current AST)**:
+```
+🟧 Major  PERF-002  posts.py:7
+  N+1 query: a DB call is repeated inside a loop.  ← "it probably is"
+```
+
+**After (A2 measurement)**:
+```
+🟧 Major  PERF-002  posts.py:7
+  N+1 query confirmed: fetching 10 posts executed 87 queries (1.0 per input).
+  Expected to drop to 2 with joinedload applied.
+  Measured evidence: SELECT * FROM posts WHERE id=1 ... (×87)
+```
+
+> **From "suspected" to "87".** That number is exactly where the audience reacts.
+
+---
+
+## 9. One-Sentence Summary
+
+> **A2 completes Dev3's identity. Coverage was already measured, but N+1 was estimated.
+> Now N+1 is measured too, making Dev3 not "a tool that guesses" but "an engine that proves".
+> As a bonus, the false-positive problem found yesterday disappears at its root.**
+
+---
+
+*End of the branch A2 design document · Foundation: reuses nplus1.py (AST) + prepare/sandbox.py (Docker) · zero change to the output contract*
+
+---
+
+<!-- Korean original below -->
+
 # 🌿 Dev3 확장 가지 A2 — 실제 쿼리 카운팅 (Runtime N+1 Proof)
 
 > **한 줄**: "N+1이 의심된다"가 아니라 **"게시글 10개 조회에 쿼리 87번 발생"** 이라고 증명하는 가지.

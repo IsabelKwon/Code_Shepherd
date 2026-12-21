@@ -1,3 +1,101 @@
+# SESSION 2B — Receiving Real Values from M1 + Integrated Verification of Real Clone and Analysis (Prompt to Paste into Claude Code in VS Code)
+
+> Placement: **Run after SESSION_2 (stub → real logic) and before SESSION_3 (full stack).**
+> Purpose: Verify end to end that when repo/diff values **actually arrive populated** in `M3VerifyRequest`, as agreed with M1, m3 receives them correctly and runs
+> **a real clone → pytest/AST analysis → returns real issues**. (SESSION_2 is mock-based; this session uses **real data**.)
+
+---
+
+```
+You are a senior backend engineer on our team. Working directory: C:\Users\user\Code-Shepherd\backend\m3
+
+[Agreement — confirmed with M1]
+The M3VerifyRequest (backend/_shared/shared/contracts.py) that m1 sends when calling m3 arrives with the following fields populated:
+  repository : "owner/repo"
+  clone_url  : "https://github.com/owner/repo.git"
+  commit_sha : PR head commit SHA
+  raw_diff   : (if possible) the diff body text. If absent, None → m3 supplements it with pr_diff (diff_url).
+
+[First — confirm contract synchronization (most important)]
+1. Confirm that the four fields above have actually been added to M3VerifyRequest in backend/_shared/shared/contracts.py.
+   - If they are missing or named differently (e.g., head_sha vs commit_sha), stop and report. The key m1 sends must be
+     exactly the same as the key m3 reads (this mismatch is the number-one cause of silently empty results).
+   - If the fields have not landed yet, put this session on hold until the PR adding them is merged — inform the user.
+
+[Inspect the m3 receiving side — app/main.py built in SESSION_2]
+2. Confirm in code that /verify/tests and /analyze/performance in backend/m3/app/main.py:
+   - build test-performance-agent's RepoInfo(clone_url, commit_sha) from M3VerifyRequest.clone_url / commit_sha
+   - perform the actual clone with prepare_repo(RepoInfo) from prepare/repo.py → obtain work_dir
+   - pass pr_diff (or raw_diff) as Dev3Input.pr_diff
+   - run main.run(dev3_input, work_dir) → AgentOutput → IssueItem mapping
+   in that order. If any connection is missing, fill it in following the SESSION_2 rules (no changes to analysis logic; adapter only).
+
+[Integrated verification — in two layers]
+3. (A) Use a local fixture to confirm that "the analysis produces real issues" (fast, no clone):
+   - test-performance-agent/tests/fixtures/sample_repo + sample_pr.diff is a sample with known issues.
+   - Call main.run() directly with this work_dir and diff → confirm that test_verification and performance issues come back **non-empty**.
+4. (B) Real-clone integration test "exactly as M1 sends it":
+   - Test target = a public demo repository containing real buggy code (below). It has four PRs, used as is.
+       clone_url  : https://github.com/kskt1234-netizen/-dev3-demo.git   (public, no authentication required)
+       Example PRs (head commit_sha):
+         PR#4 feature/add-payment : 27f5c96142260206ce714da1294aefbbddb0f4f6   ← recommended (payment uses a 90% coverage threshold, so detections trigger reliably)
+         PR#3 feature/add-cart    : 6401f8c46d5cd93588d949594d5272dbc576e23a
+         PR#2 feature/add-orders  : 08c8b63499ce71c9840a10d0e0c048425b08cb19
+         PR#1 feature/add-posts   : d66400e667094a25788217a236f0daade4390955
+
+   ⚠️ Critical pitfall — pr_diff must be the "diff body text", not a URL:
+     - parse_diff inside run() parses **unified diff text** such as 'diff --git / +++ b/ / @@ / + lines'.
+     - If a URL (.../pull/4.diff) is put in pr_diff, parse_diff finds 0 changed lines → the diff filter **drops every issue**
+       → silently empty results with no error. (The current contract has no raw_diff field → diff text enters only via pr_diff.)
+     - So fetch the .diff body first and put it in pr_diff:
+         import httpx
+         diff_text = httpx.get("https://github.com/kskt1234-netizen/-dev3-demo/pull/4.diff",
+                               follow_redirects=True, timeout=15).text
+       (Confirm once that diff_text starts with 'diff --git' before proceeding.)
+
+   - M3VerifyRequest to build (current contract fields only): task_id, pr_id, pr_diff (= diff_text), clone_url, commit_sha.
+   - POST to the app endpoints (/verify/tests, /analyze/performance) (via ASGITransport or a real server) → confirm 200 +
+     issues in IssueItem format (severity/file/line/message/rule_id/suggestion), and **non-empty, since this is a buggy repo**.
+   - Reference sample request (JSON, PR#4):
+       {
+         "task_id": "local-2b-pr4", "pr_id": "4",
+         "clone_url": "https://github.com/kskt1234-netizen/-dev3-demo.git",
+         "commit_sha": "27f5c96142260206ce714da1294aefbbddb0f4f6",
+         "pr_diff": "<the actual body text of pull/4.diff — starts with 'diff --git ...', not a URL!>"
+       }
+   - clone → pytest coverage may require the Docker sandbox (prepare/sandbox.py). If Docker is unavailable, report that fact and
+     whether only coverage (TEST-001) is skipped, accurately (do not fill in fake values). N+1 and complexity (AST) must be detected from the clone alone.
+   - If there are 0 issues: check these three in order — (1) whether pr_diff is a URL (it must be text), (2) whether the commit_sha checkout succeeded,
+     (3) whether the file paths in the diff match the paths in the cloned repository (the usual causes of empty results).
+5. Contract mapping regression test (lock in synchronization between both sides):
+   - Extend backend/m3/tests/test_contract.py: add a "M3VerifyRequest with repo fields populated" case.
+     Even with run() monkeypatched to return fake AgentOutputs, verify (by capturing arguments) that app reads clone_url/commit_sha/raw_diff
+     and passes them correctly into RepoInfo and Dev3Input. → If m1 changes a key, the test breaks and the change is caught immediately.
+   - The existing minimal payload case (no repo fields) must still pass (empty issues, 200) — backward compatibility.
+
+[Verification commands]
+- cd backend/m3 && pytest tests/test_contract.py
+- cd backend/m3/test-performance-agent && pytest    (regression: confirm the analysis logic is not broken)
+- Real-clone integration requires network/Docker — confirm availability first, then run.
+
+[Rules]
+- The M3VerifyResponse / IssueItem contract is immutable. Do not modify the test-performance-agent analysis logic (adapter/tests only).
+- If clone, diff or Docker fails, return empty results honestly (do not fabricate issues or diffs).
+- If you get stuck, stop and ask. At the end, provide a table: [Check item / Result (OK·FAIL) / Actual issue count / Notes].
+```
+
+---
+
+## Notes (for the User)
+- **Test repository = the demo where I uploaded buggy code**: `https://github.com/kskt1234-netizen/-dev3-demo` (public). PRs #1–#4 are still live, so their real `commit_sha` + diff can be used directly. Because it contains intentionally planted bugs, "issues should appear", which makes the pass criterion unambiguous. (This is the same repository previously exercised through the standalone webhook.)
+- **Key pass criterion for this session**: with "a request shaped exactly as M1 sends it", m3 returns **non-empty, real issues** in IssueItem format. Unlike SESSION_3 (full stack), where empty issues were acceptable as long as routing worked, this session checks **whether m3 itself actually does the work**.
+- The most common failure: **field name mismatch** (e.g., m1 sends `head_sha` while m3 reads `commit_sha`). That is why steps 4 and 5 lock in "key synchronization" with tests.
+- If Docker is not available locally, only coverage (TEST-001) is missing; N+1 and complexity (AST-based) are detected from the clone alone — partial operation is expected.
+
+---
+
+<!-- Korean original below -->
+
 # SESSION 2B — M1 실제 값 수신 + 실 clone·분석 통합 검증 (VS Code 클로드코드 복붙용)
 
 > 위치: **SESSION_2(스텁→실로직 구현) 다음, SESSION_3(풀스택) 전에 실행.**

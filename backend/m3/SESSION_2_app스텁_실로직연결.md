@@ -1,3 +1,72 @@
+# SESSION 2 — Connecting the m3/app Stub to the Real Analysis Pipeline (Prompt to Paste into Claude Code in VS Code)
+
+> Purpose: `/verify/tests` and `/analyze/performance` in `m3/app/main.py`, which the m1 orchestrator calls,
+> are currently **empty stubs** (issues=[]). This session connects them to the actual `test-performance-agent` analysis.
+> ⚠️ Prerequisite: It is cleanest if the addition of the optional repo/diff fields to `M3VerifyRequest` (REQUEST_to_M1_계약필드.md) has been applied on the m1 side.
+>   If not yet, write m3/app to read those fields as "optional" and run local tests with a complete request.
+
+---
+
+```
+You are a senior backend engineer on our team. Work in TDD (tests first → pass → next).
+Working directory: C:\Users\user\Code-Shepherd\backend\m3
+
+[Current state]
+- backend/m3/app/main.py is a stub: /verify/tests and /analyze/performance always return empty issues.
+- The real analysis logic is in backend/m3/test-performance-agent/:
+    main.py:run(dev3_input: Dev3Input, repo_path: str) -> list[AgentOutput]   ← runs the four golden detectors
+    contracts.py: Dev3Input / AgentOutput / Issue (this folder's own contract, distinct from shared)
+    prepare/repo.py, prepare/sandbox.py: clone and Docker sandbox
+- Reference code that performs exactly the same conversion already exists:
+    webhook-gateway/agents/dev3_adapter.py
+      → takes the cloned work_dir, builds Dev3Input → dev3_main.run() → converts Issues into standard dicts.
+      → Important: the module names 'contracts', 'main' and 'config' collide with other folders, so it uses a sys.path/sys.modules isolation pattern. Replicate it exactly.
+- The platform contract is M3VerifyRequest / M3VerifyResponse / IssueItem in backend/_shared/shared/contracts.py.
+
+[Goal]
+Connect the two endpoints in m3/app/main.py to the real analysis:
+  /verify/tests        → the issues from run() results where agent=="test_verification"
+  /analyze/performance → the issues from run() results where agent=="performance"
+The response is M3VerifyResponse(task_id, agent, issues=list[IssueItem], summary, execution_ms).
+
+[Data mapping]
+- Convert the input M3VerifyRequest → test-performance-agent's Dev3Input:
+    task_id, pr_id, pr_diff (or raw_diff), developer.id, and repo (clone_url/commit_sha).
+    If the request lacks repo information (optional fields not yet applied) → rather than raising an explicit error, record why analysis was not possible and return empty issues (do not fabricate anything).
+- clone: use prepare/repo.py to fetch clone_url@commit_sha and obtain a work_dir. If there is no diff body, fetch it from diff_url or obtain it after cloning.
+- Map output Issue (test-performance-agent) → IssueItem (shared) fields:
+    severity, line, file, message, rule_id, suggestion  (discard keyword/code_context/rag_context and anything else IssueItem lacks — honor the contract)
+    Populate summary with severity counts.
+
+[TDD order]
+1. Tests first: extend backend/m3/tests/test_contract.py (or create a new test file).
+   - Mock external dependencies (clone, docker, embed, run) and verify that "a complete M3VerifyRequest → /verify/tests returns test_verification issues in IssueItem format".
+   - Separately verify that /analyze/performance returns only performance issues.
+   - Verify that a request without repo information → empty issues + 200 (or an explicit reason).
+   - Monkeypatching dev3_main.run to return two fake AgentOutputs makes it possible to test without clone/docker.
+2. Implement app/main.py → tests pass.
+3. Beware of module isolation: isolate the same-named module collision between app (shared.contracts) and test-performance-agent (its own contracts)
+   with sys.path.insert + sys.modules cleanup, as dev3_adapter.py does. Perform imports inside functions (lazily).
+4. Regression check: confirm that all existing test-performance-agent/tests and m3/tests are still green.
+   pytest backend/m3/tests
+   (cd backend/m3/test-performance-agent && pytest) — both.
+
+[Rules]
+- Never change the M3VerifyResponse / IssueItem contract (fields, types) — m1 and m4 depend on it.
+- Do not modify the test-performance-agent analysis logic (run, detectors) — app only adds a "conversion adapter".
+- One thing at a time. If you get stuck, stop and ask. At the end, summarize the list of changed files + test results in a table.
+```
+
+---
+
+## Notes (for the User)
+- The output of this session is effectively "`dev3_adapter.py` moved into an HTTP endpoint version". The standalone gateway (webhook-gateway) is not used; app/main.py, which m1 calls, becomes the real entry point.
+- Even before the optional `M3VerifyRequest` fields (repository/clone_url/commit_sha/raw_diff) are applied in m1, if app is written to read them as optional, it will work as soon as m1 applies them.
+
+---
+
+<!-- Korean original below -->
+
 # SESSION 2 — m3/app 스텁 → 진짜 분석 파이프라인 연결 (VS Code 클로드코드 복붙용)
 
 > 목적: m1 오케스트레이터가 호출하는 `m3/app/main.py`의 `/verify/tests`·`/analyze/performance`가

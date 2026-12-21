@@ -1,3 +1,265 @@
+# 🏗️ Dev3 Architecture Diagrams (for Slides)
+
+> A collection of Mermaid diagrams. View them in the VS Code preview (Ctrl+Shift+V) and **capture them to paste into your slides.**
+> Organized by level — pick the ones that suit your audience and time.
+
+---
+
+## 🎯 Diagram 0. Detailed End-to-End Flow — Detection → Comment (Main ⭐⭐)
+
+> **When to use**: the most important slide. The full process of "how it flows from detection to comment".
+
+```mermaid
+flowchart TD
+    A["📥 PR received: pr_diff · repo · scan_id"] --> B["① shallow clone + checkout(commit_sha)"]
+    B --> C["② Docker sandbox: pytest --cov measurement"]
+    C --> D["Coverage measurement → TEST-001 + metrics(line/branch/func)"]
+    C --> E["③ Parallel AST detection (asyncio.gather · partial failure tolerated)"]
+    E --> E1["Functions without tests · TEST-004"]
+    E --> E2["N+1 query · PERF-002 (Major)"]
+    E --> E3["Time complexity O(n^k) · PERF-001"]
+    E --> E4["Edge cases / memory leaks · TEST-003/PERF-003 (LLM)"]
+    D --> F["④ diff intersection filter: only the functions the new developer changed"]
+    E1 --> F
+    E2 --> F
+    E3 --> F
+    E4 --> F
+    F --> G["⑤ Assembly: 2 AgentOutputs (test_verification · performance) + summary"]
+    G --> H["⑥ Persistence: scan_issues · scan_summaries · agent_traces (shared scan_id)"]
+
+    G --> J["⑦ Aggregation: merge M2 (security) + M3 issues and remove duplicates"]
+    J --> K{"⑧ Verdict rules"}
+    K -->|"Critical ≥ 1"| K1["🔴 escalate (urgent)"]
+    K -->|"Major ≥ 3"| K2["🟠 rework"]
+    K -->|"Otherwise"| K3["🟢 lgtm (pass)"]
+    K1 --> L["⑨ LLM comment generation (Gemini · tailored to the new developer's level)"]
+    K2 --> L
+    K3 --> L
+    L --> M["⑩ GitHub PR comment posted"]
+    K1 -.-> N["📢 Urgent Slack notification"]
+
+    style C fill:#fde,stroke:#933
+    style F fill:#efd,stroke:#393
+    style J fill:#eef,stroke:#369
+    style L fill:#eef,stroke:#369
+    style M fill:#dfd,stroke:#393
+```
+
+🎙️ **Talking points (as one continuous flow)**:
+"When a new developer's PR arrives — (1) we fetch the entire codebase, (2) run the real tests in Docker to measure coverage, and (3) at the same time use six detectors to find N+1, complexity issues and more. (4) We filter those down to only what the new developer changed, (5) assemble them into standard data, and (6) save them to the DB. Up to this point is **detection** (test-performance-agent).
+Next, (7) we merge in the security results, (8) automatically decide pass, rework or urgent, (9) generate a comment tailored to the new developer's level with Gemini, and (10) post it to GitHub. If it is urgent, a Slack notification is sent as well. This is the **comment** stage (pr-comment-agent)."
+
+> **Boundary between the two modules**: ①–⑥ = `test-performance-agent` (detection and persistence) / ⑦–⑩ = `pr-comment-agent` (aggregation and comments). Both are my part.
+
+---
+
+## 🎯 Diagram 1. The Entire System at a Glance (the Big Picture)
+
+> **When to use**: the opening. To show "where I fit in the whole".
+
+```mermaid
+flowchart TB
+    DEV["👨‍💻 New developer<br/>submits a PR"]
+
+    subgraph SYSTEM["🤖 AI Code Review System (Multi-Agent)"]
+        direction TB
+        ORC["Orchestrator<br/>(request routing)"]
+
+        subgraph ANALYZE["Analysis stage (parallel)"]
+            M2["Static analysis and security<br/>(another team)"]
+            M3["⭐ Test and performance analysis<br/>(test-performance-agent)<br/>= my part"]
+        end
+
+        REVIEW["⭐ Consolidation and comment writing<br/>(pr-comment-agent)<br/>= my part"]
+    end
+
+    DB[("🗄️ Shared DB<br/>GCP PostgreSQL")]
+    OUT["💬 GitHub PR comment<br/>📢 Slack notification"]
+
+    DEV --> ORC
+    ORC --> M2
+    ORC --> M3
+    M2 --> REVIEW
+    M3 --> REVIEW
+    M3 -.store.-> DB
+    REVIEW --> OUT
+
+    style M3 fill:#cde,stroke:#369,stroke-width:3px
+    style REVIEW fill:#cde,stroke:#369,stroke-width:3px
+```
+
+🎙️ "What I built within the overall system are **the two blue boxes** — the analysis module that inspects the code, and the module that turns those results into a comment."
+
+---
+
+## 🎯 Diagram 2. Detailed Flow of My Modules ⭐ (Main Architecture)
+
+> **When to use**: the core slide. "How what I built works".
+
+```mermaid
+flowchart TB
+    IN["📥 Input<br/>PR code · scan_id"]
+
+    subgraph DEV3["⭐ test-performance-agent (detection)"]
+        direction TB
+        CLONE["① GitHub clone<br/>(the entire codebase)"]
+        SANDBOX["② Docker sandbox<br/>runs real pytest"]
+        DETECT["③ Six detectors in parallel<br/>coverage, N+1, complexity, leaks…"]
+        FILTER["④ diff filter<br/>only what the new developer changed"]
+        JSON["⑤ Standard JSON generation"]
+        CLONE --> SANDBOX --> DETECT --> FILTER --> JSON
+    end
+
+    subgraph COMMENT["⭐ pr-comment-agent (aggregation and comments)"]
+        direction TB
+        AGG["⑥ Aggregation and verdict<br/>pass / rework / urgent"]
+        REFINE["⑦ LLM comment generation<br/>(tailored to the new developer's level)"]
+        POST["⑧ GitHub posting"]
+        AGG --> REFINE --> POST
+    end
+
+    DB[("🗄️ GCP DB<br/>scan_issues · summaries")]
+
+    IN --> CLONE
+    JSON --> AGG
+    JSON -.store.-> DB
+    POST --> OUT["💬 PR comment"]
+
+    style DEV3 fill:#eef,stroke:#369
+    style COMMENT fill:#efe,stroke:#393
+```
+
+🎙️ "On the left is **detection** (fetch the code → run it in Docker → find problems); on the right is **aggregation and comments** (gather the problems and decide → write the comment → post it). These eight steps run automatically as a single flow."
+
+---
+
+## 🎯 Diagram 3. The "Estimation vs. Measurement" Philosophy (Differentiation)
+
+> **When to use**: when emphasizing differentiation. For developers and judges.
+
+```mermaid
+flowchart LR
+    subgraph OLD["❌ Existing tools"]
+        O1["Read code as text"] --> O2["Guess 'this looks like a problem'"]
+    end
+    subgraph NEW["✅ Dev3"]
+        N1["Structural analysis with AST<br/>(precise facts)"] --> N3
+        N2["Actual execution in Docker<br/>(measured values)"] --> N3
+        N3["Facts + measurements"] --> N4["LLM only explains<br/>(hallucination prevention)"]
+    end
+
+    style NEW fill:#efe,stroke:#393,stroke-width:2px
+    style OLD fill:#fee,stroke:#933
+```
+
+🎙️ "Existing tools read code and guess. Dev3 **actually runs and measures**, extracts the facts precisely with tools, and leaves only the explanation to AI."
+
+---
+
+## 🎯 Diagram 4. Data Flow + Verdict Logic (Aggregation Detail)
+
+> **When to use**: when explaining "how the verdict is reached".
+
+```mermaid
+flowchart TB
+    ISSUES["Detected issues<br/>(each graded Critical/Major/Minor)"]
+    COUNT["Count by severity"]
+    ISSUES --> COUNT
+    COUNT --> CHECK{"Verdict rules"}
+    CHECK -->|"Critical ≥ 1"| ESC["🔴 escalate<br/>urgent (call a senior engineer)"]
+    CHECK -->|"Major ≥ 3"| RWK["🟠 rework"]
+    CHECK -->|"Otherwise"| LGTM["🟢 lgtm<br/>pass"]
+
+    ESC --> CMT["Comment + notification"]
+    RWK --> CMT
+    LGTM --> CMT
+
+    style ESC fill:#fdd,stroke:#933
+    style RWK fill:#fed,stroke:#963
+    style LGTM fill:#dfd,stroke:#393
+```
+
+🎙️ "We count the problems by severity and then automatically decide pass, rework or urgent using fixed rules."
+
+---
+
+## 🎯 Diagram 5. Technology Stack (One-Slide Summary)
+
+> **When to use**: when asked "what did you build it with?". For the appendix.
+
+```mermaid
+flowchart LR
+    subgraph T["Detection technology"]
+        AST["Python AST<br/>(code structure analysis)"]
+        DOCKER["Docker<br/>(isolated execution)"]
+        PYTEST["pytest-cov<br/>(coverage measurement)"]
+    end
+    subgraph S["Persistence and tracing"]
+        PG["PostgreSQL<br/>(GCP)"]
+        LS["LangSmith<br/>(tracing)"]
+    end
+    subgraph Q["Quality"]
+        TDD["TDD<br/>131 tests PASS"]
+    end
+    T --> S
+    T --> Q
+```
+
+🎙️ "Detection is measured with AST, Docker and pytest, the results are stored in the GCP DB, and the entire process was verified with TDD."
+
+---
+
+## 🎯 Diagram 6. Future Roadmap (Extension Branches)
+
+> **When to use**: the closing. "It goes further from here".
+
+```mermaid
+flowchart LR
+    NOW["Today<br/>coverage = measured ✅<br/>N+1 = estimated ⚠️"]
+    NOW --> A2["A2 query counting<br/>proving '87 queries'"]
+    NOW --> B1["B1 mutation testing<br/>exposing hollow tests"]
+    NOW --> C1["C1 regression detection<br/>comparison against main"]
+    A2 --> GOAL["🎯 A complete<br/>'measurement engine'"]
+    B1 --> GOAL
+    C1 --> GOAL
+
+    style GOAL fill:#cde,stroke:#369,stroke-width:2px
+```
+
+🎙️ "Today only coverage is measured; the next step is to extend measurement to everything, including N+1 and complexity."
+
+---
+
+# 📋 Recommended Slide Structure (Where to Use Each Diagram)
+
+| Slide | Diagram | One line |
+|---|---|---|
+| 1. Overall system | **No. 1** | "Where I fit in the whole" |
+| 2. My module flow | **No. 2** ⭐ | "Runs automatically in eight steps" |
+| 3. Differentiation | **No. 3** | "Measurement, not guesswork" |
+| 4. Verdict logic | **No. 4** | "Pass / rework / urgent, automatically" |
+| 5. Technology and quality | **No. 5** | "AST, Docker, TDD" |
+| 6. Future | **No. 6** | "Expanding into a measurement engine" |
+
+---
+
+# 🖼️ How to Add Them to Slides
+
+1. Open this file in VS Code
+2. `Ctrl + Shift + V` (preview)
+3. The diagrams render as images
+4. **Capture them (Win + Shift + S)** and paste them into your slides
+
+> Alternatively, paste the diagram code into [mermaid.live](https://mermaid.live) to **download a high-resolution PNG** (cleaner for slides).
+
+---
+
+*End of architecture diagrams · Related: 발표자료_DEV3.md, 발표자_검출집계_설명.md*
+
+---
+
+<!-- Korean original below -->
+
 # 🏗️ Dev3 아키텍처 다이어그램 (PPT용)
 
 > Mermaid 다이어그램 모음. VS Code 미리보기(Ctrl+Shift+V)로 보고 **캡처해서 PPT에 붙이세요.**

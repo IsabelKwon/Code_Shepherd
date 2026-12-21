@@ -1,3 +1,111 @@
+# SESSION 3 — Local Full-Stack "Real" End-to-End (Including Populating Values in m1) (Prompt to Paste into Claude Code in VS Code)
+
+> Purpose: One full round trip: fake GitHub PR webhook → **m1 (populates values)** → api-core (stores) → **m3 (real clone and analysis)** → m4.
+> Run after SESSION_2B (non-empty results confirmed) passes. This session checks that **m1 populates and sends real values (clone_url / commit_sha / diff text) to m3**
+> and that **real issues flow** all the way through the full pipeline. (The previous S3 checked "routing only"; this one covers real values as well.)
+
+> ⚠️ Known pitfall to address first — diff text:
+> - parse_diff in the m3 analysis parses **diff body text** such as 'diff --git / +++ b/ / @@ / + lines'.
+> - The current m1 triggers.py puts the **diff_url (a URL)** into pr_diff → parse_diff finds 0 changed lines → every issue is dropped → silently empty results.
+> - The current contract (M3VerifyRequest) has no raw_diff field → **diff text is delivered only via pr_diff**.
+> - The core of this session is therefore to change **m1 so that it fetches diff_url and sends the body in pr_diff**.
+
+---
+
+```
+You are a senior backend/DevOps engineer on our team. Working directory: C:\Users\user\Code-Shepherd
+Work in TDD/small increments, and report external dependency failures accurately rather than working around them by guessing.
+
+[Architecture]
+- Entry point m1: POST /triggers/pr in backend/m1/app/routers/triggers.py (GitHub webhook, HMAC-SHA256 verification with settings.github_webhook_secret).
+- m1 flow: parse payload → call_api_core_pr_ingest (repo → team, sender → user/member matching; skip if absent)
+           → httpx calls in the order m2 (static/security) → m3 (verify/tests, analyze/performance) → m4 (evaluate).
+- Module URLs: settings in backend/_shared/shared/config.py (m2_url / m3_url / m4_url / api_core_url, etc.).
+- The m3 app (backend/m3/app/main.py) is already connected to the real analysis (SESSION_2). If clone_url is present, clone → run; otherwise empty issues.
+
+[Core change ① — m1 populates and sends real values to m3]  ← the main task of this session
+Modify the part of backend/m1/app/routers/triggers.py that builds verify_req (M3VerifyRequest):
+ - clone_url  = pull_request["head"]["repo"]["clone_url"]  (if absent, raw["repository"]["clone_url"])
+ - commit_sha = pull_request["head"]["sha"]
+ - pr_diff    = **the body text fetched from diff_url** (below). Do not pass the URL as is.
+   Example:
+     import httpx
+     diff_text = ""
+     _durl = pull_request.get("diff_url", "")
+     if _durl:
+         try:
+             _r = httpx.get(_durl, follow_redirects=True, timeout=15)
+             if _r.status_code == 200 and _r.text.startswith("diff --git"):
+                 diff_text = _r.text
+         except Exception:
+             diff_text = ""
+     # Have both m2 and m3 use the same diff_text (if it is an empty string, the analysis honestly returns empty results).
+ - Note: the contracts toward M3VerifyResponse / M4 are immutable. Also unify analysis_req.pr_diff sent to m2 to diff_text.
+ - Authentication: the demo repository above is public, so no token is required. (Private internal repositories require Accept: application/vnd.github.v3.diff + a token — not needed for this local run.)
+
+[Recommended change ② — m3 defensive code (a small change that eliminates the pitfall at the source)]
+In backend/m3/app/main.py, if pr_diff starts with 'http' (someone sent a URL), fetch it once and replace it with the body before passing it to run.
+→ Ensures m3 does not silently return empty results even if m1 sends a URL for any reason. (On failure, use an empty string; do not fabricate anything.)
+ - After this change, add one unit test to backend/m3/tests: "if pr_diff is a URL, attempt to fetch it" (with httpx mocked).
+
+[Startup — minimal configuration]
+- Required: api-core, m1, m3 / m2 and m4 (and m0) must stay up as stubs (m1 calls m2 first, so if m2 is down, you get a 502 before m3).
+- Align each .env: m1 (m2_url / m3_url / m4_url / api_core_url, github_webhook_secret), m3 (POSTGRES_URL is for RAG — RAG is off this time, so analysis works without it).
+- DB: confirm whether Postgres for api-core + alembic migrations are needed.
+
+[Pre-seeding — api-core DB (if this does not match, ingest is skipped with a 404)]
+- One team: github_repo_full_name = "kskt1234-netizen/-dev3-demo"
+- One user: github_id = "<desired author login>" (e.g., "junior_dev_01") + that user as a member of the team above
+- (pr_service.ingest_pr_from_webhook must match repo → team and sender → user → member to pass)
+
+[Fake PR webhook — using real demo repository values]  ← use real values so that the real clone and real diff work
+Key payload (JSON) fields:
+  action="opened", number=4,
+  repository.full_name="kskt1234-netizen/-dev3-demo",
+  repository.clone_url="https://github.com/kskt1234-netizen/-dev3-demo.git",
+  pull_request.number=4,
+  pull_request.user.login="<same as the seeded author>",
+  pull_request.diff_url="https://github.com/kskt1234-netizen/-dev3-demo/pull/4.diff",
+  pull_request.head.sha="27f5c96142260206ce714da1294aefbbddb0f4f6",
+  pull_request.head.repo.clone_url="https://github.com/kskt1234-netizen/-dev3-demo.git",
+  sender.login="<same as the seeded author>"
+Signature: HMAC-SHA256 of the body with github_webhook_secret → header X-Hub-Signature-256: "sha256="+hexdigest
+Send: POST http://localhost:<m1 port>/triggers/pr
+
+[Verification — "does it really flow?" + "is it non-empty?"]
+1. m1 logs: pr_trigger_received → module_call(module=m3) status=200 → pr_trigger_dispatched (including the verdict).
+2. api-core: a row is created in the pull_requests table.
+3. ★ The m3 response issues arrive **non-empty** (the demo repository contains bugs) — not just routing, but real analysis results.
+   - If Docker is unavailable, only coverage (TEST-001) is missing; N+1/complexity must still appear (partial operation is expected).
+4. Response JSON has status="dispatched", and task_id/trace_id are present.
+
+[Pitfall checklist — in order, when there are 0 issues or a failure]
+□ Is pr_diff 'diff --git' text rather than a URL? (Was change ① applied?)
+□ Is the HMAC secret identical in the m1 .env and in signature generation?
+□ Does the seed (repository name / author github_id) match the payload character for character? (the number-one cause of 404 skips)
+□ Are the m2 and m4 stubs running? (m1 calls m2 before m3 → a 502 if m2 is down)
+□ Did the commit_sha checkout succeed? (git fetch by sha)
+□ Do module URLs such as m3_url in .env match the actual ports?
+
+[Rules]
+- Do not bypass signature verification (pass with a real signature). Do not fabricate diffs or issues.
+- The M3VerifyResponse / IssueItem / M4 contracts are immutable. Do not modify the test-performance-agent analysis logic.
+- If you get stuck, stop and ask. At the end: [table of running services/ports] + [request → response log excerpt] + [m3 issue count] + [pitfall checklist results].
+```
+
+---
+
+## Notes (for the User)
+- **What is different about this S3**: previously it was "check routing only; empty m3 results are OK". Now it checks **whether m1 populates real values (②) and m3 carries real issues all the way through**. A true end-to-end test.
+- **The most important pitfall = diff text**: if m1 sends `diff_url` as is (the current code), parse_diff gets nothing → 0 issues. That is why change ① has m1 fetch the .diff body and place it in `pr_diff`. With change ② (m3 defense) as well, nothing breaks even if someone sends a URL.
+- **m1 files are touched from the m3 branch**: this is possible because it is the same repository, but m1 belongs to another module owner, so keep changes minimal and have the m1 owner review before merging (already agreed, so OK).
+- Uses **demo repository PR#4 (payment)** — the payment coverage threshold is 90%, so detections trigger reliably and the "non-empty" pass criterion is clear.
+- If you get 0 issues, follow the **pitfall checklist** above in order. Nine times out of ten it is item 1 (diff URL) or item 3 (seed mismatch).
+
+---
+
+<!-- Korean original below -->
+
 # SESSION 3 — 로컬 풀스택 "진짜" end-to-end (m1 값 채우기 포함) (VS Code 클로드코드 복붙용)
 
 > 목적: 가짜 GitHub PR 웹훅 → **m1(값 채움)** → api-core(저장) → **m3(실 clone·분석)** → m4 까지 한 바퀴.

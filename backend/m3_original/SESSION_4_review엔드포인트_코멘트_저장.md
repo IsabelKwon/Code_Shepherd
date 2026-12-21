@@ -1,3 +1,74 @@
+# SESSION 4 — m3 Review Endpoint (Aggregation → Verdict → Comment → GitHub Posting → DB Persistence) (Prompt to Paste into VS Code)
+
+> Purpose: Have m1 call **m3's new `/review` endpoint instead of m4**, so that **DEV3 itself**
+> (1) aggregates issues and issues a verdict, (2) generates the LLM comment, (3) posts the comment to the GitHub PR, (4) persists to the DB, and (5) provides a results query API.
+> → The platform (m1, api-core, website PR list) stays as is. **Little is newly written; most of the work is assembling existing DEV3 code.**
+
+> Confirmed design: **m1 → (not m4) → calls m3 `/review`.** The token **reuses the existing `GITHUB_TOKEN`** (in webhook-gateway/.env).
+
+---
+
+```
+You are a senior backend engineer on our team. Work in TDD (tests first), one thing at a time.
+Working directory: C:\Users\user\Code-Shepherd\backend\m3
+
+[Background — existing DEV3 code (reuse is mandatory; do not rewrite)]
+- pr-comment-agent/aggregator.py : collects issues and issues a verdict (1 Critical → escalate / 3+ Major → rework / otherwise lgtm)
+- pr-comment-agent/llm_refiner.py : generates a comment tailored to the new developer with Gemini (citing rag_context)
+- pr-comment-agent/github_poster.py : posts to the GitHub Issues Comments API using GITHUB_TOKEN
+- pr-comment-agent/main.py : orchestration tying the above together (use it as is if present)
+- test-performance-agent/persist.py : stores issues in the scan_issues table
+- webhook-gateway/gateway.py : the full clone → analysis → aggregation → comment → posting flow (reference blueprint)
+- m3/app/main.py : already connected to the real analysis via /verify/tests and /analyze/performance (SESSION 2/2B)
+
+[Goal — add a review stage to m3]
+1. Contract: add M3ReviewRequest / M3ReviewResponse to shared/contracts.py (or as m3's own contract).
+   - M3ReviewRequest: task_id, pr_id, repository ("owner/repo"), pr_number,
+     static_analysis, security_scan, test_verification, performance  (= the four module results; same shape as M4EvaluateRequest + repository/pr_number)
+   - M3ReviewResponse: task_id, pr_id, verdict ("lgtm"|"rework"|"escalate"), comment_posted (bool),
+     comment_url (str|None), persisted (bool)
+2. Add POST /review to m3/app/main.py. Behavior:
+   a) Merge the issues from the four results and compute the **verdict** with aggregator (reuse pr-comment-agent)
+   b) **Generate the comment body** with llm_refiner (standard fallback comment if no LLM key; no fabrication)
+   c) **Post the comment to repository#pr_number** with github_poster (using GITHUB_TOKEN; if there is no token or posting fails, skip posting + log the reason; no fabrication)
+   d) **Persist issues + verdict + comment to the DB** with persist (for querying)
+   e) Return M3ReviewResponse
+   - Module isolation (sys.path/sys.modules) follows the existing dev3_adapter/app pattern exactly.
+3. Query API: add GET /review/{owner}/{repo}/{pr_number} to m3/app → returns the stored {verdict, comment, issues[]}.
+   (The SESSION 5 frontend page reads and displays this. If absent, 404/empty result.)
+4. m1 connection: in m1/app/routers/triggers.py, replace call_m4_evaluate with (or put in its place) **a call to m3 /review**.
+   - Add call_m3_review to module_clients.py. Pass the eval data (four results) + repository + pr_number.
+   - Remove or comment out the m4 call (decision for this round: comments and verdicts are owned by m3). If code depends on M4EvaluateResponse, refactor it to receive only the verdict from M3ReviewResponse.
+
+[Token]
+- Reuse the existing GITHUB_TOKEN. It should be in webhook-gateway/.env → set it as GITHUB_TOKEN in the m3/app runtime environment (root .env or m3 .env) so github_poster reads it. (Do not write the value in documents, code or git.)
+
+[TDD — mock all external dependencies]
+- Aggregator verdict: unit tests per case (Critical / Major / other)
+- /review: monkeypatch github_poster, llm_refiner and persist → verify "posting called / persistence called / verdict returned"
+- No token / posting failure → comment_posted=false + reason, no exception raised (honest)
+- GET /review: returns the stored result / empty result if none
+- m1: verify call_m3_review is invoked with the four results + repository + pr_number (argument capture). Confirm m4 is not called.
+- Regression: existing pr-comment-agent / test-performance-agent / m3 tests stay green
+
+[Rules]
+- Minimize changes to the analysis logic (run, detectors) and existing pr-comment-agent logic — "assembly + endpoints" only.
+- No fake comments or fake postings: if there is no token or LLM, skip/fall back honestly.
+- If you get stuck, stop and ask. At the end, provide a table of [changed files / test results / URL of the actually posted comment (if any)].
+```
+
+---
+
+## Notes (for the User)
+- Once this session is done: when a PR is opened, **a comment is automatically posted to the GitHub PR**, the results are **stored in the DB**, and a **query API** is available. (The page is SESSION_5.)
+- m4 drops out of this flow, and **verdicts and comments become owned by m3 (DEV3)** — your pr-comment-agent does that work.
+- No new token is created; **the existing GITHUB_TOKEN is reused**. Even if posting fails, analysis and persistence work normally (only the comment is skipped).
+- ⚠️ During live testing, GitHub's 10-second timeout still applies (posting the comment may take longer) → that is resolved in B (async). For now, as long as m1 completes, the comment is posted.
+
+---
+
+<!-- Korean original below -->
+
 # SESSION 4 — m3 review 엔드포인트 (집계→판정→코멘트→GitHub 게시→DB 저장) (VS Code 복붙용)
 
 > 목적: m1이 **m4 대신 m3의 새 `/review` 엔드포인트**를 호출하게 해서, **DEV3가 직접**

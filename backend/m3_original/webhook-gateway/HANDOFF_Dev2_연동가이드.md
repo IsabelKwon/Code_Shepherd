@@ -1,3 +1,120 @@
+# 📨 [For Dev2] Webhook Gateway Integration Guide
+
+> **From**: Dev3 / **To**: Dev2 (static analysis and security)
+> **Summary**: We have built a shared gateway that automatically analyzes and comments on PRs when a new developer opens them.
+>          Dev2 plugs in automatically by adding just **one adapter file + one import line**.
+
+---
+
+## 1. What It Is (30 Seconds)
+
+```
+New developer opens a PR → GitHub webhook → gateway (server.py)
+  → automatically calls every registered analysis agent
+       ├─ test_verification_and_performance (Dev3, already registered)
+       └─ security_scan / static_analysis (Dev2, add here)  ← you
+  → merges the results, aggregates, issues a verdict and writes a comment → posts it to the GitHub PR automatically
+```
+
+→ The gateway handles **cloning, diffs and comment posting**. Dev2 only needs to build **"a function that receives the code and finds issues"**.
+
+---
+
+## 2. What to Do — Exactly Three Steps
+
+### Step 1: Copy the Template
+```
+Copy agents/dev2_adapter_TEMPLATE.py  →  agents/dev2_adapter.py
+```
+
+### Step 2: Fill in the Analysis Logic
+Replace the TODO section inside the `analyze()` function in `dev2_adapter.py` with Dev2's actual analysis.
+- `ctx.work_dir` = local path of the cloned code (read files here and run ESLint/Pylint/security checks)
+- Return the issues found as dicts in the format below
+
+### Step 3: Add One Line to server.py
+```python
+# At the top of server.py, below the existing imports:
+import agents.dev2_adapter      # 🟢 this one line
+```
+→ Done. When a PR arrives, Dev2's analysis runs automatically alongside the others.
+
+---
+
+## 3. Return Format (Standard Issue — This Is All You Need to Follow)
+
+```python
+{
+    "severity": "Critical",          # "Critical" | "Major" | "Minor"
+    "file": "src/auth.py",           # file path (relative to ctx.work_dir)
+    "line": 23,                      # line number (None if not applicable)
+    "message": "Possible SQL injection: user input is inserted directly into the query",
+    "rule_id": "SEC-001",            # security = SEC-xxx, static analysis = SA-xxx
+    "suggestion": "Use parameter binding",
+    "_agent": "security_scan",       # same as the @register name
+}
+```
+
+→ Return a list of these dicts (`list[dict]`), and the gateway automatically:
+- merges them with Dev3's results,
+- removes duplicates,
+- issues a verdict (1 Critical → escalate / 3 Major → rework / otherwise lgtm),
+- writes a comment tailored to the new developer with Gemini,
+- and posts it to the GitHub PR.
+
+---
+
+## 4. Severity Criteria (Directly Linked to Dev4's Verdict — Agreed Values)
+
+| Severity | When | Effect on verdict |
+|---|---|---|
+| **Critical** | Immediate risk, such as SQL injection or authentication bypass | Even one → escalate (urgent) |
+| **Major** | Important but not an immediate incident | 3 or more → rework |
+| **Minor** | Recommendations and improvements | Can pass even with many |
+
+→ Security will likely produce many Criticals. **A single `Critical` automatically gives the PR an "urgent (escalate)" verdict.**
+
+---
+
+## 5. How to Test
+
+After creating the adapter, confirm that it is registered:
+```powershell
+cd webhook-gateway
+py -c "import agents.dev2_adapter; from registry import registered_agents; print([a.name for a in registered_agents()])"
+# → success if ['test_verification_and_performance', 'security_scan'] is printed
+```
+
+Start the server and run a full test with a fake PR:
+```powershell
+py server.py     # in another terminal
+# → open /health to see the list of registered agents
+```
+
+---
+
+## 6. Reference — Dev3 Adapter Example
+
+See `agents/dev3_adapter.py` for how it was actually built.
+(Dev3 analyzes cloned code by running pytest in Docker, whereas Dev2 runs ESLint/Pylint statically, so it should be simpler.)
+
+---
+
+## 7. Summary
+
+```
+Copy:     dev2_adapter_TEMPLATE.py → dev2_adapter.py
+Fill in:  Dev2 analysis inside analyze() + return issue dicts
+Register: one line in server.py: import agents.dev2_adapter
+→ Done. The gateway handles everything else (cloning, merging, verdict, comment, posting).
+```
+
+Contact: Dev3
+
+---
+
+<!-- Korean original below -->
+
 # 📨 [Dev2 전달용] Webhook 게이트웨이 연동 가이드
 
 > **From**: Dev3 / **To**: Dev2 (정적분석·보안)

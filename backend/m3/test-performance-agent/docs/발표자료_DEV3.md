@@ -1,3 +1,256 @@
+# 🎤 Dev3 Presentation — Test Verification + Performance Analysis Agent
+
+> A one-page brief for the presenter. Reading it from top to bottom follows the presentation flow.
+> Each section = one slide + talking points (speaker notes).
+> Mermaid diagrams render as images in GitHub, VS Code and Notion.
+
+---
+
+## Slide 0. One-Line Definition (Opening)
+
+> **"An analysis agent that takes a new developer's PR, *actually measures* whether the tests are sufficient and whether the code is slow,
+> and turns the results into a standard report."**
+
+🎙️ *Talking points*:
+"Dev3, which I own, is one of the agents in a multi-agent system that automates code review. Remember just one thing — **other tools read code and guess; Dev3 runs the code and measures.**"
+
+---
+
+## Slide 1. Where It Sits — The Overall Pipeline
+
+```mermaid
+flowchart LR
+    PR["New developer submits a PR"] --> ORC["Orchestrator<br/>(webhook receipt, routing)"]
+    ORC --> P2["Static analysis and security<br/>(M2)"]
+    ORC --> P3["Test verification and performance analysis<br/>(M3 = me) ★"]
+    P2 --> AGG["Result consolidation +<br/>LLM comment writing"]
+    P3 --> AGG
+    AGG --> OUT["GitHub PR comment<br/>· Slack notification"]
+
+    style P3 fill:#cde,stroke:#369,stroke-width:3px
+```
+
+🎙️ *Talking points*:
+"When a new developer opens a PR, several analysis agents take it on **at the same time**. I am responsible for **tests and performance**. Security and static analysis are handled by the neighboring team (M2). My results move on to the consolidation stage and become a comment that people read."
+
+**Key point**: I do not issue the verdict (pass/fail). I produce **only the "evidence data for the review"**.
+
+---
+
+## Slide 2. What It Checks — Six Detectors
+
+```mermaid
+flowchart TD
+    subgraph TEST["🧪 Test Verification"]
+        T1["Coverage measurement<br/>TEST-001"]
+        T2["Functions without tests<br/>TEST-004"]
+        T3["Missing edge cases<br/>TEST-003"]
+    end
+    subgraph PERF["⚡ Performance Analysis"]
+        P1["N+1 query<br/>PERF-002 ★demo centerpiece"]
+        P2["Time complexity O(n²)<br/>PERF-001"]
+        P3["Memory leak<br/>PERF-003"]
+    end
+```
+
+🎙️ *Talking points*:
+"The checks fall into two groups. **Are the tests sufficient?** — whether coverage exceeds 80%, whether any functions lack tests, and whether edge cases (null, negative, empty values) are missing. And **is the code efficient?** — N+1 queries, O(n²) complexity and memory leaks. **N+1 detection in particular is the centerpiece of the demo.**"
+
+---
+
+## Slide 3. Core Philosophy — AST for Facts, LLM for Judgment
+
+```mermaid
+flowchart LR
+    CODE["PR code"] --> AST["AST analysis<br/>(parsing Python structure)"]
+    AST -->|"'precise facts' about<br/>loops, functions and calls"| MERGE
+    CODE --> EXEC["Docker execution<br/>(real pytest)"]
+    EXEC -->|"'measured values' for<br/>coverage and query counts"| MERGE
+    MERGE["Facts + measurements"] --> LLM["LLM<br/>(judgment, explanation, suggestions)"]
+    LLM --> ISSUE["Standard Issue"]
+```
+
+🎙️ *Talking points*:
+"Why not just hand the entire code to an LLM? Because of **hallucination**. Things like 20% coverage or the location of an N+1 are **facts with a definite answer**, so guessing gets them wrong. We therefore **extract the facts precisely with tools (AST, execution) and leave only judgment and explanation to the LLM**. It is like a detection dog pinpointing the location by scent, and a detective then judging why it is a problem."
+
+---
+
+## Slide 4. The Complete Workflow (the Main Diagram)
+
+```mermaid
+flowchart TD
+    IN["Input: pr_diff · repo · scan_id"] --> CLONE["① GitHub shallow clone"]
+    CLONE --> DOCKER["② Docker sandbox<br/>pytest --cov measurement"]
+    DOCKER --> COV["Coverage measurement<br/>(line, branch, function)"]
+    DOCKER --> DETECT["③ Six detectors in parallel<br/>(asyncio.gather)"]
+    COV --> FILTER["④ diff intersection filter<br/>only what the new developer changed"]
+    DETECT --> FILTER
+    FILTER --> ASSEMBLE["⑤ Standard JSON assembly"]
+    ASSEMBLE --> DB["⑥ Load into the GCP DB"]
+    ASSEMBLE --> NEXT["→ Consolidation and comment stage"]
+
+    style DOCKER fill:#fd,stroke:#333
+    style FILTER fill:#ef,stroke:#393
+```
+
+🎙️ *Talking points (pointing to each step in turn)*:
+1. "We fetch the new developer's code **in its entirety** from GitHub — a diff alone cannot be executed."
+2. "Because it is untrusted third-party code, we run real pytest in an **isolated Docker container**."
+3. "The six detectors analyze **concurrently**. Even if one fails, the rest survive."
+4. "**This is the important part** — we flag *only what the new developer changed*. We do not hand over the legacy code as well."
+5. "The results are assembled into standard JSON,"
+6. "then loaded into the GCP database and passed on to the next stage."
+
+---
+
+## Slide 5. Demo — The Moment an N+1 Is Caught (Before/After)
+
+**Input (code submitted by the new developer)**:
+```python
+def get_posts(post_ids):
+    posts = []
+    for pid in post_ids:                          # loop
+        post = db.query(f"SELECT * FROM posts WHERE id={pid}")  # query inside the loop → N+1
+        posts.append(post)
+    return posts
+```
+
+**Output (report produced by Dev3)**:
+```
+🧪 Test Verification                          Major 1 · Minor 2
+🟧 TEST-001  (all)       Line coverage 20% < 80%
+🟨 TEST-004  posts.py:4  No test for get_posts
+
+⚡ Performance Analysis                        Major 1 · Minor 1
+🟧 PERF-002  posts.py:7  N+1 query: DB call repeated inside a loop
+🟨 PERF-001  posts.py:16 O(n²) nested loop
+```
+
+🎙️ *Talking points*:
+"When we feed in code with planted defects, it catches all of them — N+1, O(n²), missing tests and insufficient coverage. And **even if the same N+1 is planted in a legacy file outside the diff, it is not flagged.** It flags only what falls within the new developer's responsibility."
+
+---
+
+## Slide 6. Differentiation — "A Tool That Estimates" vs. "An Engine That Measures"
+
+| | Existing tools (SonarQube, Pylint) | **Dev3** |
+|---|---|---|
+| Analysis | Reads code and **guesses** | **Actually runs and measures** in Docker |
+| Coverage | Static estimation | **Real pytest measurement** |
+| Output | Report for people | **Standard JSON consumed by other agents** |
+| Personalization | Same for everyone | **Reflects context** such as skill_level and past mistakes |
+| Positioning | Standalone tool | **Measurement infrastructure for a new-developer learning system** |
+
+🎙️ *Talking points*:
+"Frankly, coverage measurement and linting already exist everywhere. But those are **standalone tools**, and they **guess**. Dev3 **actually runs and measures**, and delivers the results as **standard data that other agents consume**. As a result, over time the system gets better at teaching new developers."
+
+---
+
+## Slide 7. Technical Achievements (How We Made It Robust)
+
+```mermaid
+flowchart LR
+    subgraph A["Proven infrastructure"]
+        A1["GitHub clone"]
+        A2["Docker measurement<br/>(fixture 20% / real repo 93%)"]
+        A3["GCP loading<br/>(rollback-verified)"]
+    end
+    subgraph B["Quality assurance"]
+        B1["TDD<br/>(tests first)"]
+        B2["63+ tests PASS"]
+        B3["0 false positives / recall 1.0"]
+    end
+    A --> B
+```
+
+🎙️ *Talking points*:
+"Everything was built with **TDD** — writing the tests before the code, then making them pass. As a result, every feature comes with **evidence that it really works**. We ran a real GitHub repository in Docker and **measured 93% coverage**, and we also verified loading into the GCP database."
+
+---
+
+## Slide 8. Self-Verification — Self-Correction Without Human Intervention
+
+```mermaid
+flowchart TD
+    L1["Layer 1: Detector self-correction<br/>LLM retries, AST↔LLM cross-checks"]
+    L2["Layer 2: Pipeline safety nets<br/>partial failure tolerance, timeouts, honest reporting"]
+    L3["Layer 3: Post-hoc self-assessment<br/>false alarm grading, improvement loop"]
+    L1 --> L2 --> L3
+```
+
+🎙️ *Talking points*:
+"No human steps in midway in Dev3. It has a three-layer safety net that **self-corrects** within 30 seconds. Even if one detector fails, the others survive, and when something cannot be measured, it does not invent numbers — it **honestly reports 'unable to measure'**. Hallucination prevention is built into the design."
+
+---
+
+## Slide 9. Next Branches — From Estimation to Measurement (the Future)
+
+```mermaid
+flowchart LR
+    NOW["Today<br/>coverage = measured ✅<br/>N+1 = estimated ⚠️"] --> A2["A2: real query counting<br/>proving '87 queries executed'"]
+    NOW --> B1["B1: mutation testing<br/>exposing the lies coverage tells"]
+    NOW --> C1["C1: regression detection<br/>did it get worse than main?"]
+    A2 --> FUT["A complete 'measurement engine'"]
+    B1 --> FUT
+    C1 --> FUT
+```
+
+🎙️ *Talking points*:
+"The direction ahead is clear — **turn whatever is still estimated into measurement.** For example, proving an N+1 not as 'suspected' but as **'87 queries executed'**. Mutation testing to expose 'hollow tests' that verify nothing even at 100% coverage, and regression detection to see whether performance has worsened relative to the main branch. **All of it makes us sharper within the testing and performance domain.**"
+
+---
+
+## Slide 10. Closing Line
+
+> **"Dev3 does not read code and guess. It runs the code and proves.
+> It delivers that evidence only for what the new developer changed, in a standard form other agents can use, without hallucination."**
+
+🎙️ *Talking points*:
+"That one sentence is everything Dev3 is about. Measure, respect the scope of responsibility, and be honest. Thank you."
+
+---
+
+# 📋 Appendix — Pre-Presentation Checklist
+
+## If You Are Showing the Demo Live (Terminal)
+```powershell
+cd test-performance-agent
+py main.py                 # → JSON with 5 issues
+py validation/eval.py      # → recall 1.0 PASS
+# (with Docker) py validation/demo_showcase.py → step-by-step measurement screen
+```
+
+## Emphasis by Audience
+| Audience | Where to spend time |
+|---|---|
+| **Developers and senior engineers** | Slides 3 (AST/LLM), 6 (differentiation), 9 (future branches) |
+| **Team leads and planners** | Slides 1 (position), 5 (demo), 6 (positioning) |
+| **Evaluators and judges** | Slides 7 (TDD achievements), 8 (self-verification), 10 (closing) |
+| **5-minute condensed version** | 0 → 4 → 5 → 6 → 10 |
+
+## Anticipated Questions and Answers
+| Question | Answer |
+|---|---|
+| "How is this different from SonarQube?" | "That tool guesses; this one measures in Docker. It also produces standard output consumed by other agents (slide 6)" |
+| "Isn't it pointless without using an LLM?" | "Quite the opposite. Facts are extracted precisely with tools, and the LLM only explains. Hallucination prevention is the key (slide 3)" |
+| "Doesn't N+1 detection produce false positives?" | "The current AST approach can (to be candid). That is why the next branch is real query counting — eliminating false positives through measurement (slide 9)" |
+| "Is it finished now?" | "Detection, measurement and loading are verified. The LLM and live integrations activate automatically once API keys and the other teams are ready. All the infrastructure is in place" |
+
+---
+
+## 🎯 Three Key Messages (Memorizing These Is Enough)
+1. **Measurement, not guesswork** (Docker measurement)
+2. **Only what the new developer changed** (diff intersection)
+3. **Data for systems, not a report for people** (standard JSON · learning infrastructure)
+
+---
+
+*End of presentation materials · Related: BRANCH_A2_실제쿼리카운팅.md (details of the next branch), DEV3_PRD.md (requirements), DEV3_TECH_SPEC.md (implementation)*
+
+---
+
+<!-- Korean original below -->
+
 # 🎤 Dev3 발표 자료 — 테스트 검증 + 성능 분석 에이전트
 
 > 발표자용 한 장 정리. 위에서 아래로 읽으면 그대로 발표 흐름.

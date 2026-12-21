@@ -1,3 +1,74 @@
+# SESSION C (Plan) — "One Step" at Repository Registration: Webhook + Token Automation (Stage 2)
+
+> Goal (user flow, stage 2): **When a demo repository is registered on the website, the setup currently done by hand completes automatically.**
+> Today a person does each step manually: (1) start ngrok and copy the address, (2) register the GitHub webhook manually, (3) set GITHUB_TOKEN manually.
+> → Handle all of this **with a single registration**. (Recommended to start after the core deliverables, SESSION_4 and 5, are complete.)
+
+> ⚠️ This is still a "plan". Once an approach (A/B below) is chosen, it will be converted into an execution session.
+
+---
+
+## Three Manual Steps Today → Automation Targets
+| # | Today (manual) | After automation |
+|---|---|---|
+| 1 | Add the webhook directly in the GitHub repository Settings | **Webhook created automatically** at repository registration (GitHub API) |
+| 2 | ★ **Put GITHUB_TOKEN into .env manually** | **Token obtained automatically** (below) → used for comment posting and webhook creation |
+| 3 | Start ngrok, copy the public address → paste into the webhook URL | **Public URL handled automatically** (deployment, or delivery via a GitHub App) |
+
+---
+
+## ★ Token Automation (the Part Added in This Request)
+Today, the `GITHUB_TOKEN` used for comment posting is placed in webhook-gateway/.env by a person and reused.
+With automation, **users do not need to create a token themselves**; the system obtains an authorized token during login/installation and uses it.
+This single token serves two purposes: **(a) webhook creation** (admin:repo_hook) and **(b) PR comment posting** (repo / pull_request write).
+
+---
+
+## Two Approaches (Choose One)
+
+### A. GitHub App (Recommended — the Standard for Operations and Scale)
+- When a user **installs the App on a repository** → GitHub **registers the webhook automatically** and issues an **installation token** (short-lived, scoped to the repository, secure).
+- Comments are posted with that token. **Users never create a token themselves.**
+- Pros: the most automated and secure option (least privilege, automatic expiry). Cons: requires implementing App registration + installation + the JWT → installation token exchange flow (some initial setup).
+
+### B. Expanded OAuth Scopes (the Quick Path)
+- Request **additional `repo` + `admin:repo_hook` scopes** in the existing GitHub login (OAuth) → **store the access_token** received at login.
+- At repository registration, use that token to **create the webhook** + **post comments**.
+- Pros: fast, since it reuses the existing OAuth flow. Cons: user tokens must be stored (security considerations), and permissions are broad (all of the user's repositories).
+- ⚠️ api-core currently **discards the OAuth access_token without storing it** and uses narrow scopes → both need to change.
+
+---
+
+## What to Build (Common to Both Approaches + Areas of Ownership)
+1. **Obtain the token** — A: App installation token exchange / B: expanded OAuth scopes + token storage (api-core auth)
+2. **Create the webhook automatically** — call `POST /repos/{owner}/{repo}/hooks` at repository registration (secret, PR events and URL set automatically) (api-core)
+3. **Public URL** — deploy the backend (fixed public address) or use App delivery (infrastructure). For local-only use, an ngrok auto-start script can substitute
+4. **Connect the token to posting** — have m3's github_poster use **the obtained token** instead of the manual GITHUB_TOKEN (m3 — a small change)
+
+> Areas: mainly **api-core (authentication, webhook creation, token storage)** + **frontend (registration UI)** + **m3 (connecting the posting token)** + **infrastructure (deployment / App)**.
+> → This is not m3's work alone; it **requires team collaboration** (especially api-core and infrastructure). That is why the core (4 and 5) comes first and this follows.
+
+---
+
+## Decisions Required (Before Starting)
+1. **A (GitHub App) vs. B (expanded OAuth)** — A if operations are in view, B for a quick demo.
+2. **Public URL**: where will the backend be deployed? (Once deployed, ngrok itself is unnecessary.) Or automate local + ngrok for the time being?
+3. **Who owns api-core / infrastructure** — this is outside m3, so coordinate with the responsible teammates.
+
+---
+
+## Status
+- [ ] Choose approach A/B
+- [ ] Decide the public URL approach
+- [ ] Coordinate with the api-core owner
+- → Once decided, convert this document into an **execution session (SESSION_C)**
+
+> Priority: **SESSION_4 (comments and persistence) → SESSION_5 (page) → (then) this automation.** Ship the core deliverables first and layer convenience automation on top.
+
+---
+
+<!-- Korean original below -->
+
 # SESSION C (계획) — 레포 등록 시 "한방에": 웹훅 + 토큰 자동화 (Stage 2)
 
 > 목표(사용자 플로우 2단계): **데모레포를 웹사이트에서 등록할 때, 지금 손으로 하는 셋업이 자동으로 끝나게.**

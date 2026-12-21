@@ -1,3 +1,68 @@
+# SESSION 5 — PR Code Review Page (Displaying Analysis Results on Screen) (Prompt to Paste into VS Code)
+
+> Purpose: Turn the currently empty shell **`frontend/src/pages/review/Placeholder.tsx`** into a real page so that
+> users can see the **m3 analysis results (verdict, issues, comment)** stored in SESSION_4 on the website.
+> → Completes step (1) of the user flow: "visible results on the PR code review page".
+
+> Prerequisites: **SESSION_4 complete** + **restart the original m3 (:8004) with the new code + GITHUB_TOKEN** (the current :8004 runs old code without `/review`). This ensures the `/review` endpoint the page reads from is live. (See [Prerequisite 0] below.)
+
+---
+
+```
+You are a senior frontend engineer on our team. Working directory: C:\Users\user\Code-Shepherd\frontend
+Follow the existing patterns (React + lib/api.ts + TeamContext + AppLayout + MSW tests).
+
+[Prerequisite 0 — restart backend m3 (bring up the API the page reads from)]
+The currently running m3 (:8004) is old code from before SESSION_4 and has no /review endpoint. There is nothing for the page to read, so first:
+- Stop the original m3 (:8004) and bring it back up with the new code from SESSION_4.
+- Add GITHUB_TOKEN to the runtime environment (reuse the value from webhook-gateway/.env — required for re-posting and querying comments).
+- Check: OK if GET http://localhost:8004/review/{owner}/{repo}/{pr_number} responds
+  (if there is no stored result, an empty result with found:false + 200 is also expected).
+- m1, api-core and the frontend can be left as they are; only m3 needs to be replaced with the new code.
+- (To see the PR#4 result on the page, run that PR through once more after the restart, or have it read the DB stored in SESSION_4 as is.)
+
+[Data sources]
+- PR list: existing api-core endpoint GET /teams/{teamId}/prs (already reachable via the frontend /api proxy)
+  → each PR: github_pr_number, author_login, status, is_lgtm, github_pr_url, submitted_at
+- PR detail (review result): m3 GET /review/{owner}/{repo}/{pr_number} (added in SESSION_4)
+  → { verdict, comment, issues: [{severity,file,line,message,rule_id,suggestion}] }
+  ※ m3 runs on port 8004. Locally, add an m3 path to the vite proxy to reach it (e.g., '/m3-api' → http://localhost:8004).
+    Add a proxy entry to vite.config.ts (preserve the existing /api proxy). For the production path, leave only a TODO comment.
+
+[What to build — the real page in pages/review/]
+1. PR list (left/top): load and display the current team's PR list via GET /teams/{teamId}/prs
+   (PR number, author, status, submission time, lgtm badge). Use the current teamId from TeamContext.
+2. Detail on PR selection (right/bottom): call m3 GET /review/... and show
+   - **Verdict badge**: lgtm (green) / rework (yellow) / escalate (red)
+   - **Issue table**: severity · file:line · rule_id · message · suggestion (colored by severity)
+   - **LLM comment**: render the comment body (as Markdown if it is Markdown). A "View on GitHub" link (github_pr_url)
+3. Handle loading / empty / error states (if there are no results yet, show "No analysis results / processing"; no fake data).
+4. Routing: connect the review route in App.tsx to this page (replacing the current Placeholder). Confirm it is reachable from the sidebar menu.
+5. Add call functions to lib/api.ts (reuse the existing fetch wrapper pattern): getTeamPRs(teamId), getReview(owner, repo, prNumber).
+
+[TDD]
+- Add mocks for both endpoints to MSW (test/msw/handlers.ts).
+- Component tests: render PR list → click a PR → verify the verdict badge, issue table and comment render; verify empty/error states.
+- Keep existing frontend tests green (App / AppLayout / AuthGuard).
+
+[Rules]
+- Match the design tone of existing pages (DashboardHome / Team). Do not add heavy libraries.
+- Do not fill in fake data when none exists (honest empty/processing states).
+- If you get stuck, stop and ask. At the end, summarize [changed files / test results / screenshot or screen description].
+```
+
+---
+
+## Notes (for the User)
+- Once this is done, **clicking a PR on the website displays the m3 analysis results (verdict, issues, comment)** = your user flow (1).
+- The data is read from what SESSION_4 stored, so **run SESSION_4 first**.
+- The PR list comes from api-core (shared by the website) and the detail from m3 (your results) — two sources combined on one page.
+- Locally, m3 (8004) is reached through the vite proxy. (Routing for deployment is handled separately — the local demo comes first for now.)
+
+---
+
+<!-- Korean original below -->
+
 # SESSION 5 — PR 코드리뷰 페이지 (분석 결과를 화면에 표시) (VS Code 복붙용)
 
 > 목적: 지금 빈 껍데기인 **`frontend/src/pages/review/Placeholder.tsx`** 를 진짜 페이지로 만들어서,

@@ -1,3 +1,95 @@
+# [To the Dev1/M1 Owner] Request for Contract Fields to Connect m3
+
+> **From**: Dev3 (m3, tests and performance) → **To**: M1 (orchestrator) owner
+> **In one line**: The `M3VerifyRequest` that m1 sends when calling m3 **does not contain repo or diff information**, so m3 cannot perform the actual analysis (clone, pytest, AST). Populating just the **four optional fields** below will complete the connection. (Backward compatible — no impact on m2/m4.)
+
+---
+
+## 1. The Current Problem
+
+Current flow (`m1/app/routers/triggers.py` → `module_clients.call_m3_*`):
+```
+GitHub webhook → m1 /triggers/pr → builds M3VerifyRequest → m3 /verify/tests · /analyze/performance
+```
+
+However, the `M3VerifyRequest` populated by m1 (`_shared/shared/contracts.py`) is:
+```python
+class M3VerifyRequest(BaseModel):
+    task_id: str
+    pr_id: str
+    pr_diff: str          # ← currently receives only GitHub's diff_url (a URL string)
+    context: AnalysisContext = ...
+    developer: DeveloperProfile | None = None
+    trace_id: str | None = None
+```
+
+m3's job is to **actually clone the new developer's PR code and run pytest (coverage) and AST analysis in Docker**. To do this, it needs:
+- which repository to fetch (= clone URL) and which commit (= commit SHA)
+- the actual diff **text** (which files and lines changed) — `diff_url` (a URL) alone is not enough; the body is required
+
+**The current contract does not carry this information.**
+
+> Note: m1's `triggers.py` already holds the entire `pull_request` dict (`html_url`, `diff_url`, `head.sha`, `base.repo.clone_url`, etc.). Those values only need to be copied into the fields below.
+
+---
+
+## 2. Request — Add Four Optional Fields to `M3VerifyRequest`
+
+Add the following as **Optional fields** to `M3VerifyRequest` in `_shared/shared/contracts.py` (they have defaults, so existing calls will not break):
+
+```python
+class M3VerifyRequest(BaseModel):
+    task_id: str
+    pr_id: str
+    pr_diff: str
+    # ── New (optional) fields for connecting m3 ──
+    repository: str | None = None     # "owner/repo"  (repository.full_name)
+    clone_url: str | None = None      # "https://github.com/owner/repo.git" (for cloning)
+    commit_sha: str | None = None     # PR head commit (pull_request.head.sha)
+    raw_diff: str | None = None       # diff body text (if unavailable, m3 fetches it from diff_url)
+    # ────────────────────────
+    context: AnalysisContext = Field(default_factory=AnalysisContext)
+    developer: DeveloperProfile | None = None
+    trace_id: str | None = None
+```
+
+Then populate them from the GitHub payload where `verify_req = M3VerifyRequest(...)` is built in m1's `triggers.py`:
+
+```python
+verify_req = M3VerifyRequest(
+    task_id=task_id,
+    pr_id=trigger.pr_id or "",
+    pr_diff=trigger.pr_diff,                       # unchanged
+    repository=repository,                          # raw["repository"]["full_name"]
+    clone_url=pull_request.get("head", {}).get("repo", {}).get("clone_url")
+              or raw.get("repository", {}).get("clone_url"),
+    commit_sha=pull_request.get("head", {}).get("sha"),
+    raw_diff=None,                                  # None if hard to populate (m3 will handle it)
+    context=AnalysisContext(),
+    trace_id=trigger.trace_id,
+)
+```
+
+> Providing `raw_diff` as well is ideal (it saves one network round trip), but if that is difficult, the three fields `repository` + `clone_url` + `commit_sha` are sufficient. m3 will obtain the body from `diff_url` or via `git diff` after cloning.
+
+---
+
+## 3. Confirmation Requested — The Response Contract Is Unchanged
+
+The m3 response `M3VerifyResponse` (agent = `test_verification` / `performance`, `issues: list[IssueItem]`) **does not change.** The mapping of `M4EvaluateRequest.test_verification` / `performance` to m4 can also stay as is. In other words, **nothing between m1 and m4 needs to change; only the four fields above need to be added to the request sent to m3.**
+
+## 4. (Separate Item — Confirmation Only) Who Posts the PR Comment
+
+In platform mode, after m4 builds `comment_body`, has it been decided whether **m1 or m4 actually posts the comment to the GitHub PR**? (m3's old standalone gateway had a poster, but on the platform we consider this outside m3's scope.) Please let us know the agreed location, and we will verify that m3's results are included there correctly.
+
+---
+
+**Summary**: Add the optional fields `repository`, `clone_url` and `commit_sha` (plus `raw_diff` if possible) to `M3VerifyRequest` and populate them from the payload. This connects m3 end to end: clone → analysis → issue return. Contact: Dev3.
+
+---
+
+<!-- Korean original below -->
+
 # [Dev1/M1 담당자께] m3 연결을 위한 계약 필드 요청
 
 > **From**: Dev3(m3, 테스트·성능) → **To**: M1(오케스트레이터) 담당
