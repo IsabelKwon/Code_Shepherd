@@ -18,7 +18,7 @@
 ## 구현 상태
 
 - `src/adapters/webhook_adapter.py`: HMAC-SHA256 서명검증, diff 조회, 파일목록 조회, 코멘트 POST, --probe 모드 모두 구현 완료. 커밋 `f745ae0` 포함.
-- 공개 URL: `https://phonics-underwent-scrounger.ngrok-free.dev` (무료 플랜 — URL은 재기동마다 바뀜, 데모 직전 재등록 필요)
+- 공개 URL: `https://<your-ngrok-domain>.ngrok-free.dev` (무료 플랜 — URL은 재기동마다 바뀜, 데모 직전 재등록 필요)
 - 주의: 동일 URL에 port 8001 터널(m1-orchestrator)도 공존. 무료 플랜의 단일 도메인 공유 특성. D4 데모 시 port 8001 터널 제거 후 단독 운영 권장.
 
 ---

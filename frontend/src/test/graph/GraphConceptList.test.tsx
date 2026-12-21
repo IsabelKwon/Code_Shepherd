@@ -28,7 +28,7 @@ const nodes: GraphNode[] = [
 ];
 
 describe("GraphConceptList", () => {
-  it("Concept 타입 노드만 목록에 표시", () => {
+  it("lists only Concept nodes", () => {
     // Arrange / Act
     render(
       <GraphConceptList
@@ -45,7 +45,7 @@ describe("GraphConceptList", () => {
     expect(screen.queryByRole("button", { name: "output_encoding" })).not.toBeInTheDocument();
   });
 
-  it("선택된 도메인으로 목록을 필터링", () => {
+  it("filters the list by the selected domain", () => {
     // Arrange / Act
     render(
       <GraphConceptList
@@ -61,7 +61,7 @@ describe("GraphConceptList", () => {
     expect(screen.queryByRole("button", { name: "XSS" })).not.toBeInTheDocument();
   });
 
-  it("항목 클릭 시 onSelect가 노드 id로 호출됨", async () => {
+  it("calls onSelect with the node id when an item is clicked", async () => {
     // Arrange
     const onSelect = vi.fn();
     render(
@@ -80,7 +80,7 @@ describe("GraphConceptList", () => {
     expect(onSelect).toHaveBeenCalledWith("XSS");
   });
 
-  it("일치하는 개념이 없으면 안내 문구를 표시", () => {
+  it("shows a message when no concept matches", () => {
     // Arrange / Act
     render(
       <GraphConceptList
@@ -92,6 +92,6 @@ describe("GraphConceptList", () => {
     );
 
     // Assert
-    expect(screen.getByText("개념이 없습니다")).toBeInTheDocument();
+    expect(screen.getByText("No concepts")).toBeInTheDocument();
   });
 });

@@ -1,10 +1,10 @@
 """
-TDD RED: 멀티모달 RAG — GCS 이미지 로드 + Gemini 멀티모달 답변 생성
+TDD RED: multimodal RAG — load GCS images + generate Gemini multimodal answers
 
-C-1: _load_page_image()  — GCS에서 이미지 바이트 로드
-C-2: _collect_page_images() — 청크에서 중복 제거 후 이미지 수집
-C-3: _generate_answer() — page_images 파라미터 추가 + 멀티모달 Gemini 호출
-C-4: chat endpoint — _collect_page_images → _generate_answer 연결
+C-1: _load_page_image()  — load image bytes from GCS
+C-2: _collect_page_images() — collect deduplicated images from chunks
+C-3: _generate_answer() — add the page_images parameter + multimodal Gemini call
+C-4: chat endpoint — connect _collect_page_images → _generate_answer
 """
 from __future__ import annotations
 
@@ -18,11 +18,11 @@ from unittest.mock import AsyncMock, MagicMock, patch, call
 # ---------------------------------------------------------------------------
 
 class TestLoadPageImage:
-    """_load_page_image(path) — GCS에서 이미지 바이트 로드."""
+    """_load_page_image(path) — load image bytes from GCS."""
 
     @pytest.mark.asyncio
     async def test_returns_bytes_for_valid_path(self):
-        """유효한 GCS 경로면 bytes를 반환한다."""
+        """Returns bytes for a valid GCS path."""
         from app.routes.chat_routes import _load_page_image
 
         fake_bytes = b"\x89PNG\r\n\x1a\n" + b"\x00" * 20
@@ -36,7 +36,7 @@ class TestLoadPageImage:
 
     @pytest.mark.asyncio
     async def test_returns_none_for_none_path(self):
-        """path가 None이면 None을 반환한다."""
+        """Returns None if path is None."""
         from app.routes.chat_routes import _load_page_image
 
         result = await _load_page_image(None)
@@ -44,7 +44,7 @@ class TestLoadPageImage:
 
     @pytest.mark.asyncio
     async def test_returns_none_for_empty_path(self):
-        """path가 빈 문자열이면 None을 반환한다."""
+        """Returns None if path is an empty string."""
         from app.routes.chat_routes import _load_page_image
 
         result = await _load_page_image("")
@@ -52,7 +52,7 @@ class TestLoadPageImage:
 
     @pytest.mark.asyncio
     async def test_returns_none_on_gcs_error(self):
-        """GCS 로드 실패 시 None을 반환한다 (graceful degradation)."""
+        """Returns None when the GCS load fails (graceful degradation)."""
         from app.routes.chat_routes import _load_page_image
 
         mock_storage = AsyncMock()
@@ -65,7 +65,7 @@ class TestLoadPageImage:
 
     @pytest.mark.asyncio
     async def test_calls_storage_load_with_correct_path(self):
-        """storage.load()를 정확한 경로로 호출한다."""
+        """Calls storage.load() with the exact path."""
         from app.routes.chat_routes import _load_page_image
 
         mock_storage = AsyncMock()
@@ -82,11 +82,11 @@ class TestLoadPageImage:
 # ---------------------------------------------------------------------------
 
 class TestCollectPageImages:
-    """_collect_page_images(chunks) — 중복 제거 후 이미지 수집."""
+    """_collect_page_images(chunks) — collect images after deduplication."""
 
     @pytest.mark.asyncio
     async def test_returns_list_of_bytes(self):
-        """이미지가 있는 청크들에서 bytes 목록을 반환한다."""
+        """Returns a list of bytes from chunks that have images."""
         from app.routes.chat_routes import _collect_page_images
 
         chunks = [
@@ -103,12 +103,12 @@ class TestCollectPageImages:
 
     @pytest.mark.asyncio
     async def test_deduplicates_same_page_image_path(self):
-        """같은 page_image_path가 여러 청크에 있으면 한 번만 로드한다."""
+        """If several chunks share a page_image_path, it is loaded only once."""
         from app.routes.chat_routes import _collect_page_images
 
         chunks = [
             {"metadata": {"page_image_path": "images/doc/page_1.png"}},
-            {"metadata": {"page_image_path": "images/doc/page_1.png"}},  # 중복
+            {"metadata": {"page_image_path": "images/doc/page_1.png"}},  # duplicate
             {"metadata": {"page_image_path": "images/doc/page_2.png"}},
         ]
 
@@ -121,13 +121,13 @@ class TestCollectPageImages:
 
     @pytest.mark.asyncio
     async def test_skips_chunks_without_page_image_path(self):
-        """metadata에 page_image_path가 없는 청크는 건너뛴다."""
+        """Skips chunks without page_image_path in metadata."""
         from app.routes.chat_routes import _collect_page_images
 
         chunks = [
             {"metadata": {"page_image_path": "images/doc/page_1.png"}},
             {"metadata": {}},
-            {"source_type": "neo4j"},  # metadata 없음
+            {"source_type": "neo4j"},  # no metadata
         ]
 
         with patch("app.routes.chat_routes._load_page_image", new=AsyncMock(return_value=b"PNG")):
@@ -137,7 +137,7 @@ class TestCollectPageImages:
 
     @pytest.mark.asyncio
     async def test_skips_failed_image_loads(self):
-        """이미지 로드 실패(None 반환) 청크는 결과에서 제외한다."""
+        """Chunks whose image fails to load (returns None) are excluded from the result."""
         from app.routes.chat_routes import _collect_page_images
 
         chunks = [
@@ -148,7 +148,7 @@ class TestCollectPageImages:
         async def mock_load(path):
             if "page_1" in path:
                 return b"PNG"
-            return None  # page_2 로드 실패
+            return None  # page_2 fails to load
 
         with patch("app.routes.chat_routes._load_page_image", new=mock_load):
             result = await _collect_page_images(chunks)
@@ -157,7 +157,7 @@ class TestCollectPageImages:
 
     @pytest.mark.asyncio
     async def test_returns_empty_list_for_empty_chunks(self):
-        """청크가 없으면 빈 리스트를 반환한다."""
+        """Returns an empty list if there are no chunks."""
         from app.routes.chat_routes import _collect_page_images
 
         result = await _collect_page_images([])
@@ -165,15 +165,15 @@ class TestCollectPageImages:
 
 
 # ---------------------------------------------------------------------------
-# C-3: _generate_answer 멀티모달 확장
+# C-3: multimodal extension of _generate_answer
 # ---------------------------------------------------------------------------
 
 class TestGenerateAnswerMultimodal:
-    """_generate_answer()가 page_images를 받아 Gemini 멀티모달로 호출한다."""
+    """_generate_answer() accepts page_images and calls Gemini in multimodal mode."""
 
     @pytest.mark.asyncio
     async def test_signature_accepts_page_images_param(self):
-        """_generate_answer가 page_images 파라미터를 받는다."""
+        """_generate_answer accepts the page_images parameter."""
         import inspect
         from app.routes.chat_routes import _generate_answer
 
@@ -183,7 +183,7 @@ class TestGenerateAnswerMultimodal:
 
     @pytest.mark.asyncio
     async def test_page_images_defaults_to_empty_list(self):
-        """page_images 기본값은 빈 리스트다 (하위 호환)."""
+        """page_images defaults to an empty list (backward compatible)."""
         import inspect
         from app.routes.chat_routes import _generate_answer
 
@@ -194,7 +194,7 @@ class TestGenerateAnswerMultimodal:
 
     @pytest.mark.asyncio
     async def test_mock_llm_returns_string_with_images(self):
-        """USE_MOCK_LLM=true이면 page_images가 있어도 문자열 반환."""
+        """With USE_MOCK_LLM=true, returns a string even if page_images is given."""
         from app.routes.chat_routes import _generate_answer
 
         with patch("app.routes.chat_routes._USE_MOCK_LLM", True):
@@ -208,7 +208,7 @@ class TestGenerateAnswerMultimodal:
 
     @pytest.mark.asyncio
     async def test_gemini_called_with_image_parts_when_images_provided(self):
-        """page_images가 있으면 Gemini HumanMessage에 이미지 파트가 포함된다."""
+        """If page_images is given, the Gemini HumanMessage includes image parts."""
         from app.routes.chat_routes import _generate_answer
 
         captured_messages = []
@@ -234,13 +234,13 @@ class TestGenerateAnswerMultimodal:
         assert result == "Gemini 멀티모달 답변"
         call_args = mock_llm.ainvoke.call_args[0][0]
         human_message = call_args[-1]
-        # HumanMessage content가 list (text + image_url 파트)여야 함
+        # HumanMessage content must be a list (text + image_url parts)
         assert isinstance(human_message.content, list), \
             "HumanMessage content must be a list when images are provided"
 
     @pytest.mark.asyncio
     async def test_gemini_called_text_only_when_no_images(self):
-        """page_images가 없으면 기존 텍스트 전용 호출을 유지한다."""
+        """Without page_images, keeps the existing text-only call."""
         from app.routes.chat_routes import _generate_answer
 
         mock_llm = MagicMock()
@@ -255,21 +255,21 @@ class TestGenerateAnswerMultimodal:
         assert result == "텍스트 전용 답변"
         call_args = mock_llm.ainvoke.call_args[0][0]
         human_message = call_args[-1]
-        # 이미지 없으면 content가 문자열
+        # Without images, content is a string
         assert isinstance(human_message.content, str), \
             "HumanMessage content must be str when no images"
 
 
 # ---------------------------------------------------------------------------
-# C-4: chat 엔드포인트 연결
+# C-4: connect the chat endpoint
 # ---------------------------------------------------------------------------
 
 class TestChatEndpointMultimodal:
-    """chat 엔드포인트가 _collect_page_images → _generate_answer를 연결한다."""
+    """The chat endpoint connects _collect_page_images → _generate_answer."""
 
     @pytest.mark.asyncio
     async def test_collect_page_images_called_with_raw_chunks(self):
-        """chat 핸들러가 raw_chunks로 _collect_page_images를 호출한다."""
+        """The chat handler calls _collect_page_images with raw_chunks."""
         from app.routes.chat_routes import chat, ChatRequest
 
         fake_chunks = [
@@ -301,7 +301,7 @@ class TestChatEndpointMultimodal:
 
     @pytest.mark.asyncio
     async def test_generate_answer_called_with_page_images(self):
-        """chat 핸들러가 _generate_answer에 page_images를 전달한다."""
+        """The chat handler passes page_images to _generate_answer."""
         from app.routes.chat_routes import chat, ChatRequest
 
         fake_chunks = [{"chunk_id": "c1", "content": "내용", "score": 0.9,

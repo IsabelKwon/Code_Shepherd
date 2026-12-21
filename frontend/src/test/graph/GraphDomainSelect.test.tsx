@@ -4,18 +4,18 @@ import { describe, it, expect, vi } from "vitest";
 import { GraphDomainSelect } from "@/components/GraphDomainSelect";
 
 describe("GraphDomainSelect", () => {
-  it("전체/security/performance/both 옵션을 렌더링", () => {
+  it("renders the All/security/performance/both options", () => {
     // Arrange / Act
     render(<GraphDomainSelect value="all" onChange={vi.fn()} />);
 
     // Assert
-    expect(screen.getByRole("option", { name: "전체" })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "All" })).toBeInTheDocument();
     expect(screen.getByRole("option", { name: "security" })).toBeInTheDocument();
     expect(screen.getByRole("option", { name: "performance" })).toBeInTheDocument();
     // expect(screen.getByRole("option", { name: "both" })).toBeInTheDocument();
   });
 
-  it("값을 변경하면 onChange가 새 도메인으로 호출됨", async () => {
+  it("calls onChange with the new domain when the value changes", async () => {
     // Arrange
     const onChange = vi.fn();
     render(<GraphDomainSelect value="all" onChange={onChange} />);

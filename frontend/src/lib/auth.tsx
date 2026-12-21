@@ -1,5 +1,5 @@
 /**
- * 인증 컨텍스트 — 현재 사용자 정보, 로그인/로그아웃 핸들러 제공.
+ * Auth context — provides current user info and login/logout handlers.
  */
 
 import React, {
@@ -25,9 +25,9 @@ interface AuthContextValue {
   user: User | null;
   isLoading: boolean;
   isAuthenticated: boolean;
-  /** OAuth 콜백 후 토큰 저장 + /auth/me 로 사용자 상태 동기화 */
+  /** Save the token after the OAuth callback + sync the user state through /auth/me */
   completeLogin: (accessToken: string, refreshToken: string) => Promise<void>;
-  /** localStorage 토큰으로 사용자 상태만 다시 로드 */
+  /** Reload only the user state from the localStorage token */
   reloadUser: () => Promise<void>;
   logout: () => Promise<void>;
 }

@@ -1,4 +1,4 @@
-"""tests/test_documents.py — 문서 중복 검사 + 메타데이터 학습 엔드포인트 테스트."""
+"""tests/test_documents.py — document duplicate check + metadata learning endpoint tests."""
 
 from __future__ import annotations
 
@@ -52,7 +52,7 @@ class TestCheckDuplicate:
 
     @patch("app.api.documents.asyncpg.connect", new_callable=AsyncMock)
     def test_returns_not_duplicate_for_failed_document(self, mock_connect):
-        """state가 COMMITTED가 아니면(FAILED 등) 재파이프라인을 허용한다."""
+        """Allows the pipeline to run again if state is not COMMITTED (FAILED etc.)."""
         # Arrange
         conn = AsyncMock()
         conn.fetchrow = AsyncMock(
@@ -134,7 +134,7 @@ class TestResumeMetadata:
     def test_resume_with_framework_updates_document_and_resumes_pipeline(
         self, mock_connect, mock_resume
     ):
-        """프레임워크를 입력하면 knowledge_documents 갱신 후 파이프라인 재개."""
+        """When a framework is entered, updates knowledge_documents and resumes the pipeline."""
         # Arrange
         conn = AsyncMock()
         conn.execute = AsyncMock()
@@ -171,7 +171,7 @@ class TestResumeMetadata:
     def test_resume_without_framework_skips_db_update_and_uses_empty_values(
         self, mock_connect, mock_resume
     ):
-        """프레임워크를 입력하지 않고 skip하면 빈 값으로 파이프라인을 재개한다."""
+        """When skipped without entering a framework, resumes the pipeline with empty values."""
         # Arrange
         conn = AsyncMock()
         conn.execute = AsyncMock()

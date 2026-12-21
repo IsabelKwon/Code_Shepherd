@@ -5,27 +5,27 @@ export interface LayoutPosition {
   y: number;
 }
 
-// ── 상수 ─────────────────────────────────────────────────────────────────────
+// ── Constants ─────────────────────────────────────────────────────────────────────
 
 const LAYER_ORDER: GraphLayer[] = ["L1", "L2", "L3", "L4"];
 
-const LAYER_HEIGHT      = 220;   // 레이어 간 수직 간격
-const ROOT_SPACING      = 360;   // L1 루트 노드 간격
-const CHILD_SPACING     = 90;    // 자식 노드 기본 수평 간격
-const STAGGER_OFFSET    = 30;    // 단일 행 교번 Y 오프셋
+const LAYER_HEIGHT      = 220;   // vertical spacing between layers
+const ROOT_SPACING      = 360;   // spacing between L1 root nodes
+const CHILD_SPACING     = 90;    // default horizontal spacing of child nodes
+const STAGGER_OFFSET    = 30;    // alternating Y offset in a single row
 
-// Two-tier: 노드가 TWO_TIER_THRESHOLD 초과이면 두 줄로 배치
+// Two-tier: place nodes in two rows above TWO_TIER_THRESHOLD
 const TWO_TIER_THRESHOLD = 7;
-const TWO_TIER_GAP       = 85;   // 두 번째 행 추가 Y 오프셋
+const TWO_TIER_GAP       = 85;   // extra Y offset for the second row
 
-// Cluster: 노드가 CLUSTER_THRESHOLD 초과이면 클러스터 분산 배치
+// Cluster: spread nodes into clusters above CLUSTER_THRESHOLD
 const CLUSTER_THRESHOLD  = 20;
 const CLUSTER_SIZE       = 8;
 const CLUSTER_SPACING    = 310;
 
-// 최소 거리 제약
-const MIN_NODE_DIST  = 68;   // 같은 Y 밴드 내 최소 X 거리
-const DIST_PASSES    = 10;   // pushout 반복 횟수
+// Minimum distance constraint
+const MIN_NODE_DIST  = 68;   // minimum X distance within the same Y band
+const DIST_PASSES    = 10;   // number of pushout passes
 
 function layerDepth(layer?: GraphLayer): number {
   const index = LAYER_ORDER.indexOf(layer ?? "L2");
@@ -33,8 +33,8 @@ function layerDepth(layer?: GraphLayer): number {
 }
 
 /**
- * 단일 행 staggered 배치 — 자식 수 ≤ TWO_TIER_THRESHOLD 에 사용.
- * 홀수/짝수 인덱스를 ±STAGGER_OFFSET 으로 교번 배치한다.
+ * Single-row staggered layout — used when the child count ≤ TWO_TIER_THRESHOLD.
+ * Alternates odd/even indexes by ±STAGGER_OFFSET.
  */
 function layoutSingleTier(
   centerX: number,
@@ -51,12 +51,12 @@ function layoutSingleTier(
 }
 
 /**
- * Two-tier bipartite 배치 — TWO_TIER_THRESHOLD < 자식 수 ≤ CLUSTER_THRESHOLD.
+ * Two-tier bipartite layout — TWO_TIER_THRESHOLD < child count ≤ CLUSTER_THRESHOLD.
  *
- * 짝수 인덱스(0,2,4…) → Tier 1 (baseY)
- * 홀수 인덱스(1,3,5…) → Tier 2 (baseY + TWO_TIER_GAP), X를 half-step 오프셋
+ * Even indexes(0,2,4…) → Tier 1 (baseY)
+ * Odd indexes(1,3,5…) → Tier 2 (baseY + TWO_TIER_GAP), X offset by a half step
  *
- * 시각적 결과:
+ * Visual result:
  *   Tier 1:  O     O     O     O
  *   Tier 2:     O     O     O
  */
@@ -87,8 +87,8 @@ function layoutTwoTier(
 }
 
 /**
- * Cluster + Two-tier 혼합 배치 — 자식 수 > CLUSTER_THRESHOLD.
- * 소그룹(클러스터)마다 Two-tier 배치를 적용한다.
+ * Cluster + Two-tier mixed layout — child count > CLUSTER_THRESHOLD.
+ * Applies the two-tier layout to each small group (cluster).
  */
 function layoutClustered(
   centerX: number,
@@ -107,8 +107,8 @@ function layoutClustered(
 }
 
 /**
- * 같은 Y 밴드(±threshold px) 안에 있는 노드들 사이의 최소 X 거리를 보장한다.
- * X 기준 정렬 후 인접 노드를 pushout 하는 방식으로 DIST_PASSES 회 반복한다.
+ * Guarantees a minimum X distance between nodes in the same Y band (±threshold px).
+ * Sorts by X, then pushes adjacent nodes apart, repeating DIST_PASSES times.
  */
 function applyMinDistanceConstraint(
   nodes: GraphNode[],
@@ -152,12 +152,12 @@ function applyMinDistanceConstraint(
 }
 
 /**
- * 노드의 layer(깊이)와 edges 부모-자식 관계를 바탕으로 계층형 좌표를 계산한다.
+ * Computes hierarchical coordinates from each node's layer (depth) and the parent-child relationships in edges.
  *
- * - 자식 수 ≤ TWO_TIER_THRESHOLD   → 단일 행 staggered 배치
- * - 자식 수 ≤ CLUSTER_THRESHOLD    → Two-tier bipartite 배치
- * - 자식 수 > CLUSTER_THRESHOLD    → Cluster + Two-tier 혼합 배치
- * - 이후 최소 거리 제약(pushout) 적용으로 겹침 제거
+ * - child count ≤ TWO_TIER_THRESHOLD   → single-row staggered layout
+ * - child count ≤ CLUSTER_THRESHOLD    → two-tier bipartite layout
+ * - child count > CLUSTER_THRESHOLD    → Cluster + Two-tier mixed layout
+ * - then applies the minimum distance constraint (pushout) to remove overlaps
  */
 export function computeHierarchicalLayout(
   nodes: GraphNode[],
@@ -190,7 +190,7 @@ export function computeHierarchicalLayout(
   const minDepth = Math.min(...depths);
   const maxDepth = Math.max(...depths);
 
-  // L1 루트 배치
+  // Place L1 roots
   const roots = nodes.filter((n) => layerDepth(n.layer) === minDepth);
   roots.forEach((root, i) => {
     positions.set(root.id, {
@@ -199,7 +199,7 @@ export function computeHierarchicalLayout(
     });
   });
 
-  // 각 depth → 자식 배치 (미배치 노드만)
+  // Each depth → place children (only nodes not yet placed)
   for (let depth = minDepth; depth < maxDepth; depth++) {
     const parents = nodes.filter(
       (n) => layerDepth(n.layer) === depth && positions.has(n.id)
@@ -222,7 +222,7 @@ export function computeHierarchicalLayout(
     }
   }
 
-  // 고아 노드 배치
+  // Place orphan nodes
   let orphanIndex = 0;
   for (const n of nodes) {
     if (positions.has(n.id)) continue;
@@ -232,7 +232,7 @@ export function computeHierarchicalLayout(
     orphanIndex += 1;
   }
 
-  // 최소 거리 제약 (pushout)
+  // Minimum distance constraint (pushout)
   applyMinDistanceConstraint(nodes, positions);
 
   return positions;

@@ -8,9 +8,9 @@ _YOUTUBE_SEARCH_URL = "https://www.googleapis.com/youtube/v3/search"
 
 
 async def search_one(query: str) -> dict | None:
-    """YouTube Data API v3에서 쿼리 최상위 결과 1개를 반환한다.
+    """Returns the top result for a query from the YouTube Data API v3.
 
-    YOUTUBE_API_KEY 환경변수가 없으면 None을 반환한다.
+    Returns None if the YOUTUBE_API_KEY environment variable is missing.
     """
     api_key = os.getenv("YOUTUBE_API_KEY")
     if not api_key:

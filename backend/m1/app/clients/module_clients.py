@@ -1,4 +1,4 @@
-"""하위 모듈 httpx async 클라이언트 — 호출만, 결과 가공 없음."""
+"""httpx async client for downstream modules — only makes calls, does not process results."""
 
 from __future__ import annotations
 
@@ -25,7 +25,7 @@ logger = get_logger(__name__)
 
 
 async def call_m0_ingest(payload: M0IngestRequest) -> M0IngestResponse:
-    """m0 /ingest 호출."""
+    """Calls m0 /ingest."""
     settings = get_settings()
     start = time.monotonic()
     async with httpx.AsyncClient() as client:
@@ -49,7 +49,7 @@ async def call_m0_ingest(payload: M0IngestRequest) -> M0IngestResponse:
 
 
 async def call_m2_analyze_static(payload: M2AnalyzeRequest) -> M2AnalyzeResponse:
-    """m2 /analyze/static 호출."""
+    """Calls m2 /analyze/static."""
     settings = get_settings()
     start = time.monotonic()
     async with httpx.AsyncClient() as client:
@@ -73,7 +73,7 @@ async def call_m2_analyze_static(payload: M2AnalyzeRequest) -> M2AnalyzeResponse
 
 
 async def call_m2_analyze_security(payload: M2AnalyzeRequest) -> M2AnalyzeResponse:
-    """m2 /analyze/security 호출."""
+    """Calls m2 /analyze/security."""
     settings = get_settings()
     start = time.monotonic()
     async with httpx.AsyncClient() as client:
@@ -97,7 +97,7 @@ async def call_m2_analyze_security(payload: M2AnalyzeRequest) -> M2AnalyzeRespon
 
 
 async def call_m3_verify_tests(payload: M3VerifyRequest) -> M3VerifyResponse:
-    """m3 /verify/tests 호출."""
+    """Calls m3 /verify/tests."""
     settings = get_settings()
     start = time.monotonic()
     async with httpx.AsyncClient() as client:
@@ -121,7 +121,7 @@ async def call_m3_verify_tests(payload: M3VerifyRequest) -> M3VerifyResponse:
 
 
 async def call_m3_analyze_performance(payload: M3VerifyRequest) -> M3VerifyResponse:
-    """m3 /analyze/performance 호출."""
+    """Calls m3 /analyze/performance."""
     settings = get_settings()
     start = time.monotonic()
     async with httpx.AsyncClient() as client:
@@ -145,7 +145,7 @@ async def call_m3_analyze_performance(payload: M3VerifyRequest) -> M3VerifyRespo
 
 
 async def call_m3_review(payload: M3ReviewRequest) -> M3ReviewResponse:
-    """m3 /review 호출 — 4결과 집계→판정→코멘트 게시→저장. (코멘트·판정은 m3 소유)"""
+    """Calls m3 /review — aggregates 4 results → verdict → posts the comment → saves. (m3 owns the comment and verdict)"""
     settings = get_settings()
     start = time.monotonic()
     async with httpx.AsyncClient() as client:
@@ -169,7 +169,7 @@ async def call_m3_review(payload: M3ReviewRequest) -> M3ReviewResponse:
 
 
 async def call_m4_evaluate(payload: M4EvaluateRequest) -> M4EvaluateResponse:
-    """m4 /evaluate 호출."""
+    """Calls m4 /evaluate."""
     settings = get_settings()
     start = time.monotonic()
     async with httpx.AsyncClient() as client:

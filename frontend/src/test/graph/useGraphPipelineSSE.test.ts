@@ -36,7 +36,7 @@ describe("useGraphPipelineSSE", () => {
     vi.clearAllMocks();
   });
 
-  it("sessionId가 null이면 EventSource 생성하지 않음", () => {
+  it("does not create an EventSource when sessionId is null", () => {
     // Arrange / Act
     const { result } = renderHook(() =>
       useGraphPipelineSSE({
@@ -51,7 +51,7 @@ describe("useGraphPipelineSSE", () => {
     expect(MockEventSource.instance).toBeUndefined();
   });
 
-  it("step_update 이벤트 수신 시 stepStatuses 업데이트", async () => {
+  it("updates stepStatuses on a step_update event", async () => {
     // Arrange
     const { result } = renderHook(() =>
       useGraphPipelineSSE({
@@ -71,7 +71,7 @@ describe("useGraphPipelineSSE", () => {
     });
   });
 
-  it("log 이벤트 수신 시 onLog 콜백 호출", async () => {
+  it("calls the onLog callback on a log event", async () => {
     // Arrange
     const onLog = vi.fn();
     renderHook(() =>
@@ -84,15 +84,15 @@ describe("useGraphPipelineSSE", () => {
     );
     // Act
     act(() => {
-      MockEventSource.instance.emit({ type: "log", agent: "Crawler", message: "크롤링 시작" });
+      MockEventSource.instance.emit({ type: "log", agent: "Crawler", message: "Crawling started" });
     });
     // Assert
     await waitFor(() => {
-      expect(onLog).toHaveBeenCalledWith(expect.stringContaining("크롤링 시작"));
+      expect(onLog).toHaveBeenCalledWith(expect.stringContaining("Crawling started"));
     });
   });
 
-  it("finished 이벤트 수신 시 onFinished 호출 후 EventSource close", async () => {
+  it("calls onFinished and then closes the EventSource on a finished event", async () => {
     // Arrange
     const onFinished = vi.fn();
     renderHook(() =>
@@ -114,7 +114,7 @@ describe("useGraphPipelineSSE", () => {
     });
   });
 
-  it("metadata_required 이벤트 수신 시 onMetadataRequired 콜백에 doc_id/url/suggestions 전달", async () => {
+  it("passes doc_id/url/suggestions to the onMetadataRequired callback on a metadata_required event", async () => {
     // Arrange
     const onMetadataRequired = vi.fn();
     renderHook(() =>
@@ -145,7 +145,7 @@ describe("useGraphPipelineSSE", () => {
     });
   });
 
-  it("step_update SKIPPED 이벤트 수신 시 onSkipped 콜백에 reason 전달", async () => {
+  it("passes reason to the onSkipped callback on a step_update SKIPPED event", async () => {
     // Arrange
     const onSkipped = vi.fn();
     const { result } = renderHook(() =>
@@ -163,19 +163,19 @@ describe("useGraphPipelineSSE", () => {
         type: "step_update",
         agent: "Prescan",
         status: "SKIPPED",
-        reason: "이미 처리된 문서입니다 (doc_id=doc_dup123, state=COMMITTED) - 파이프라인을 건너뜁니다.",
+        reason: "Document already processed (doc_id=doc_dup123, state=COMMITTED) - skipping the pipeline.",
       });
     });
     // Assert
     await waitFor(() => {
       expect(result.current.stepStatuses.Input).toBe("PENDING");
       expect(onSkipped).toHaveBeenCalledWith(
-        "이미 처리된 문서입니다 (doc_id=doc_dup123, state=COMMITTED) - 파이프라인을 건너뜁니다."
+        "Document already processed (doc_id=doc_dup123, state=COMMITTED) - skipping the pipeline."
       );
     });
   });
 
-  it("step_update FAILED 이벤트 수신 시 stepStatuses를 FAILED로 갱신하고 onStepFailed에 step/reason 전달", async () => {
+  it("sets stepStatuses to FAILED and passes step/reason to onStepFailed on a step_update FAILED event", async () => {
     // Arrange
     const onStepFailed = vi.fn();
     const { result } = renderHook(() =>
@@ -193,7 +193,7 @@ describe("useGraphPipelineSSE", () => {
         type: "step_update",
         step: "Extractor",
         status: "FAILED",
-        reason: "해당 페이지의 본문에서 분석 가능한 핵심 개념(안티패턴/약점)을 찾지 못했습니다.",
+        reason: "No analyzable key concept (anti-pattern/weakness) was found in the page body.",
       });
     });
     // Assert
@@ -201,7 +201,7 @@ describe("useGraphPipelineSSE", () => {
       expect(result.current.stepStatuses.Extractor).toBe("FAILED");
       expect(onStepFailed).toHaveBeenCalledWith(
         "Extractor",
-        "해당 페이지의 본문에서 분석 가능한 핵심 개념(안티패턴/약점)을 찾지 못했습니다."
+        "No analyzable key concept (anti-pattern/weakness) was found in the page body."
       );
     });
   });

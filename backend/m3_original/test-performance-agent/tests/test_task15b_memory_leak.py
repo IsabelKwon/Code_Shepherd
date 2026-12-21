@@ -1,12 +1,12 @@
-"""Task 15b — memory_leak.py TDD 테스트.
+"""Task 15b — memory_leak.py TDD tests.
 
-AST 후보 탐지 + LLM 교차검증:
-  AST: open() 단독 호출, 전역 list 무한 append
-  LLM: 후보 교차검증 → confidence < 0.7 제외
-  키 없으면: AST 후보 그대로 → [heuristic] 접두사
+AST candidate detection + LLM cross-check:
+  AST: standalone open() call, endless append to a global list
+  LLM: cross-checks candidates → drops confidence < 0.7
+  Without a key: AST candidates as-is → [heuristic] prefix
 
-긍정 케이스 (잡아야 함) : 4개
-부정 케이스 (잡으면 안 됨) : 5개  ← 긍정 못지않게 많아야 함 (PRD §5.4)
+Positive cases (must be caught): 4
+Negative cases (must not be caught): 5  ← should be as many as the positives (PRD §5.4)
 """
 import textwrap
 from unittest.mock import patch
@@ -29,11 +29,11 @@ def _write_and_detect(tmp_path, code: str):
 
 
 # ════════════════════════════════════════════
-# 긍정 케이스 (4개)
+# Positive cases (4)
 # ════════════════════════════════════════════
 
 def test_standalone_open_heuristic_issue(tmp_path, monkeypatch):
-    """open() 단독 호출(with/대입 없음) → PERF-003, [heuristic] 접두사."""
+    """Standalone open() call (no with/assignment) → PERF-003, [heuristic] prefix."""
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
@@ -47,7 +47,7 @@ def test_standalone_open_heuristic_issue(tmp_path, monkeypatch):
 
 
 def test_global_list_append_heuristic_issue(tmp_path, monkeypatch):
-    """전역 list에 함수 내부에서 append → PERF-003, [heuristic] 접두사."""
+    """Appending to a global list inside a function → PERF-003, [heuristic] prefix."""
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
@@ -63,7 +63,7 @@ def test_global_list_append_heuristic_issue(tmp_path, monkeypatch):
 
 
 def test_llm_confirms_leak_issue(tmp_path, monkeypatch):
-    """LLM이 누수 확인 (confidence >= 0.7) → PERF-003, [heuristic] 없음."""
+    """The LLM confirms the leak (confidence >= 0.7) → PERF-003, no [heuristic]."""
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test-key")
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
@@ -82,7 +82,7 @@ def test_llm_confirms_leak_issue(tmp_path, monkeypatch):
 
 
 def test_multiple_standalone_opens_multiple_issues(tmp_path, monkeypatch):
-    """open() 단독 호출 2회 → 2개 이슈 (각각 다른 줄)."""
+    """2 standalone open() calls → 2 issues (on different lines)."""
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
@@ -95,11 +95,11 @@ def test_multiple_standalone_opens_multiple_issues(tmp_path, monkeypatch):
 
 
 # ════════════════════════════════════════════
-# 부정 케이스 — 잡으면 안 됨 (5개)
+# Negative cases — must not be caught (5)
 # ════════════════════════════════════════════
 
 def test_with_open_zero_issues(tmp_path, monkeypatch):
-    """with open() → 0 issue (파일이 자동으로 닫힘)."""
+    """with open() → 0 issue (the file is closed automatically)."""
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
@@ -111,7 +111,7 @@ def test_with_open_zero_issues(tmp_path, monkeypatch):
 
 
 def test_assigned_open_zero_issues(tmp_path, monkeypatch):
-    """fh = open(...) → 0 issue (대입됨, 닫기 가능)."""
+    """fh = open(...) → 0 issue (assigned, so it can be closed)."""
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
@@ -124,7 +124,7 @@ def test_assigned_open_zero_issues(tmp_path, monkeypatch):
 
 
 def test_local_list_append_zero_issues(tmp_path, monkeypatch):
-    """로컬 list append (함수 내부 지역 변수) → 0 issue."""
+    """Append to a local list (local variable inside a function) → 0 issue."""
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
@@ -139,7 +139,7 @@ def test_local_list_append_zero_issues(tmp_path, monkeypatch):
 
 
 def test_llm_low_confidence_zero_issues(tmp_path, monkeypatch):
-    """LLM confidence < 0.7 → 오탐 제거 → 0 issue."""
+    """LLM confidence < 0.7 → false positive removed → 0 issue."""
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test-key")
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     monkeypatch.delenv("GOOGLE_API_KEY", raising=False)

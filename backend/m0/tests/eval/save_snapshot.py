@@ -1,12 +1,12 @@
 """
-KMS 파이프라인 평가 스냅샷 저장 스크립트
+KMS pipeline evaluation snapshot script
 
-run_eval.py가 생성한 report.json을 읽어 metrics_history.json에 누적 저장한다.
-동시에 results/{label}_metrics.json으로 포트폴리오용 독립 파일도 저장한다.
+Reads the report.json produced by run_eval.py and appends it to metrics_history.json.
+Also saves a standalone file for the portfolio as results/{label}_metrics.json.
 
-사용법:
+Usage:
     uv run python tests/eval/save_snapshot.py --label baseline
-    uv run python tests/eval/save_snapshot.py --label improved_v1 --note "Stage 2 수정"
+    uv run python tests/eval/save_snapshot.py --label improved_v1 --note "Stage 2 fix"
     uv run python tests/eval/save_snapshot.py --label improved_v2 --overwrite
 """
 
@@ -44,7 +44,7 @@ def _git_info() -> dict:
 
 
 def _extract_metrics(report: dict) -> dict:
-    """report.json에서 핵심 KPI를 평탄화해 반환한다."""
+    """Flatten the key KPIs in report.json and return them."""
     auto    = report.get("automation", {})
     acc     = report.get("accuracy", {})
     timing  = report.get("reliability", {}).get("timing", {})
@@ -159,7 +159,7 @@ def main() -> None:
 
     if not args.report.exists():
         logger.error(
-            "report.json 없음: %s  →  먼저 run_eval.py를 실행하세요",
+            "report.json not found: %s  →  run run_eval.py first",
             args.report,
         )
         sys.exit(1)
@@ -167,24 +167,24 @@ def main() -> None:
     report   = json.loads(args.report.read_text(encoding="utf-8"))
     snapshot = build_snapshot(args.label, report, args.note, args.dataset_version)
 
-    # 누적 히스토리 업데이트
+    # Update the cumulative history
     history = load_history()
     if args.overwrite:
         removed = sum(1 for h in history if h.get("label") == args.label)
         history = [h for h in history if h.get("label") != args.label]
         if removed:
-            logger.info("기존 '%s' 항목 %d개 교체", args.label, removed)
+            logger.info("Replaced existing '%s' entries: %d", args.label, removed)
     history.append(snapshot)
     save_history(history)
-    logger.info("metrics_history.json 업데이트 → 총 %d개 항목", len(history))
+    logger.info("metrics_history.json updated → %d entries in total", len(history))
 
-    # 포트폴리오용 독립 파일 저장
+    # Save the standalone portfolio file
     standalone = RESULTS_DIR / f"{args.label}_metrics.json"
     standalone.write_text(
         json.dumps(snapshot, ensure_ascii=False, indent=2),
         encoding="utf-8",
     )
-    logger.info("독립 파일 저장: %s", standalone)
+    logger.info("Standalone file saved: %s", standalone)
 
     _print_summary(snapshot)
 

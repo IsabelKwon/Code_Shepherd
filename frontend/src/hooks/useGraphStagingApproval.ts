@@ -26,7 +26,7 @@ export function useGraphStagingApproval({ sessionId, onToast }: UseGraphStagingA
       setStagingItems(stagingRes.data.items);
       setDiff(diffRes.data);
     } catch {
-      onToast("error", "스테이징 데이터를 불러오지 못했습니다.");
+      onToast("error", "Failed to load the staging data.");
     }
   }, [sessionId, onToast]);
 
@@ -39,13 +39,13 @@ export function useGraphStagingApproval({ sessionId, onToast }: UseGraphStagingA
     );
     try {
       await graphPipelineApi.approveAll(sessionId);
-      onToast("success", "전체 승인 완료");
+      onToast("success", "All approved");
     } catch (err) {
       setStagingItems(snapshot);
       if (axios.isAxiosError(err) && err.response?.status === 409) {
-        onToast("warning", "다른 사용자가 처리 중입니다. 잠시 후 다시 시도해 주세요.");
+        onToast("warning", "Another user is processing this. Please try again shortly.");
       } else {
-        onToast("error", "승인 처리에 실패했습니다.");
+        onToast("error", "Failed to approve.");
       }
     } finally {
       setIsLoading(false);
@@ -61,10 +61,10 @@ export function useGraphStagingApproval({ sessionId, onToast }: UseGraphStagingA
     );
     try {
       await graphPipelineApi.rejectAll(sessionId);
-      onToast("info", "전체 거부 완료");
+      onToast("info", "All rejected");
     } catch {
       setStagingItems(snapshot);
-      onToast("error", "거부 처리에 실패했습니다.");
+      onToast("error", "Failed to reject.");
     } finally {
       setIsLoading(false);
     }
@@ -79,13 +79,13 @@ export function useGraphStagingApproval({ sessionId, onToast }: UseGraphStagingA
     );
     try {
       await graphPipelineApi.approveSingle(stagingId);
-      onToast("success", "개념을 승인했습니다.");
+      onToast("success", "Concept approved.");
     } catch (err) {
       setStagingItems(snapshot);
       if (axios.isAxiosError(err) && err.response?.status === 409) {
-        onToast("warning", "다른 사용자가 처리 중입니다. 잠시 후 다시 시도해 주세요.");
+        onToast("warning", "Another user is processing this. Please try again shortly.");
       } else {
-        onToast("error", "승인 처리에 실패했습니다.");
+        onToast("error", "Failed to approve.");
       }
     }
   }, [stagingItems, onToast]);
@@ -99,13 +99,13 @@ export function useGraphStagingApproval({ sessionId, onToast }: UseGraphStagingA
     );
     try {
       await graphPipelineApi.rejectSingle(stagingId);
-      onToast("info", "개념을 거부했습니다.");
+      onToast("info", "Concept rejected.");
     } catch (err) {
       setStagingItems(snapshot);
       if (axios.isAxiosError(err) && err.response?.status === 409) {
-        onToast("warning", "다른 사용자가 처리 중입니다. 잠시 후 다시 시도해 주세요.");
+        onToast("warning", "Another user is processing this. Please try again shortly.");
       } else {
-        onToast("error", "거부 처리에 실패했습니다.");
+        onToast("error", "Failed to reject.");
       }
     }
   }, [stagingItems, onToast]);
@@ -120,14 +120,14 @@ export function useGraphStagingApproval({ sessionId, onToast }: UseGraphStagingA
         const diffRes = await graphPipelineApi.getDiff(sessionId);
         setDiff(diffRes.data);
         if (diffRes.data.approved === 0) {
-          onToast("success", "그래프 적재가 완료되었습니다.");
+          onToast("success", "Saved to the graph.");
           return true;
         }
       }
-      onToast("error", "최종 적재 확인이 시간 초과되었습니다.");
+      onToast("error", "Timed out confirming the final save.");
       return false;
     } catch {
-      onToast("error", "최종 적재에 실패했습니다.");
+      onToast("error", "The final save failed.");
       return false;
     } finally {
       setIsLoading(false);

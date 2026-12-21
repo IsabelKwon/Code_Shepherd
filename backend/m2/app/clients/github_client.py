@@ -1,8 +1,8 @@
-"""GitHub diff fetch client — PR 웹훅이 준 diff_url에서 unified diff 본문을 가져온다.
+"""GitHub diff fetch client — fetches the unified diff body from the diff_url given by the PR webhook.
 
-GitHub PR 웹훅 payload에는 diff 본문이 없고 `diff_url`만 있다(기존 m1이 하던 fetch 역할).
-`GITHUB_TOKEN`이 있으면 인증 헤더를 붙인다(프라이빗 repo·rate limit).
-실패 시 None(graceful — 빈 diff면 decision이 skip 처리).
+The GitHub PR webhook payload has no diff body, only a `diff_url` (the fetch role m1 used to have).
+If `GITHUB_TOKEN` is set, an auth header is added (private repos, rate limit).
+None on failure (graceful — decision skips an empty diff).
 """
 
 from __future__ import annotations
@@ -11,11 +11,11 @@ import os
 
 import httpx
 
-_TIMEOUT = 30.0  # 초
+_TIMEOUT = 30.0  # seconds
 
 
 async def fetch_diff(diff_url: str) -> str | None:
-    """diff_url → unified diff 문자열. 실패 시 None."""
+    """diff_url → unified diff string. None on failure."""
     if not diff_url:
         return None
     headers = {"Accept": "application/vnd.github.v3.diff"}

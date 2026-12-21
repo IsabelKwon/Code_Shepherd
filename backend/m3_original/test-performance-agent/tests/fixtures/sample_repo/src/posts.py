@@ -1,4 +1,4 @@
-"""샘플 PR 코드 - 의도적 결함 포함 (N+1, O(n^2))."""
+"""Sample PR code - contains intentional defects (N+1, O(n^2))."""
 
 
 def get_posts(post_ids):

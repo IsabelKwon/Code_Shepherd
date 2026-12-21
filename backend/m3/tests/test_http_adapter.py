@@ -1,4 +1,4 @@
-"""http_adapter 단위테스트 — pipeline·GitHub API를 mock으로 격리."""
+"""http_adapter unit tests — pipeline and GitHub API isolated with mocks."""
 from __future__ import annotations
 
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -146,7 +146,7 @@ def test_post_review_rework(monkeypatch):
     assert body["verdict"] == "rework"
     assert body["comment_posted"] is True
     assert body["task_id"] == "test-task-001"
-    assert body["trace"] == fake_trace  # 옵셔널 trace 포함
+    assert body["trace"] == fake_trace  # Includes the optional trace
 
     g = client.get("/review/owner/repo/1")
     assert g.json()["trace"] == fake_trace
@@ -243,7 +243,7 @@ def test_get_review_found(monkeypatch):
 # ── _fetch_pr_author ──────────────────────────────────────────────────────────
 
 def test_fetch_pr_author_no_token(monkeypatch):
-    """GITHUB_TOKEN 없으면 HTTP 호출 없이 즉시 None 반환."""
+    """Without GITHUB_TOKEN, returns None immediately without an HTTP call."""
     import asyncio
     monkeypatch.delenv("GITHUB_TOKEN", raising=False)
     result = asyncio.run(_fetch_pr_author("owner", "repo", 1))
@@ -251,7 +251,7 @@ def test_fetch_pr_author_no_token(monkeypatch):
 
 
 def test_fetch_pr_author_api_error(monkeypatch):
-    """API 오류 시 None 반환 — 파이프라인 중단 없음."""
+    """Returns None on an API error — the pipeline does not stop."""
     import asyncio
     monkeypatch.setenv("GITHUB_TOKEN", "fake-token")
 
@@ -267,10 +267,10 @@ def test_fetch_pr_author_api_error(monkeypatch):
     assert result is None
 
 
-# ── POST /review: github_id + diff 전달 검증 ─────────────────────────────────
+# ── POST /review: checks that github_id + diff are passed ────────────────────
 
 def test_post_review_passes_github_id_to_db(monkeypatch):
-    """author fetch 결과가 insert_review_issues에 github_id·diff로 전달된다."""
+    """The author fetch result is passed to insert_review_issues as github_id, along with the diff."""
     violation_output = ReviewOutput(
         findings=[_make_violation()],
         comment_md="## 위반",
@@ -306,7 +306,7 @@ def test_post_review_passes_github_id_to_db(monkeypatch):
 
 
 def test_post_review_author_none_on_fetch_failure(monkeypatch):
-    """author fetch 실패(None) 시 github_id=None으로 계속 진행."""
+    """If the author fetch fails (None), continues with github_id=None."""
     clean_output = ReviewOutput(findings=[], comment_md="통과", gap_report=None)
 
     async def mock_fetch_diff(*_a, **_kw):

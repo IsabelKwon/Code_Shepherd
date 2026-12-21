@@ -1,4 +1,4 @@
-"""내부 API — m1 웹훅 → PR 적재."""
+"""Internal API — m1 webhook → PR ingestion."""
 
 from __future__ import annotations
 

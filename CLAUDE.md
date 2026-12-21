@@ -1,108 +1,108 @@
-# 팀 공통 개발 가이드라인
+# Team Development Guidelines
 
-**대상**: 전 모듈 담당자 (Module 0 ~ Module 5, FE)  
-**목적**: 협업 진입점 — 세부 규칙은 아래 참조 문서로 연결됩니다.
+**Audience**: owners of every module (Module 0 ~ Module 5, FE)  
+**Purpose**: entry point for collaboration — detailed rules are linked in the reference documents below.
 
-> **세부 Agent/Validation/Harness/Pydantic 규칙** → [`docs/GLOBAL_AGENT_RULE.md`](GLOBAL_AGENT_RULE.md)  
-> **LangGraph State 스키마** → [`docs/AGENT_STATE_SCHEMA.md`](AGENT_STATE_SCHEMA.md)  
-> **모듈 간 Output Contract** → [`docs/MODULE_CONTRACT.md`](MODULE_CONTRACT.md)  
-> **브랜치 구조 상세** → [`docs/branch-strategy.md`](branch-strategy.md)
+> **Detailed Agent/Validation/Harness/Pydantic rules** → [`docs/GLOBAL_AGENT_RULE.md`](GLOBAL_AGENT_RULE.md)  
+> **LangGraph state schema** → [`docs/AGENT_STATE_SCHEMA.md`](AGENT_STATE_SCHEMA.md)  
+> **Output Contract between modules** → [`docs/MODULE_CONTRACT.md`](MODULE_CONTRACT.md)  
+> **Branch structure in detail** → [`docs/branch-strategy.md`](branch-strategy.md)
 
 ---
 
-## 1. 브랜치 전략 (요약)
+## 1. Branch Strategy (Summary)
 
-| 브랜치 | 역할 |
+| Branch | Role |
 |--------|------|
-| `main` | 배포 브랜치 — 직접 push 금지 |
-| `dev` | 통합 개발 브랜치 — feature/* PR 대상 |
-| `feature/*` | 모듈별 개발 브랜치 |
+| `main` | Deployment branch — no direct push |
+| `dev` | Integration branch — target of feature/* PRs |
+| `feature/*` | Development branch for each module |
 
 ```text
-feature/{module}  →  PR  →  dev  →  (Week 5 통합)  →  main
+feature/{module}  →  PR  →  dev  →  (Week 5 integration)  →  main
 ```
 
 ---
 
-## 2. 개발 프로세스
+## 2. Development Process
 
-### PR 요건
+### PR Requirements
 
 ```text
-□ 단위 테스트 통과 (Mock 기반, 실 DB/LLM 없이)
-□ Output Contract 변경 시 → docs/MODULE_CONTRACT.md 업데이트 + 영향 모듈 공지
-□ src/common/state.py 변경 시 → PR description 명시 + 전 모듈 알림
-□ 최소 1명 코드 리뷰 승인
+□ Unit tests pass (mock-based, no real DB/LLM)
+□ Output Contract changed → update docs/MODULE_CONTRACT.md + notify affected modules
+□ src/common/state.py changed → state it in the PR description + notify all modules
+□ At least 1 code review approval
 ```
 
-### 절대 금지
+### Never Do
 
 ```text
-✗ main 직접 push
-✗ 다른 모듈 담당 파일 임의 수정
+✗ Push directly to main
+✗ Change files owned by another module without agreement
 ✗ --force push / --no-verify
-✗ 자동 머지 코드 (PR 최종 결정은 항상 사람이 한다)
+✗ Auto-merge code (a human always makes the final decision on a PR)
 ```
 
 ---
 
-## 3. 공통 개발 원칙
+## 3. Shared Development Principles
 
-- 모듈 간 직접 import 금지 — Output Contract JSON으로만 통신
-- Orchestrator(Module 1)가 호출 가능한 형태 유지
-- 모든 함수 시그니처에 타입 힌트 필수 (TypedDict 또는 Pydantic)
-- SQL은 파라미터 바인딩만 — f-string SQL 조합 금지
+- No direct imports between modules — communicate only through Output Contract JSON
+- Stay callable by the Orchestrator (Module 1)
+- Type hints are required on every function signature (TypedDict or Pydantic)
+- SQL uses parameter binding only — never build SQL with f-strings
 
-### 공통 반환 필드 (필수 포함)
+### Common Return Fields (Required)
 
 ```python
 {
-    "trace_id": "...",         # LangSmith trace와 연동
+    "trace_id": "...",         # linked to the LangSmith trace
     "status": "success | failed | pending | hitl_required",
-    "error_message": None      # 성공 시 None, 실패 시 문자열
+    "error_message": None      # None on success, a string on failure
 }
 ```
 
-> Agent 출력 전체 Contract → [`docs/GLOBAL_AGENT_RULE.md §4`](GLOBAL_AGENT_RULE.md)
+> Full agent output contract → [`docs/GLOBAL_AGENT_RULE.md §4`](GLOBAL_AGENT_RULE.md)
 
 ---
 
-## 4. Agent / Workflow / LLM Node / Tool 구분
+## 4. Agent / Workflow / LLM Node / Tool
 
-> **이미 정의됨** → [`docs/GLOBAL_AGENT_RULE.md §1`](GLOBAL_AGENT_RULE.md)
+> **Already defined** → [`docs/GLOBAL_AGENT_RULE.md §1`](GLOBAL_AGENT_RULE.md)
 
 ---
 
 ## 5. LangSmith + Harness
 
-> **이미 정의됨** → [`docs/GLOBAL_AGENT_RULE.md §7~8`](GLOBAL_AGENT_RULE.md)  
-> **빠른 시작** → [`docs/harness-guide.md`](harness-guide.md)
+> **Already defined** → [`docs/GLOBAL_AGENT_RULE.md §7~8`](GLOBAL_AGENT_RULE.md)  
+> **Quick start** → [`docs/harness-guide.md`](harness-guide.md)
 
-### LangSmith 프로젝트 네이밍 (요약)
+### LangSmith Project Naming (Summary)
 
 ```bash
-# 개발 중: 반드시 본인 GitHub ID 포함
+# During development: always include your GitHub ID
 LANGCHAIN_PROJECT=module{N}-{yourGitHubId}
 
-# 통합 주간 (Week 5)
+# Integration week (Week 5)
 LANGCHAIN_PROJECT=onboarding-platform-integrated
 ```
 
 ---
 
-## 6. Mock / 실제 LLM 전환
+## 6. Switching Between Mock and Real LLM
 
 ```bash
-USE_MOCK_LLM=true    # 개발 중 (실제 API 호출 없음)
-USE_MOCK_LLM=false   # 통합 테스트 / 데모
+USE_MOCK_LLM=true    # during development (no real API calls)
+USE_MOCK_LLM=false   # integration tests / demo
 ```
 
-코드 변경 없이 환경변수만으로 전환한다.
+Switch with the environment variable only, with no code changes.
 
-## 7. 모듈별 세부 스펙
+## 7. Detailed Specs per Module
 
-코딩 시작 전 현재 브랜치를 확인하고, 해당 스펙 문서를 먼저 읽는다.
+Before you start coding, check the current branch and read its spec document first.
 
-| 브랜치 | 읽어야 할 문서 |
+| Branch | Documents to read |
 |--------|--------------|
-| `feature/module4-curriculum` | [`backend/m4/BACKEND_SPEC.md`](backend/m4/BACKEND_SPEC.md) (백엔드) [`frontend/src/pages/learning/FRONTEND_SPEC.md`](frontend/src/pages/learning/FRONTEND_SPEC.md) (프론트) |
+| `feature/module4-curriculum` | [`backend/m4/BACKEND_SPEC.md`](backend/m4/BACKEND_SPEC.md) (backend) [`frontend/src/pages/learning/FRONTEND_SPEC.md`](frontend/src/pages/learning/FRONTEND_SPEC.md) (frontend) |

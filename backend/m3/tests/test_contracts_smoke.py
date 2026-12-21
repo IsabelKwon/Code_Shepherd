@@ -1,4 +1,4 @@
-"""contracts 스키마 스모크 테스트 — 계약이 import·검증 가능함을 보증 (전 세션 공용)."""
+"""contracts schema smoke tests — guarantees that the contract can be imported and validated (shared by all sessions)."""
 from __future__ import annotations
 
 import pytest

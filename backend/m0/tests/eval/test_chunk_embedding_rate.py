@@ -1,15 +1,15 @@
 """
-TDD Cycle 5: chunk_embedding_rate KPI 추가
+TDD Cycle 5: add the chunk_embedding_rate KPI
 
-문제:
-  - pgVector에 child chunk가 실제로 임베딩되었는지 평가 리포트에서 확인할 수 없음
-  - child_chunk_count (pipeline 추출 수) vs embedded_chunk_count (DB 저장 수) 비율
+Problem:
+  - The evaluation report cannot show whether child chunks were actually embedded in pgVector
+  - Ratio of child_chunk_count (extracted by the pipeline) vs embedded_chunk_count (stored in the DB)
 
-목표:
-  - compute_chunk_embedding_kpis() 추가
-  - PipelineResult에 child_chunk_count / embedded_chunk_count 필드 추가
-  - file mode proxy: stored + child_chunk_count 있으면 embedded = child_chunk_count
-  - 목표 임계값: ≥ 0.90
+Goal:
+  - Add compute_chunk_embedding_kpis()
+  - Add child_chunk_count / embedded_chunk_count fields to PipelineResult
+  - file mode proxy: if stored + child_chunk_count is present, embedded = child_chunk_count
+  - Target threshold: ≥ 0.90
 """
 
 import sys
@@ -43,10 +43,10 @@ def _make_result(
 
 
 class TestChunkEmbeddingRate:
-    """compute_chunk_embedding_kpis() 단위 테스트."""
+    """Unit tests for compute_chunk_embedding_kpis()."""
 
     def test_all_chunks_embedded_returns_1(self):
-        """모든 child chunk가 임베딩되면 rate = 1.0."""
+        """If every child chunk is embedded, rate = 1.0."""
         results = [
             _make_result("md_01", child_chunk_count=10, embedded_chunk_count=10),
             _make_result("md_02", child_chunk_count=5,  embedded_chunk_count=5),
@@ -55,7 +55,7 @@ class TestChunkEmbeddingRate:
         assert kpis["chunk_embedding_rate"] == pytest.approx(1.0)
 
     def test_partial_embedding_returns_correct_ratio(self):
-        """일부만 임베딩된 경우 전체 비율을 정확히 계산한다."""
+        """When only some are embedded, compute the overall ratio correctly."""
         results = [
             _make_result("md_01", child_chunk_count=10, embedded_chunk_count=9),
             _make_result("md_02", child_chunk_count=10, embedded_chunk_count=10),
@@ -65,7 +65,7 @@ class TestChunkEmbeddingRate:
         assert kpis["chunk_embedding_rate"] == pytest.approx(0.95)
 
     def test_stored_without_explicit_embedded_count_uses_child_as_proxy(self):
-        """stored 문서에 embedded_chunk_count 없으면 child_chunk_count를 proxy로 사용한다."""
+        """If a stored document has no embedded_chunk_count, use child_chunk_count as a proxy."""
         results = [_make_result("md_01", child_chunk_count=8, embedded_chunk_count=None)]
         kpis = compute_chunk_embedding_kpis(results)
         # proxy: stored → embedded = child_chunk_count
@@ -74,37 +74,37 @@ class TestChunkEmbeddingRate:
         assert kpis["total_embedded_chunks"] == 8
 
     def test_hitl_and_error_docs_excluded(self):
-        """hitl_pending / error 문서는 집계에서 제외된다."""
+        """hitl_pending / error documents are excluded from the aggregate."""
         results = [
             _make_result("md_01", child_chunk_count=10, embedded_chunk_count=10),
             _make_result("md_02", status="hitl_pending", child_chunk_count=8, embedded_chunk_count=8),
             _make_result("md_03", status="error", child_chunk_count=5, embedded_chunk_count=5),
         ]
         kpis = compute_chunk_embedding_kpis(results)
-        # stored = md_01만 → 10/10
+        # stored = md_01 only → 10/10
         assert kpis["chunk_embedding_rate"] == pytest.approx(1.0)
         assert kpis["total_child_chunks"] == 10
 
     def test_no_chunk_count_info_returns_not_available(self):
-        """chunk count 정보가 없으면 rate = None (N/A) 반환한다."""
+        """Without chunk count information, return rate = None (N/A)."""
         results = [_make_result("md_01", child_chunk_count=None, embedded_chunk_count=None)]
         kpis = compute_chunk_embedding_kpis(results)
         assert kpis["chunk_embedding_rate"] is None
 
     def test_empty_input_returns_not_available(self):
-        """입력이 비어있으면 rate = None."""
+        """If the input is empty, rate = None."""
         kpis = compute_chunk_embedding_kpis([])
         assert kpis["chunk_embedding_rate"] is None
 
     def test_returns_required_keys(self):
-        """반환 dict에 필수 키가 포함되어야 한다."""
+        """The returned dict must contain the required keys."""
         results = [_make_result("md_01", child_chunk_count=5, embedded_chunk_count=5)]
         kpis = compute_chunk_embedding_kpis(results)
         for key in ("chunk_embedding_rate", "total_child_chunks", "total_embedded_chunks"):
-            assert key in kpis, f"키 누락: {key}"
+            assert key in kpis, f"missing key: {key}"
 
     def test_zero_child_chunks_not_included_in_denominator(self):
-        """child_chunk_count = 0인 문서는 분모에 영향을 주지 않는다."""
+        """Documents with child_chunk_count = 0 do not affect the denominator."""
         results = [
             _make_result("md_01", child_chunk_count=10, embedded_chunk_count=10),
             _make_result("md_02", child_chunk_count=0,  embedded_chunk_count=0),
@@ -115,20 +115,20 @@ class TestChunkEmbeddingRate:
 
 
 class TestPipelineResultChunkFields:
-    """PipelineResult에 child_chunk_count / embedded_chunk_count 필드 존재 확인."""
+    """Check that PipelineResult has the child_chunk_count / embedded_chunk_count fields."""
 
     def test_pipeline_result_has_child_chunk_count(self):
-        """PipelineResult 생성 시 child_chunk_count 필드를 받아야 한다."""
+        """PipelineResult must accept the child_chunk_count field."""
         result = _make_result("md_01", child_chunk_count=10)
         assert result.child_chunk_count == 10
 
     def test_pipeline_result_has_embedded_chunk_count(self):
-        """PipelineResult 생성 시 embedded_chunk_count 필드를 받아야 한다."""
+        """PipelineResult must accept the embedded_chunk_count field."""
         result = _make_result("md_01", embedded_chunk_count=8)
         assert result.embedded_chunk_count == 8
 
     def test_pipeline_result_chunk_fields_default_to_none(self):
-        """chunk count 필드의 기본값은 None이다."""
+        """The chunk count fields default to None."""
         result = PipelineResult(
             doc_id="test",
             golden_id="md_01",

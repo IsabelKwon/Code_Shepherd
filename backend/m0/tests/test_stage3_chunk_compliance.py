@@ -1,27 +1,27 @@
 """
-TDD Cycle P4: Stage 3 child chunk size compliance 개선
+TDD Cycle P4: improve Stage 3 child chunk size compliance
 
-문제:
-  - child chunk 중 100~1500 토큰 범위 밖인 것이 약 7.4% 존재 (현재 92.6%)
-  - 목표: compliance_rate ≥ 95%
+Problem:
+  - About 7.4% of child chunks fall outside the 100–1500 token range (currently 92.6%)
+  - Target: compliance_rate ≥ 95%
 
-원인:
-  _make_child_chunks()에서 단락(paragraph) 분할 시 마지막 단락이 작으면
-  100 토큰 미만의 child가 생성됨.
+Cause:
+  When _make_child_chunks() splits by paragraph, a small last paragraph
+  creates a child of fewer than 100 tokens.
 
-  예: 단락 A (490 tok) + 단락 B (60 tok) = 550 > CHILD_MAX_TOKENS(500)
-  → child 1: 490 tok, child 2: 60 tok ← 비준수!
+  Example: paragraph A (490 tok) + paragraph B (60 tok) = 550 > CHILD_MAX_TOKENS(500)
+  → child 1: 490 tok, child 2: 60 tok ← non-compliant!
 
-  추가 원인: 헤더 라인("## Section")이 단독 단락으로 분리되어 trailing 단락에
-  붙지 못하고 버퍼가 작은 채로 flush됨.
+  Additional cause: a header line ("## Section") is split off as its own paragraph, cannot
+  attach to the trailing paragraph, and the buffer is flushed while still small.
 
-해결 전략:
-  _make_child_chunks() 반환 전, 100 토큰 미만 child를 인접 child와 병합하는
-  _merge_small_children() 후처리 추가.
+Solution:
+  Before _make_child_chunks() returns, add a _merge_small_children() post-processing step
+  that merges children under 100 tokens into a neighboring child.
 
-대상:
+Targets:
   - app.pipeline.stage3_chunk._make_child_chunks()
-  - app.pipeline.stage3_chunk._merge_small_children()  [신규]
+  - app.pipeline.stage3_chunk._merge_small_children()  [new]
 """
 
 import pytest
@@ -50,18 +50,18 @@ def _make_parent(content: str, doc_id: str = "test_doc") -> dict:
 
 
 # ────────────────────────────────────────────────────────────────
-# Unit: _make_child_chunks() — compliance 검증
+# Unit: _make_child_chunks() — compliance checks
 # ────────────────────────────────────────────────────────────────
 
 
 class TestChildChunkCompliance:
-    """child chunk 토큰 범위 준수 테스트."""
+    """Child chunk token range compliance tests."""
 
     def test_small_trailing_para_not_left_as_tiny_child(self):
         """
-        P4 핵심 시나리오:
-        490 tok 단락 + 60 tok 단락 → 550 > CHILD_MAX_TOKENS(500)으로 분리 시,
-        60 tok child가 발생하면 안 됨 → 이전 child와 병합되어야 함.
+        P4 main scenario:
+        When a 490 tok paragraph + 60 tok paragraph → 550 > CHILD_MAX_TOKENS(500) is split,
+        there must be no 60 tok child → it must be merged into the previous child.
         """
         call_seq = iter([490, 60])
 
@@ -79,13 +79,13 @@ class TestChildChunkCompliance:
 
         token_counts = [c["token_count"] for c in children]
         assert all(t >= CHILD_COMPLIANCE_MIN for t in token_counts), (
-            f"100 토큰 미만 child 발생: {token_counts}"
+            f"child under 100 tokens found: {token_counts}"
         )
 
     def test_two_tiny_paras_merged_into_one_child(self):
         """
-        두 개의 매우 작은 단락(40 tok each)이 각각 child가 되지 않고
-        하나의 합산 child로 병합되어야 함.
+        Two very small paragraphs (40 tok each) must not become separate children
+        but be merged into one combined child.
         """
         call_seq = iter([40, 40])
 
@@ -102,13 +102,13 @@ class TestChildChunkCompliance:
             children = _make_child_chunks(parent)
 
         assert len(children) == 1, (
-            f"작은 단락 2개가 병합되어 1개 child가 되어야 함: {len(children)}개 생성됨"
+            f"2 small paragraphs must be merged into 1 child: {len(children)} created"
         )
         assert children[0]["token_count"] == 80
 
     def test_normal_sized_children_unchanged(self):
         """
-        정상 크기(200~300 tok) child는 병합 없이 그대로 유지된다.
+        Children of normal size (200–300 tok) are kept as-is without merging.
         """
         call_seq = iter([200, 250, 200])
 
@@ -130,9 +130,9 @@ class TestChildChunkCompliance:
 
     def test_single_para_child_below_compliance_still_returned(self):
         """
-        단일 단락만 있는 경우: 이전 child가 없어 병합 불가.
-        단독 child로 반환되되, 이 케이스는 parent 자체가 작은 경우.
-        (이 경우는 parent 레벨 수정 범위이므로 child 레벨에서는 그대로 허용)
+        With only a single paragraph there is no previous child, so merging is impossible.
+        It is returned as a single child; in this case the parent itself is small.
+        (This belongs to a parent-level fix, so it is allowed at the child level)
         """
         call_seq = iter([50])
 
@@ -148,15 +148,15 @@ class TestChildChunkCompliance:
         with patch("app.pipeline.stage3_chunk._count_tokens", side_effect=mock_tokens):
             children = _make_child_chunks(parent)
 
-        # 단일 child: 병합 대상 없으므로 그대로 반환
+        # Single child: nothing to merge with, so return it as-is
         assert len(children) == 1
 
     def test_header_line_plus_content_not_split_as_tiny_header(self):
         """
-        헤더 라인("## 섹션명")이 단독 단락으로 분리된 뒤
-        trailing content와 합쳐질 때 tiny child가 생기지 않아야 함.
+        When a header line ("## section name") is split off as its own paragraph
+        and then combined with trailing content, no tiny child may be created.
         """
-        # 헤더(3 tok) + 큰 content(470 tok) + 또 다른 단락(60 tok)
+        # Header (3 tok) + large content (470 tok) + another paragraph (60 tok)
         call_seq = iter([3, 470, 60])
 
         def mock_tokens(text: str) -> int:
@@ -174,13 +174,13 @@ class TestChildChunkCompliance:
         token_counts = [c["token_count"] for c in children]
         non_compliant = [t for t in token_counts if t < CHILD_COMPLIANCE_MIN]
         assert not non_compliant, (
-            f"헤더+본문 분리 케이스에서 100 토큰 미만 child 발생: {token_counts}"
+            f"child under 100 tokens found in the header+body split case: {token_counts}"
         )
 
     def test_all_children_below_compliance_max(self):
         """
-        Child chunk는 CHILD_COMPLIANCE_MAX(1500 토큰)를 초과해서는 안 됨.
-        단, parent 자체가 이미 ≤ 1500이므로 실질적으로 위반 불가.
+        Child chunks must not exceed CHILD_COMPLIANCE_MAX (1500 tokens).
+        The parent itself is already ≤ 1500, so a violation is practically impossible.
         """
         call_seq = iter([400, 400, 300])
 
@@ -198,11 +198,11 @@ class TestChildChunkCompliance:
 
         for c in children:
             assert c["token_count"] <= CHILD_COMPLIANCE_MAX, (
-                f"1500 토큰 초과 child 발생: {c['token_count']}"
+                f"child over 1500 tokens found: {c['token_count']}"
             )
 
     def test_child_inherits_parent_metadata(self):
-        """병합 후에도 doc_id, parent_chunk_id, chunk_type이 올바르게 유지된다."""
+        """doc_id, parent_chunk_id and chunk_type stay correct after merging."""
         call_seq = iter([490, 60])
 
         def mock_tokens(text: str) -> int:
@@ -224,18 +224,18 @@ class TestChildChunkCompliance:
 
 
 # ────────────────────────────────────────────────────────────────
-# Integration: stage3_chunk() 노드 통합 테스트
+# Integration: stage3_chunk() node integration tests
 # ────────────────────────────────────────────────────────────────
 
 
 class TestStage3ChunkIntegration:
-    """stage3_chunk() LangGraph 노드 통합 테스트."""
+    """stage3_chunk() LangGraph node integration tests."""
 
     @pytest.mark.asyncio
     async def test_md03_like_short_doc_compliance(self):
         """
-        md_03 시나리오: 짧은 섹션 여러 개를 가진 마크다운 문서.
-        모든 child chunk가 100~1500 토큰 범위여야 함.
+        md_03 scenario: a Markdown document with several short sections.
+        Every child chunk must be within the 100–1500 token range.
         """
         markdown = (
             "# 온보딩 가이드\n\n"
@@ -254,22 +254,22 @@ class TestStage3ChunkIntegration:
         result = await stage3_chunk(state)
 
         child_chunks = [c for c in result["chunks"] if c["chunk_type"] == "child"]
-        assert child_chunks, "child chunk가 최소 1개 이상 생성되어야 함"
+        assert child_chunks, "at least 1 child chunk must be created"
 
         non_compliant = [
             c for c in child_chunks
             if not (CHILD_COMPLIANCE_MIN <= c["token_count"] <= CHILD_COMPLIANCE_MAX)
         ]
         assert not non_compliant, (
-            f"비준수 child chunks: "
+            f"non-compliant child chunks: "
             f"{[(c['token_count'], c['content'][:30]) for c in non_compliant]}"
         )
 
     @pytest.mark.asyncio
     async def test_pptx_like_slide_doc_compliance(self):
         """
-        pptx_01 시나리오: 슬라이드 기반 짧은 섹션 문서.
-        각 슬라이드가 독립 섹션으로 분리되어 작은 child가 생길 수 있음.
+        pptx_01 scenario: a slide-based document with short sections.
+        Each slide becomes its own section, which can create small children.
         """
         markdown = (
             "# 프로젝트 현황 보고\n\n"
@@ -289,13 +289,13 @@ class TestStage3ChunkIntegration:
         result = await stage3_chunk(state)
 
         child_chunks = [c for c in result["chunks"] if c["chunk_type"] == "child"]
-        assert child_chunks, "child chunk가 최소 1개 이상 생성되어야 함"
+        assert child_chunks, "at least 1 child chunk must be created"
 
         non_compliant = [
             c for c in child_chunks
             if not (CHILD_COMPLIANCE_MIN <= c["token_count"] <= CHILD_COMPLIANCE_MAX)
         ]
         assert not non_compliant, (
-            f"비준수 child chunks: "
+            f"non-compliant child chunks: "
             f"{[(c['token_count'], c['content'][:30]) for c in non_compliant]}"
         )

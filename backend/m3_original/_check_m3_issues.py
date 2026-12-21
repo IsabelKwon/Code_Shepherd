@@ -1,7 +1,7 @@
-"""m3 실분석 이슈 비어있지 않은지 확정 — m1 이 보내는 모양 그대로 직접 호출.
+"""Confirms that the real m3 analysis issues are not empty — calls m3 directly in the exact shape m1 sends.
 
-/verify/tests + /analyze/performance 에 PR#4 페이로드(clone_url/commit_sha/diff 본문)를 POST 해
-IssueItem 건수와 내용을 출력한다. (읽기 전용 — 분석만)
+POSTs the PR#4 payload (clone_url/commit_sha/diff body) to /verify/tests + /analyze/performance and
+prints the number of IssueItems and their content. (read-only — analysis only)
 """
 import json
 import sys
@@ -31,7 +31,7 @@ def _post(path: str, payload: dict) -> dict:
 
 
 diff_text = _get(DIFF_URL)
-assert diff_text.startswith("diff --git"), "diff 본문이 아님!"
+assert diff_text.startswith("diff --git"), "not a diff body!"
 
 payload = {
     "task_id": "shepherd-verify-pr4",

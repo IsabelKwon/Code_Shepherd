@@ -1,4 +1,4 @@
-"""M0 전용 FastAPI 인증 의존성."""
+"""FastAPI auth dependencies for M0 only."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ _bearer_scheme = HTTPBearer(auto_error=False)
 async def get_current_kms_user(
     credentials: HTTPAuthorizationCredentials | None = Depends(_bearer_scheme),
 ) -> dict[str, Any]:
-    """Bearer 토큰 검증 후 {user_id, role, team} 반환. 실패 시 401."""
+    """Verify the Bearer token and return {user_id, role, team}. 401 on failure."""
     if credentials is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,

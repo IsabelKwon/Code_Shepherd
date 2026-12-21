@@ -1,4 +1,4 @@
-"""TDD: 팀 CRUD, 멤버 관리, 권한 가드 — users.team 기반."""
+"""TDD: team CRUD, member management, permission guards — based on users.team."""
 
 from __future__ import annotations
 

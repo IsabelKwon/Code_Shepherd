@@ -1,9 +1,9 @@
-"""m3 app 엔드포인트 → 실제 분석 어댑터 계약 테스트.
+"""m3 app endpoints → contract tests of the real analysis adapter.
 
-외부 의존(clone·docker·embed·run)은 app.main._analyze_pr seam을 monkeypatch 해 고립.
-- /verify/tests        → test_verification 이슈만 IssueItem 으로 반환
-- /analyze/performance → performance 이슈만 반환
-- repo(clone_url) 없는 요청 → 빈 issues + 200 (가짜 만들지 않음)
+External dependencies (clone, docker, embed, run) are isolated by monkeypatching the app.main._analyze_pr seam.
+- /verify/tests        → returns only test_verification issues as IssueItem
+- /analyze/performance → returns only performance issues
+- request without repo (clone_url) → empty issues + 200 (nothing made up)
 """
 from types import SimpleNamespace
 
@@ -24,8 +24,8 @@ PAYLOAD = {
 
 
 def _issue(severity, file, line, message, rule_id, suggestion):
-    # 실제 Dev3 Issue 엔 keyword/code_context/rag_context 등 추가 필드가 있음
-    # → IssueItem 매핑 시 반드시 버려져야 함(계약 준수 검증용).
+    # The real Dev3 Issue has extra fields such as keyword/code_context/rag_context
+    # → they must be dropped in the IssueItem mapping (checks contract compliance).
     return SimpleNamespace(
         severity=severity, file=file, line=line, message=message,
         rule_id=rule_id, suggestion=suggestion,
@@ -58,13 +58,13 @@ async def test_verify_tests_maps_test_verification_only(client, monkeypatch):
     data = resp.json()
     assert data["task_id"] == "t-100"
     assert data["agent"] == "test_verification"
-    assert len(data["issues"]) == 1                       # performance 이슈는 제외
+    assert len(data["issues"]) == 1                       # performance issues are excluded
     it = data["issues"][0]
     assert it == {
         "severity": "Minor", "line": 10, "file": "src/a.py",
         "message": "커버리지 20% < 80%", "rule_id": "TEST-001", "suggestion": "테스트 추가",
     }
-    assert "keyword" not in it and "rag_context" not in it  # 계약 외 필드 버림
+    assert "keyword" not in it and "rag_context" not in it  # Fields outside the contract are dropped
     assert data["summary"] == {"critical": 0, "major": 0, "minor": 1}
 
 
@@ -75,14 +75,14 @@ async def test_analyze_performance_maps_performance_only(client, monkeypatch):
     assert resp.status_code == 200
     data = resp.json()
     assert data["agent"] == "performance"
-    assert len(data["issues"]) == 2                       # test_verification 제외
+    assert len(data["issues"]) == 2                       # test_verification is excluded
     assert {i["rule_id"] for i in data["issues"]} == {"PERF-002", "PERF-001"}
     assert data["summary"] == {"critical": 0, "major": 1, "minor": 1}
 
 
 @pytest.mark.asyncio
 async def test_no_repo_returns_empty_issues_200(client):
-    payload = {"task_id": "t-101", "pr_id": "78", "pr_diff": "diff --git ..."}  # clone_url 없음
+    payload = {"task_id": "t-101", "pr_id": "78", "pr_diff": "diff --git ..."}  # No clone_url
     resp = await client.post("/verify/tests", json=payload)
     assert resp.status_code == 200
     data = resp.json()

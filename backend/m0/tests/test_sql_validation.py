@@ -1,7 +1,7 @@
-"""TDD: _validate_sql_v2 — LLM 생성 SQL 방어 (chat_routes).
+"""TDD: _validate_sql_v2 — defends against LLM-generated SQL (chat_routes).
 
-보안 critical 함수. SELECT 단일문 + LIMIT + 허용 테이블만 통과시키고
-모든 data-modifying / injection 패턴을 차단해야 한다.
+A security-critical function. It must pass only a single SELECT + LIMIT + allowed tables
+and block every data-modifying / injection pattern.
 """
 
 import pytest
@@ -10,7 +10,7 @@ from app.routes.chat_routes import _validate_sql_v2
 
 
 # ---------------------------------------------------------------------------
-# 통과해야 하는 정상 쿼리 (True)
+# Normal queries that must pass (True)
 # ---------------------------------------------------------------------------
 
 @pytest.mark.parametrize("sql", [
@@ -24,44 +24,44 @@ def test_valid_select_passes(sql):
 
 
 # ---------------------------------------------------------------------------
-# 차단해야 하는 쿼리 (False)
+# Queries that must be blocked (False)
 # ---------------------------------------------------------------------------
 
 @pytest.mark.parametrize("sql", [
-    "",                                                              # 빈 문자열
-    "   ",                                                           # 공백만
-    "NOT A VALID SQL @#$",                                           # parse 에러
-    "SELECT * FROM documents",                                       # LIMIT 누락
+    "",                                                              # empty string
+    "   ",                                                           # whitespace only
+    "NOT A VALID SQL @#$",                                           # parse error
+    "SELECT * FROM documents",                                       # missing LIMIT
     "SELECT * FROM documents LIMIT 1; DROP TABLE documents",         # stacked query
     "SELECT title FROM documents UNION SELECT content FROM chunks LIMIT 5",  # UNION
-    "INSERT INTO documents (title) VALUES ('x')",                    # INSERT 단독
-    "UPDATE documents SET title='x' WHERE doc_id='1'",              # UPDATE 단독
-    "DELETE FROM documents WHERE doc_id='1'",                       # DELETE 단독
+    "INSERT INTO documents (title) VALUES ('x')",                    # INSERT alone
+    "UPDATE documents SET title='x' WHERE doc_id='1'",              # UPDATE alone
+    "DELETE FROM documents WHERE doc_id='1'",                       # DELETE alone
     "DROP TABLE documents",                                          # DROP
-    "SELECT * FROM users LIMIT 5",                                   # 비허용 테이블
-    "SELECT password FROM auth_users LIMIT 1",                      # 비허용 테이블2
-    "SELECT * FROM documents WHERE doc_id IN (SELECT id FROM users) LIMIT 1",  # subquery 비허용
-    "SELECT 1 LIMIT 1",                                             # 테이블 없음
+    "SELECT * FROM users LIMIT 5",                                   # disallowed table
+    "SELECT password FROM auth_users LIMIT 1",                      # disallowed table 2
+    "SELECT * FROM documents WHERE doc_id IN (SELECT id FROM users) LIMIT 1",  # disallowed subquery
+    "SELECT 1 LIMIT 1",                                             # no table
 ])
 def test_dangerous_sql_blocked(sql):
     assert _validate_sql_v2(sql) is False
 
 
 # ---------------------------------------------------------------------------
-# 🔴 CTE 이름 위장 data-modifying 공격 — 반드시 차단 (False)
-# 발견된 취약점: CTE 이름을 허용 테이블명으로 지으면 내부 DML이 우회됨
+# 🔴 data-modifying attacks disguised by CTE name — must be blocked (False)
+# Vulnerability found: naming a CTE after an allowed table lets inner DML through
 # ---------------------------------------------------------------------------
 
 @pytest.mark.parametrize("sql", [
-    # CTE 이름을 'documents'로 위장 → 내부 DELETE
+    # CTE disguised as 'documents' → inner DELETE
     "WITH documents AS (DELETE FROM chunks RETURNING chunk_id) SELECT * FROM documents LIMIT 1",
-    # CTE 이름을 'chunks'로 위장 → 내부 UPDATE
+    # CTE disguised as 'chunks' → inner UPDATE
     "WITH chunks AS (UPDATE documents SET title=NULL RETURNING doc_id) SELECT * FROM chunks LIMIT 1",
-    # CTE 이름을 'documents'로 위장 → 내부 INSERT
+    # CTE disguised as 'documents' → inner INSERT
     "WITH documents AS (INSERT INTO chunks(content) VALUES('x') RETURNING chunk_id) SELECT * FROM documents LIMIT 1",
 ])
 def test_cte_disguised_dml_blocked(sql):
     assert _validate_sql_v2(sql) is False, (
-        "CTE 이름 위장 data-modifying 공격이 차단되지 않았습니다 — "
-        "_validate_sql_v2가 SELECT 하위의 DELETE/UPDATE/INSERT를 탐지해야 합니다."
+        "a data-modifying attack disguised as a CTE name was not blocked — "
+        "_validate_sql_v2 must detect DELETE/UPDATE/INSERT under a SELECT."
     )

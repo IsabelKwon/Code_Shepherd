@@ -1,4 +1,4 @@
-"""tests/test_staging.py — 스테이징 API 엔드포인트 테스트."""
+"""tests/test_staging.py — staging API endpoint tests."""
 
 from __future__ import annotations
 

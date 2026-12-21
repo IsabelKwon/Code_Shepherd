@@ -1,6 +1,6 @@
 /**
- * ReviewPage — PR 목록 렌더 → PR 선택 → 판정 뱃지·이슈 테이블·코멘트 렌더,
- * 빈/처리중/에러 상태 검증. 외부 API 는 MSW 로 모킹.
+ * ReviewPage — renders the PR list → selects a PR → renders the verdict badge, issue table and comment,
+ * and checks the empty/processing/error states. External APIs are mocked with MSW.
  */
 
 import { render, screen, within } from "@testing-library/react";
@@ -55,23 +55,23 @@ describe("ReviewPage", () => {
     renderReviewPage();
     await user.click(await screen.findByTestId("review-pr-42"));
 
-    // 판정 뱃지
+    // Verdict badge
     const verdict = await screen.findByTestId("review-verdict");
     expect(verdict).toHaveTextContent(/rework/i);
 
-    // 이슈 테이블 — severity·file:line·rule_id·message·suggestion
+    // Issue table — severity·file:line·rule_id·message·suggestion
     const issues = await screen.findByTestId("review-issues");
     expect(within(issues).getByText("PERF-002")).toBeInTheDocument();
-    expect(within(issues).getByText(/N\+1 쿼리/)).toBeInTheDocument();
+    expect(within(issues).getByText(/N\+1 query/)).toBeInTheDocument();
     expect(within(issues).getByText(/src\/payment\.py:8/)).toBeInTheDocument();
     expect(within(issues).getByText("PERF-001")).toBeInTheDocument();
 
-    // LLM 코멘트 본문
+    // LLM comment body
     expect(await screen.findByTestId("review-comment")).toHaveTextContent(
-      "테스트 커버리지가 부족하고 N+1 쿼리가 있습니다."
+      "Test coverage is low and there is an N+1 query."
     );
 
-    // "GitHub에서 보기" 링크 — PR github_pr_url
+    // "View on GitHub" link — PR github_pr_url
     const link = screen.getByTestId("review-github-link");
     expect(link).toHaveAttribute(
       "href",
@@ -89,7 +89,7 @@ describe("ReviewPage", () => {
     expect(await screen.findByTestId("review-pr-empty")).toBeInTheDocument();
   });
 
-  it("shows a '분석 결과 없음/처리 중' state when the review is not found", async () => {
+  it("shows a 'no analysis result/processing' state when the review is not found", async () => {
     server.use(
       http.get(`${M3_BASE}/review/:owner/:repo/:pr`, ({ params }) =>
         HttpResponse.json({
@@ -107,7 +107,7 @@ describe("ReviewPage", () => {
     renderReviewPage();
     await user.click(await screen.findByTestId("review-pr-42"));
     expect(await screen.findByTestId("review-empty")).toBeInTheDocument();
-    // 가짜 데이터로 채우지 않음 — 이슈 테이블/뱃지 없음
+    // Not filled with fake data — no issue table/badge
     expect(screen.queryByTestId("review-issues")).not.toBeInTheDocument();
   });
 

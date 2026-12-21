@@ -1,8 +1,8 @@
 """
-DB에 저장된 최근 문서들의 메타데이터를 API로 수집해
-pipeline_output.json을 재구성한다.
+Collects metadata of recent documents stored in the DB through the API
+and rebuilds pipeline_output.json.
 
-사용법:
+Usage:
     uv run python tests/eval/rebuild_pipeline_output.py --base-url http://localhost:8002
 """
 from __future__ import annotations
@@ -45,7 +45,7 @@ EXT_MAP = {
 
 
 async def fetch_doc_list(base_url: str, token: str | None = None) -> list[dict]:
-    """DB의 최근 15개 문서를 /kms/docs API로 조회한다."""
+    """Fetch the latest 15 documents in the DB through the /kms/docs API."""
     headers: dict[str, str] = {}
     if token:
         headers["Authorization"] = f"Bearer {token}"
@@ -87,7 +87,7 @@ async def fetch_metadata(
             quality_score = 0.0
             processing_time_ms = None
 
-        # entities 변환: list[{type, name}] → {type: [name, ...]}
+        # Convert entities: list[{type, name}] → {type: [name, ...]}
         ent_dict: dict[str, list[str]] = {}
         if isinstance(entities, list):
             for e in entities:
@@ -106,7 +106,7 @@ async def fetch_metadata(
 
 
 async def run(base_url: str, token: str | None = None) -> None:
-    # 현재 pipeline_output.json 읽기
+    # Read the current pipeline_output.json
     output_path = RESULTS_DIR / "pipeline_output.json"
     existing: dict[str, dict] = {}
     if output_path.exists():
@@ -115,16 +115,16 @@ async def run(base_url: str, token: str | None = None) -> None:
             if gid and entry.get("status") != "error":
                 existing[gid] = entry
 
-    logger.info("기존 유효 항목: %d개", len(existing))
+    logger.info("Existing valid entries: %d", len(existing))
 
-    # DB에서 최근 문서 목록 조회
+    # Fetch the list of recent documents from the DB
     try:
         docs = await fetch_doc_list(base_url, token=token)
     except Exception as e:
-        logger.error("문서 목록 조회 실패: %s", e)
+        logger.error("Failed to get the document list: %s", e)
         docs = []
 
-    # original_filename 기준으로 golden_id 매핑
+    # Map golden_id by original_filename
     db_docs: dict[str, dict] = {}
     for doc in docs:
         fname = doc.get("original_filename") or doc.get("filename") or ""
@@ -132,18 +132,18 @@ async def run(base_url: str, token: str | None = None) -> None:
         if gid and gid not in db_docs:
             db_docs[gid] = doc
 
-    logger.info("DB에서 찾은 문서: %d개", len(db_docs))
+    logger.info("Documents found in the DB: %d", len(db_docs))
 
     results = []
     for gid in GOLDEN_ID_MAP.values():
         if gid in existing:
             results.append(existing[gid])
-            logger.info("  %s — 기존 결과 사용", gid)
+            logger.info("  %s — using the existing result", gid)
             continue
 
         doc = db_docs.get(gid)
         if not doc:
-            logger.warning("  %s — DB에 없음, error로 기록", gid)
+            logger.warning("  %s — not in the DB, recorded as error", gid)
             results.append({
                 "golden_id": gid,
                 "doc_id": "",
@@ -162,9 +162,9 @@ async def run(base_url: str, token: str | None = None) -> None:
 
         try:
             meta = await fetch_metadata(base_url, doc_id, token=token)
-            logger.info("  %s — 메타데이터 수집 완료 (%s)", gid, status)
+            logger.info("  %s — metadata collected (%s)", gid, status)
         except Exception as e:
-            logger.error("  %s — 메타데이터 수집 실패: %s", gid, e)
+            logger.error("  %s — metadata collection failed: %s", gid, e)
             meta = {"title": None, "category": None, "tags": [], "entities": {},
                     "quality_score": 0.0, "processing_time_ms": None}
 
@@ -182,7 +182,7 @@ async def run(base_url: str, token: str | None = None) -> None:
         })
 
     output_path.write_text(json.dumps(results, ensure_ascii=False, indent=2), encoding="utf-8")
-    logger.info("pipeline_output.json 재구성 완료: %d개", len(results))
+    logger.info("pipeline_output.json rebuilt: %d entries", len(results))
 
     stored = sum(1 for r in results if r["status"] == "stored")
     hitl = sum(1 for r in results if r["status"] == "hitl_pending")

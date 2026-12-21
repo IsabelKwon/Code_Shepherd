@@ -20,7 +20,7 @@ export function GraphConceptList({
   );
 
   if (concepts.length === 0) {
-    return <p className="px-1 text-xs italic text-gray-400">개념이 없습니다</p>;
+    return <p className="px-1 text-xs italic text-gray-400">No concepts</p>;
   }
 
   return (

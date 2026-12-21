@@ -1,4 +1,4 @@
-"""M6 Output Contract 기본 검증."""
+"""Basic checks of the M6 Output Contract."""
 
 import json
 import uuid

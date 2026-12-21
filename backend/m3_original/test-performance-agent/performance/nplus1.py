@@ -1,8 +1,8 @@
-"""N+1 쿼리 탐지 — 루프 본문 내 DB 호출 패턴 (PERF-002).
+"""N+1 query detection — DB call pattern in a loop body (PERF-002).
 
-DB_CALL_NAMES: query/execute/filter/fetchone/fetchall/scalar (좁은 집합 — PRD §5.4/§18)
-제외: .get/.all/.first/.count (일반 메서드 이름과 충돌)
-제외: self.method() (자기참조 — 클래스 내부 메서드 오탐 방지)
+DB_CALL_NAMES: query/execute/filter/fetchone/fetchall/scalar (narrow set — PRD §5.4/§18)
+Excluded: .get/.all/.first/.count (clash with common method names)
+Excluded: self.method() (self-reference — prevents false positives on methods inside a class)
 """
 from __future__ import annotations
 

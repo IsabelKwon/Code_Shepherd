@@ -1,7 +1,7 @@
-"""Dev2와 컬럼 통일 — Issue.github_id(작성자 GitHub 아이디) TDD.
+"""Columns unified with Dev2 — Issue.github_id (author's GitHub ID) TDD.
 
-github_id = PR 작성자 GitHub 아이디(문자). main.run에서 dev3_input.developer.id로
-모든 이슈에 채운다(레포/PR 단위 정보). LLM 없음.
+github_id = the PR author's GitHub ID (string). main.run fills it on every issue from
+dev3_input.developer.id (repo/PR-level info). No LLM.
 """
 from pathlib import Path
 
@@ -25,5 +25,5 @@ def test_main_run_fills_github_id_from_developer():
     )
     outputs = run(inp, str(SAMPLE_REPO))
     all_issues = [i for o in outputs for i in o.issues]
-    assert all_issues, "이슈가 있어야 함"
+    assert all_issues, "there must be an issue"
     assert all(i.github_id == "kskt1234" for i in all_issues)

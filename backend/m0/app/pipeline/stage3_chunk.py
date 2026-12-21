@@ -1,12 +1,12 @@
 """
-Stage 3: 청킹 Agent (trc_0003)
+Stage 3: chunking Agent (trc_0003)
 
-Parent-Child 계층 청킹:
-    Parent: 800~1500 tokens  — 의미적 완결성 우선 (RAG 상위 컨텍스트)
-    Child:  300~500 tokens   — 정밀 검색용 (pgVector 임베딩 단위)
+Parent-Child hierarchical chunking:
+    Parent: 800~1500 tokens  — semantic completeness first (higher-level RAG context)
+    Child:  300~500 tokens   — for precise search (pgVector embedding unit)
 
-출력:
-    state["chunks"]  ChunkItem 목록 (parent + child 모두 포함)
+Output:
+    state["chunks"]  list of ChunkItem (includes both parent + child)
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-# 청크 크기 기준 (토큰 수 — tiktoken 기준 대략 1 token ≈ 4자)
+# Chunk size criteria (token counts — roughly 1 token ≈ 4 characters with tiktoken)
 PARENT_MIN_TOKENS = 800
 PARENT_MAX_TOKENS = 1500
 CHILD_MIN_TOKENS = 300
@@ -36,14 +36,14 @@ _tiktoken_enc = None
 
 
 # ---------------------------------------------------------------------------
-# 토큰 수 추정 (tiktoken 없으면 근사치 사용)
+# Estimate token count (approximation if tiktoken is absent)
 # ---------------------------------------------------------------------------
 
 def _get_tiktoken_encoder():
     """
-    tiktoken 인코더를 싱글턴으로 반환한다.
-    get_encoding()은 대용량 vocabulary 파일을 로드하므로
-    청크마다 호출하면 파이프라인 전체 속도를 저하시킨다.
+    Return the tiktoken encoder as a singleton.
+    get_encoding() loads a large vocabulary file, so
+    calling it for every chunk slows down the whole pipeline.
     """
     global _tiktoken_enc
     if tiktoken is None:
@@ -57,20 +57,20 @@ def _count_tokens(text: str) -> int:
     enc = _get_tiktoken_encoder()
     if enc is not None:
         return len(enc.encode(text))
-    # tiktoken 없으면 한국어 기준 글자 수 / 2로 근사
+    # Without tiktoken, approximate as character count / 2 for Korean
     return max(1, len(text) // 2)
 
 
 # ---------------------------------------------------------------------------
-# Markdown → 섹션 분할
+# Markdown → split into sections
 # ---------------------------------------------------------------------------
 
 def _split_by_headers(markdown: str) -> list[tuple[str, str]]:
     """
-    ## 또는 ### 헤더 기준으로 섹션 분리.
-    반환: [(header, content), ...]
+    Split into sections at ## or ### headers.
+    Returns: [(header, content), ...]
 
-    첫 번째 헤더 이전의 내용(문서 제목, 메타 표 등)도 빈 헤더("")로 첫 섹션에 포함한다.
+    Content before the first header (document title, meta tables etc.) is included as the first section with an empty header ("").
     """
     pattern = re.compile(r"^(#{1,3} .+)$", re.MULTILINE)
     positions = [(m.start(), m.group()) for m in pattern.finditer(markdown)]
@@ -80,7 +80,7 @@ def _split_by_headers(markdown: str) -> list[tuple[str, str]]:
 
     sections = []
 
-    # 첫 번째 헤더 이전 내용 보존 (제목·커버 표 등)
+    # Keep content before the first header (title, cover table etc.)
     pre_header = markdown[: positions[0][0]].strip()
     if pre_header:
         sections.append(("", pre_header))
@@ -95,12 +95,12 @@ def _split_by_headers(markdown: str) -> list[tuple[str, str]]:
 
 
 def _extract_section_header(raw: str) -> str:
-    """헤더 문자열에서 # 제거 후 반환."""
+    """Return the header string with # removed."""
     return raw.lstrip("#").strip()
 
 
 # ---------------------------------------------------------------------------
-# Parent 청크 생성
+# Create Parent chunks
 # ---------------------------------------------------------------------------
 
 def _make_parent_chunks(
@@ -108,14 +108,14 @@ def _make_parent_chunks(
     doc_id: str,
 ) -> list["ChunkItem"]:
     """
-    섹션을 병합하여 PARENT_MIN_TOKENS ~ PARENT_MAX_TOKENS 범위의 Parent 청크 생성.
-    범위를 초과하면 강제로 분할한다.
-    여러 섹션이 병합될 때 section_header는 첫 번째 섹션 헤더를 사용한다.
+    Merge sections into Parent chunks in the PARENT_MIN_TOKENS ~ PARENT_MAX_TOKENS range.
+    Force-split when the range is exceeded.
+    When several sections are merged, section_header uses the first section's header.
     """
     parents: list["ChunkItem"] = []
     buffer: list[str] = []
     buffer_tokens = 0
-    first_header = ""  # 현재 버퍼에서 첫 번째 섹션의 헤더
+    first_header = ""  # Header of the first section in the current buffer
 
     def _flush() -> None:
         nonlocal buffer, buffer_tokens, first_header
@@ -138,13 +138,13 @@ def _make_parent_chunks(
         buffer_tokens = 0
         first_header = ""
 
-    # H1이 단독으로 비어있는 경우 다음 섹션의 부모 제목으로 전달
+    # If an H1 stands alone and empty, pass it on as the next section's parent title
     pending_h1: str = ""
 
     for header, content in sections:
         level = len(header) - len(header.lstrip("#"))
         if not content:
-            # 내용 없는 H1은 이후 섹션의 상위 제목으로 보존
+            # Keep an H1 without content as the parent title of the following section
             if level == 1:
                 pending_h1 = _extract_section_header(header)
             continue
@@ -152,31 +152,31 @@ def _make_parent_chunks(
         tokens = _count_tokens(content)
         extracted = _extract_section_header(header)
 
-        # 상위 H1이 있으면 "H1 > 현재제목" 형태로 컨텍스트 보강
-        # 또한 H1 제목을 section_text 앞에 붙여 청크 내용에서 사라지지 않도록 함
+        # If there is a parent H1, enrich the context as "H1 > current title"
+        # Also prepend the H1 title to section_text so it does not vanish from the chunk content
         h1_prefix = ""
         if pending_h1 and level > 1:
             extracted = f"{pending_h1} > {extracted}" if extracted else pending_h1
             h1_prefix = f"# {pending_h1}\n\n"
-            pending_h1 = ""  # 첫 번째 하위 섹션에만 적용, 이후는 초기화
+            pending_h1 = ""  # Applies only to the first subsection, then resets
 
-        # 단일 섹션이 PARENT_MAX_TOKENS 초과 시 강제 분할
+        # Force-split when a single section exceeds PARENT_MAX_TOKENS
         if tokens > PARENT_MAX_TOKENS:
             _flush()
             for sub_chunk in _hard_split(content, PARENT_MAX_TOKENS, doc_id, header):
                 parents.append(sub_chunk)
             continue
 
-        # 버퍼 + 새 섹션이 PARENT_MAX_TOKENS 초과하면 먼저 flush
+        # Flush first if buffer + new section exceeds PARENT_MAX_TOKENS
         if buffer_tokens + tokens > PARENT_MAX_TOKENS:
             _flush()
 
         if not buffer:
-            # 새 버퍼의 첫 번째 섹션 헤더 기록
+            # Record the header of the new buffer's first section
             first_header = extracted
 
-        # 헤딩을 content에 포함시켜 임베딩 품질 보장
-        # h1_prefix: 빈 content였던 H1 제목을 첫 번째 하위 청크 앞에 포함
+        # Include the heading in content to ensure embedding quality
+        # h1_prefix: include the H1 title that had empty content at the front of the first child chunk
         base_text = f"{header}\n\n{content}" if header else content
         section_text = h1_prefix + base_text if h1_prefix else base_text
         buffer.append(section_text)
@@ -187,10 +187,10 @@ def _make_parent_chunks(
 
 
 def _split_sentences(text: str) -> list[str]:
-    """텍스트를 문장 단위로 분리한다 (. ? ! 뒤 공백 기준).
+    """Split text into sentences (at whitespace after . ? !).
 
-    마침표 없는 텍스트는 단일 요소 리스트로 반환.
-    빈 문자열은 빈 리스트 반환.
+    Text without periods is returned as a single-element list.
+    An empty string returns an empty list.
     """
     if not text:
         return []
@@ -200,10 +200,10 @@ def _split_sentences(text: str) -> list[str]:
 
 
 def _hard_split(text: str, max_tokens: int, doc_id: str, header: str) -> list["ChunkItem"]:
-    """단일 텍스트를 max_tokens 이하로 강제 분할. 문장 경계를 우선 존중한다.
+    """Force-split a single text to max_tokens or fewer. Respects sentence boundaries first.
 
-    문장 단위로 버퍼를 채우다가 max_tokens 초과 시 청크로 flush.
-    단일 문장이 max_tokens를 초과하면 단어 단위 fallback 분할.
+    Fills the buffer sentence by sentence and flushes a chunk when max_tokens is exceeded.
+    If a single sentence exceeds max_tokens, falls back to splitting by word.
     """
     section_header = _extract_section_header(header) or None
     chunks: list["ChunkItem"] = []
@@ -235,7 +235,7 @@ def _hard_split(text: str, max_tokens: int, doc_id: str, header: str) -> list["C
     for sentence in sentences:
         sentence_tokens = _count_tokens(sentence)
 
-        # 단일 문장이 max_tokens 초과 → 단어 단위 fallback
+        # Single sentence exceeds max_tokens → word-level fallback
         if sentence_tokens > max_tokens:
             _flush()
             chunks.extend(_hard_split_words(sentence, max_tokens, doc_id, section_header))
@@ -254,7 +254,7 @@ def _hard_split(text: str, max_tokens: int, doc_id: str, header: str) -> list["C
 def _hard_split_words(
     text: str, max_tokens: int, doc_id: str, section_header: str | None
 ) -> list["ChunkItem"]:
-    """단어 단위 강제 분할 (문장 경계 없는 경우 fallback)."""
+    """Force-split by word (fallback when there is no sentence boundary)."""
     chunks: list["ChunkItem"] = []
     words = text.split()
     current: list[str] = []
@@ -297,19 +297,19 @@ def _hard_split_words(
 
 
 # ---------------------------------------------------------------------------
-# Child 청크 생성
+# Create Child chunks
 # ---------------------------------------------------------------------------
 
-CHILD_COMPLIANCE_MIN = 100  # eval 준수 기준 하한 (CHILD_MIN_TOKENS=300과 별개)
+CHILD_COMPLIANCE_MIN = 100  # Lower bound for eval compliance (separate from CHILD_MIN_TOKENS=300)
 
 
 def _merge_small_children(children: list["ChunkItem"]) -> list["ChunkItem"]:
     """
-    100 토큰 미만 child를 인접 child와 병합한다.
+    Merge children under 100 tokens with an adjacent child.
 
-    trailing 단락이 CHILD_MAX_TOKENS 초과로 인해 단독 flush될 때
-    60 토큰 안팎의 비준수 child가 생기는 문제를 해소한다.
-    병합 후 token_count가 CHILD_MAX_TOKENS * 3 (=1500) 이하이면 항상 준수 범위.
+    Fixes non-compliant children of around 60 tokens that appear when
+    a trailing paragraph is flushed alone for exceeding CHILD_MAX_TOKENS.
+    If token_count after merging is CHILD_MAX_TOKENS * 3 (=1500) or less, it is always compliant.
     """
     if len(children) <= 1:
         return children
@@ -319,7 +319,7 @@ def _merge_small_children(children: list["ChunkItem"]) -> list["ChunkItem"]:
         if result and child["token_count"] < CHILD_COMPLIANCE_MIN:
             prev = result[-1]
             combined_tokens = prev["token_count"] + child["token_count"]
-            # 1500 토큰(CHILD_COMPLIANCE_MAX) 이내면 병합
+            # Merge if within 1500 tokens (CHILD_COMPLIANCE_MAX)
             if combined_tokens <= CHILD_MAX_TOKENS * 3:
                 result[-1] = {
                     **prev,
@@ -329,7 +329,7 @@ def _merge_small_children(children: list["ChunkItem"]) -> list["ChunkItem"]:
                 continue
         result.append(child)
 
-    # 첫 번째 child가 여전히 작으면 다음 child에 병합
+    # If the first child is still small, merge it into the next child
     if len(result) >= 2 and result[0]["token_count"] < CHILD_COMPLIANCE_MIN:
         first = result.pop(0)
         combined_tokens = first["token_count"] + result[0]["token_count"]
@@ -346,14 +346,14 @@ def _make_child_chunks(
     parent: "ChunkItem",
 ) -> list["ChunkItem"]:
     """
-    Parent 청크를 CHILD_MIN_TOKENS ~ CHILD_MAX_TOKENS 단위로 분할하여 Child 청크 생성.
-    분할 후 100 토큰 미만 child는 인접 child와 병합한다.
+    Split Parent chunks into Child chunks of CHILD_MIN_TOKENS ~ CHILD_MAX_TOKENS.
+    After splitting, children under 100 tokens are merged with an adjacent child.
     """
     content = parent["content"]
     parent_id = parent["chunk_id"]
     doc_id = parent["doc_id"]
 
-    # 문단 기준으로 1차 분할
+    # First split by paragraph
     paragraphs = [p.strip() for p in content.split("\n\n") if p.strip()]
 
     children: list["ChunkItem"] = []
@@ -392,17 +392,17 @@ def _make_child_chunks(
 
 
 # ---------------------------------------------------------------------------
-# Stage 3 노드 함수
+# Stage 3 node function
 # ---------------------------------------------------------------------------
 
 async def stage3_chunk(state: "DocPipelineState") -> dict:
-    """LangGraph 노드: Markdown을 Parent-Child 계층으로 청킹."""
+    """LangGraph node: chunk Markdown into a Parent-Child hierarchy."""
 
     markdown = state.get("validated_markdown") or ""
     doc_id = state["doc_id"]
 
     if not markdown:
-        logger.error("Stage 3: validated_markdown이 없음", extra={"doc_id": doc_id})
+        logger.error("Stage 3: validated_markdown is missing", extra={"doc_id": doc_id})
         return {
             "chunks": [],
             "status": "failed",
@@ -419,12 +419,12 @@ async def stage3_chunk(state: "DocPipelineState") -> dict:
         children = _make_child_chunks(parent)
         all_chunks.extend(children)
 
-    # 문서 순서를 보장하는 인덱스 부여 (page_number = None인 DOCX 청크 정렬용)
+    # Assign an index that guarantees document order (for sorting DOCX chunks with page_number = None)
     for i, chunk in enumerate(all_chunks):
         chunk["chunk_index"] = i
 
     logger.info(
-        "Stage 3 완료",
+        "Stage 3 done",
         extra={
             "doc_id": doc_id,
             "parent_count": len(parent_chunks),

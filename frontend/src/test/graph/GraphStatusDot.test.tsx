@@ -3,7 +3,7 @@ import { describe, it, expect } from "vitest";
 import { GraphStatusDot } from "@/components/GraphStatusDot";
 
 describe("GraphStatusDot", () => {
-  it("PENDING 상태에서 회색 점 렌더링", () => {
+  it("renders a gray dot for PENDING", () => {
     // Arrange
     // Act
     render(<GraphStatusDot status="PENDING" />);
@@ -13,7 +13,7 @@ describe("GraphStatusDot", () => {
     expect(dot).not.toHaveClass("animate-pulse");
   });
 
-  it("RUNNING 상태에서 파란 점과 animate-pulse 렌더링", () => {
+  it("renders a blue dot with animate-pulse for RUNNING", () => {
     // Arrange
     // Act
     render(<GraphStatusDot status="RUNNING" />);
@@ -23,7 +23,7 @@ describe("GraphStatusDot", () => {
     expect(dot).toHaveClass("animate-pulse");
   });
 
-  it("DONE 상태에서 초록 점 렌더링", () => {
+  it("renders a green dot for DONE", () => {
     // Arrange
     // Act
     render(<GraphStatusDot status="DONE" />);
@@ -32,7 +32,7 @@ describe("GraphStatusDot", () => {
     expect(dot).toHaveClass("bg-green-500");
   });
 
-  it("FAILED 상태에서 빨간 점 렌더링", () => {
+  it("renders a red dot for FAILED", () => {
     // Arrange
     // Act
     render(<GraphStatusDot status="FAILED" />);
@@ -41,9 +41,9 @@ describe("GraphStatusDot", () => {
     expect(dot).toHaveClass("bg-red-500");
   });
 
-  it("label prop이 있으면 아이콘 대신 label 텍스트 표시", () => {
+  it("shows the label text instead of the icon when there is a label prop", () => {
     // Arrange
-    const label = "진행중";
+    const label = "In progress";
     // Act
     render(<GraphStatusDot status="RUNNING" label={label} />);
     // Assert

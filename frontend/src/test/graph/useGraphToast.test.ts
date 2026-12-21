@@ -11,24 +11,24 @@ describe("useGraphToast", () => {
     vi.useRealTimers();
   });
 
-  it("addToast 호출 시 toasts 배열에 항목 추가", () => {
+  it("adds an item to the toasts array when addToast is called", () => {
     // Arrange
     const { result } = renderHook(() => useGraphToast());
     // Act
     act(() => {
-      result.current.addToast("success", "작업 완료");
+      result.current.addToast("success", "Task done");
     });
     // Assert
     expect(result.current.toasts).toHaveLength(1);
     expect(result.current.toasts[0].kind).toBe("success");
-    expect(result.current.toasts[0].message).toBe("작업 완료");
+    expect(result.current.toasts[0].message).toBe("Task done");
   });
 
-  it("4초 후 자동으로 toast 제거", () => {
+  it("removes the toast automatically after 4 seconds", () => {
     // Arrange
     const { result } = renderHook(() => useGraphToast());
     act(() => {
-      result.current.addToast("info", "일시 메시지");
+      result.current.addToast("info", "Temporary message");
     });
     expect(result.current.toasts).toHaveLength(1);
     // Act
@@ -39,11 +39,11 @@ describe("useGraphToast", () => {
     expect(result.current.toasts).toHaveLength(0);
   });
 
-  it("dismiss 호출 시 해당 id toast 즉시 제거", () => {
+  it("removes the toast with that id immediately when dismiss is called", () => {
     // Arrange
     const { result } = renderHook(() => useGraphToast());
     act(() => {
-      result.current.addToast("error", "에러 발생");
+      result.current.addToast("error", "An error occurred");
     });
     const id = result.current.toasts[0].id;
     // Act
@@ -54,17 +54,17 @@ describe("useGraphToast", () => {
     expect(result.current.toasts).toHaveLength(0);
   });
 
-  it("여러 toast 추가 시 각각 독립적으로 관리", () => {
+  it("manages several toasts independently", () => {
     // Arrange
     const { result } = renderHook(() => useGraphToast());
     // Act
     act(() => {
-      result.current.addToast("success", "첫 번째");
-      result.current.addToast("error", "두 번째");
+      result.current.addToast("success", "First");
+      result.current.addToast("error", "Second");
     });
     // Assert
     expect(result.current.toasts).toHaveLength(2);
-    expect(result.current.toasts[0].message).toBe("첫 번째");
-    expect(result.current.toasts[1].message).toBe("두 번째");
+    expect(result.current.toasts[0].message).toBe("First");
+    expect(result.current.toasts[1].message).toBe("Second");
   });
 });

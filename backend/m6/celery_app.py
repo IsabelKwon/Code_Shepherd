@@ -1,4 +1,4 @@
-"""Celery 앱 인스턴스 — m6 지식 그래프 비동기 파이프라인."""
+"""Celery app instance — m6 asynchronous knowledge graph pipeline."""
 
 import os
 
@@ -27,6 +27,6 @@ celery_app.conf.update(
 
 if os.getenv("LOCAL_DEBUG") == "true":
     celery_app.conf.update(
-        task_always_eager=True,       # 비동기 큐를 거치지 않고, 일반 함수처럼 즉시 실행
-        task_eager_propagates=True    # 태스크 내부에서 에러 발생 시 디버거 콘솔에 바로 에러 전파
+        task_always_eager=True,       # Runs immediately like a normal function, without going through the async queue
+        task_eager_propagates=True    # If an error occurs inside a task, it propagates straight to the debugger console
     )

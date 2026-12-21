@@ -1,26 +1,26 @@
 """
-KMS 문서 처리 파이프라인 — LangGraph StateGraph
+KMS document processing pipeline — LangGraph StateGraph
 
-7단계(Stage 1 → 5b → 6)를 순서대로 실행하며, 각 단계는 AgentHarness로 감싸져
-LangSmith 추적과 PostgreSQL agent_traces 기록이 자동 처리된다.
+Runs 7 stages (Stage 1 → 5b → 6) in order; each stage is wrapped in AgentHarness
+so LangSmith tracing and PostgreSQL agent_traces records are handled automatically.
 
-HITL 분기:
-    stage2_validate / stage4_chunk_validate / stage5b_metadata_validate에서
-    hitl_required=True이면 "hitl_pending" 노드로 라우팅 → 파이프라인 종료
+HITL branching:
+    If hitl_required=True in stage2_validate / stage4_chunk_validate / stage5b_metadata_validate,
+    route to the "hitl_pending" node → the pipeline ends
 
-DB 레이어:
-    asyncpg Pool 직접 사용 금지. async_sessionmaker[AsyncSession]만 사용한다.
-    (개인 프로젝트와의 차이 — m0 CLAUDE.md 섹션 6 참조)
+DB layer:
+    Do not use asyncpg Pool directly. Use only async_sessionmaker[AsyncSession].
+    (Difference from the personal project — see m0 CLAUDE.md section 6)
 
-사용 예시:
+Usage example:
     from app.pipeline.graph import build_pipeline
 
     pipeline = build_pipeline(db_session_factory=session_factory, storage=storage)
     result = await pipeline.ainvoke(initial_state)
 
-⚠️  이 파일은 stage1~5b 파이프라인 파일이 모두 존재해야 import 가능하다.
-    현재 구현된 파일: stage6_store.py
-    구현 예정: stage1_document_parser_agent, stage2_validate_agent,
+⚠️  This file can be imported only when all stage1~5b pipeline files exist.
+    Currently implemented file: stage6_store.py
+    To be implemented: stage1_document_parser_agent, stage2_validate_agent,
                stage3_chunk, stage4_chunk_validate,
                stage5_metadata_agent, stage5b_metadata_validate_agent
 """
@@ -54,7 +54,7 @@ logger = logging.getLogger(__name__)
 
 
 # ---------------------------------------------------------------------------
-# Harness 래핑 헬퍼
+# Harness wrapping helpers
 # ---------------------------------------------------------------------------
 
 async def _overwrite_trace_as_fail(
@@ -62,7 +62,7 @@ async def _overwrite_trace_as_fail(
     factory: async_sessionmaker[AsyncSession],
     error_msg: str,
 ) -> None:
-    """stage 함수가 예외 없이 status='failed' dict를 반환한 경우 trace를 소급 수정."""
+    """Retroactively fix the trace when a stage function returns a status='failed' dict without raising."""
     try:
         async with factory() as session:
             await session.execute(
@@ -77,7 +77,7 @@ async def _overwrite_trace_as_fail(
             await session.commit()
     except Exception as e:
         logger.warning(
-            "agent_traces 소급 실패 기록 오류 (무시)",
+            "Error while recording the failure in agent_traces retroactively (ignored)",
             extra={"trace_id": trace_id, "error": str(e)},
         )
 
@@ -90,12 +90,12 @@ def _wrap_with_harness(
     **fn_kwargs,
 ):
     """
-    LangGraph 노드 함수를 AgentHarness로 감싼다.
-    타임아웃 및 agent_traces 기록은 harness가 담당한다.
-    fn_kwargs에 db_session_factory를 포함하면 fn에도 전달된다 (stage6_store 등).
+    Wrap a LangGraph node function in AgentHarness.
+    The harness handles timeouts and agent_traces records.
+    If fn_kwargs includes db_session_factory, it is also passed to fn (stage6_store etc.).
 
-    stage 함수가 예외 없이 {"status": "failed"} dict를 반환하는 경우(내부 try-except로
-    오류를 흡수한 경우)에도 agent_traces를 소급하여 "fail"로 업데이트한다.
+    Even when a stage function returns a {"status": "failed"} dict without raising
+    (errors absorbed by an internal try-except), agent_traces is retroactively updated to "fail".
     """
     async def _node(state: DocPipelineState, **_) -> dict:
         trace_id = new_pipeline_trace(stage, UUID(state["doc_id"]))
@@ -108,14 +108,14 @@ def _wrap_with_harness(
                 doc_id=UUID(state["doc_id"]),
             ) as harness:
                 result = await harness.run(fn, state, **fn_kwargs)
-            # stage가 예외 없이 failed를 반환한 경우 trace를 소급 수정
+            # Retroactively fix the trace when the stage returned failed without raising
             if isinstance(result, dict) and result.get("status") == "failed":
                 error_msg = result.get("error") or f"{agent_name} 실패 (오류 메시지 없음)"
                 await _overwrite_trace_as_fail(trace_id, _factory, error_msg)
             return result
         except Exception as e:
             logger.error(
-                f"{agent_name} 실패",
+                f"{agent_name} failed",
                 extra={"doc_id": state["doc_id"], "error": str(e)},
             )
             return {
@@ -129,11 +129,11 @@ def _wrap_with_harness(
 
 
 # ---------------------------------------------------------------------------
-# HITL 분기 라우터
+# HITL branching routers
 # ---------------------------------------------------------------------------
 
 def _route_after_validate(state: DocPipelineState) -> str:
-    """Stage 2 완료 후 HITL 여부에 따라 다음 노드 결정."""
+    """Decide the next node after Stage 2 based on whether HITL is needed."""
     if state.get("hitl_required") or state.get("status") == "hitl_pending":
         return "hitl_pending"
     if state.get("status") == "failed":
@@ -142,7 +142,7 @@ def _route_after_validate(state: DocPipelineState) -> str:
 
 
 def _route_after_chunk_validate(state: DocPipelineState) -> str:
-    """Stage 4 완료 후 HITL 여부에 따라 다음 노드 결정."""
+    """Decide the next node after Stage 4 based on whether HITL is needed."""
     if state.get("hitl_required") or state.get("status") == "hitl_pending":
         return "hitl_pending"
     if state.get("status") == "failed":
@@ -151,7 +151,7 @@ def _route_after_chunk_validate(state: DocPipelineState) -> str:
 
 
 def _route_after_metadata_validate(state: DocPipelineState) -> str:
-    """Stage 5b 완료 후 HITL 여부에 따라 다음 노드 결정."""
+    """Decide the next node after Stage 5b based on whether HITL is needed."""
     if state.get("hitl_required") or state.get("status") == "hitl_pending":
         return "hitl_pending"
     if state.get("status") == "failed":
@@ -160,9 +160,9 @@ def _route_after_metadata_validate(state: DocPipelineState) -> str:
 
 
 async def _hitl_pending_node(state: DocPipelineState) -> dict:
-    """HITL 대기 상태 — 파이프라인 종료. 사람이 검토 후 재개해야 한다."""
+    """HITL pending state — the pipeline ends. A person must review before it resumes."""
     logger.warning(
-        "HITL 대기 — 파이프라인 중단",
+        "Waiting for HITL — pipeline stopped",
         extra={
             "doc_id": state["doc_id"],
             "quality_score": state.get("quality_score"),
@@ -177,7 +177,7 @@ async def _insert_hitl_queue(
     db_session_factory: async_sessionmaker[AsyncSession],
     state: DocPipelineState,
 ) -> None:
-    """hitl_queue 테이블에 HITL 항목 삽입."""
+    """Insert a HITL item into the hitl_queue table."""
     current_stage = state.get("current_stage", "")
     doc_id = UUID(state["doc_id"])
 
@@ -228,7 +228,7 @@ async def _insert_hitl_queue(
                     "issues": json.dumps(issues, ensure_ascii=False),
                 },
             )
-            # HITL 발동 시점에 알려진 파싱 정보를 documents에 저장
+            # Save the parsing information known when HITL is triggered into documents
             await session.execute(
                 text("""
                     UPDATE documents
@@ -246,18 +246,18 @@ async def _insert_hitl_queue(
             )
             await session.commit()
         logger.info(
-            "hitl_queue INSERT 완료",
+            "hitl_queue INSERT done",
             extra={"doc_id": state["doc_id"], "stage": stage},
         )
     except Exception as e:
         logger.error(
-            f"hitl_queue INSERT 실패: {e}",
+            f"hitl_queue INSERT failed: {e}",
             extra={"doc_id": state["doc_id"]},
         )
 
 
 # ---------------------------------------------------------------------------
-# 파이프라인 빌더
+# Pipeline builder
 # ---------------------------------------------------------------------------
 
 def build_pipeline(
@@ -265,19 +265,19 @@ def build_pipeline(
     storage: "Storage",
 ):
     """
-    KMS 문서 처리 파이프라인 LangGraph를 생성·컴파일한다.
+    Create and compile the LangGraph for the KMS document processing pipeline.
 
     Args:
         db_session_factory: SQLAlchemy async_sessionmaker
-            (agent_traces + documents + chunks + embeddings 기록)
-        storage: Storage 구현체 (GCSStorage or LocalStorage)
+            (records agent_traces + documents + chunks + embeddings)
+        storage: Storage implementation (GCSStorage or LocalStorage)
 
     Returns:
-        컴파일된 LangGraph StateGraph
+        The compiled LangGraph StateGraph
     """
     graph = StateGraph(DocPipelineState)
 
-    # --- 노드 등록 ---
+    # --- Register nodes ---
     graph.add_node(
         "stage1_document_parser",
         _wrap_with_harness(
@@ -345,14 +345,14 @@ def build_pipeline(
         ),
     )
 
-    # hitl_pending 노드: DB INSERT 후 파이프라인 종료
+    # hitl_pending node: ends the pipeline after the DB INSERT
     async def _hitl_with_db(state: DocPipelineState) -> dict:
         await _insert_hitl_queue(db_session_factory, state)
         return await _hitl_pending_node(state)
 
     graph.add_node("hitl_pending", _hitl_with_db)
 
-    # --- 엣지 연결 ---
+    # --- Connect edges ---
     graph.set_entry_point("stage1_document_parser")
 
     graph.add_edge("stage1_document_parser", "stage2_validate")

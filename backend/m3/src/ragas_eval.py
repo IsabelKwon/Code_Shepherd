@@ -1,7 +1,7 @@
-"""RAGAS 품질 평가 — context_precision + faithfulness.
+"""RAGAS quality evaluation — context_precision + faithfulness.
 
-USE_MOCK_LLM=true 시 자동 스킵.
-LLM: claude-haiku-4-5-20251001 (langchain-anthropic) 우선, OpenAI gpt-4o-mini 폴백.
+Skipped automatically with USE_MOCK_LLM=true.
+LLM: claude-haiku-4-5-20251001 (langchain-anthropic) first, OpenAI gpt-4o-mini as the fallback.
 """
 from __future__ import annotations
 
@@ -15,18 +15,18 @@ _OPENAI_FALLBACK = "gpt-4o-mini"
 
 
 def _patch_langchain_compat() -> None:
-    """ragas 0.4.x 와 최신 langchain 스택(core 1.x, community 0.4.x) 간 호환 shim.
+    """Compatibility shim between ragas 0.4.x and the latest langchain stack (core 1.x, community 0.4.x).
 
-    ragas 0.4.3 은 두 개의 private/구형 API를 임포트한다:
-    1. langchain_community.chat_models.vertexai.ChatVertexAI (community 0.4.x 에서 제거)
-    2. langchain_core.runnables.base._get_schema_field_definition (core 1.x 에서 제거)
+    ragas 0.4.3 imports two private/legacy APIs:
+    1. langchain_community.chat_models.vertexai.ChatVertexAI (removed in community 0.4.x)
+    2. langchain_core.runnables.base._get_schema_field_definition (removed in core 1.x)
 
-    각각 패치해서 ragas import 가 성공하도록 만든다.
+    Patches each of them so that importing ragas succeeds.
     """
     import sys
     import types
 
-    # ① vertexai 경로
+    # ① vertexai path
     if "langchain_community.chat_models.vertexai" not in sys.modules:
         stub = types.ModuleType("langchain_community.chat_models.vertexai")
         try:
@@ -39,7 +39,7 @@ def _patch_langchain_compat() -> None:
         if parent is not None:
             parent.vertexai = stub
 
-    # ② _get_schema_field_definition (langchain_core >= 1.x 에서 제거)
+    # ② _get_schema_field_definition (removed in langchain_core >= 1.x)
     try:
         import langchain_core.runnables.base as _lc_rb
         if not hasattr(_lc_rb, "_get_schema_field_definition"):
@@ -52,7 +52,7 @@ def _patch_langchain_compat() -> None:
 
 
 def evaluate_ragas(question: str, answer: str, contexts: list[str]) -> dict[str, float]:
-    """RAGAS context_precision + faithfulness 평가. 오류 / mock 모드 시 빈 dict 반환."""
+    """RAGAS context_precision + faithfulness evaluation. Returns an empty dict on error / in mock mode."""
     if os.getenv("USE_MOCK_LLM", "false").lower() == "true":
         return {}
     if not question or not answer or not contexts:
@@ -64,7 +64,7 @@ def evaluate_ragas(question: str, answer: str, contexts: list[str]) -> dict[str,
         from ragas.llms import LangchainLLMWrapper
         from ragas.metrics import Faithfulness, LLMContextPrecisionWithoutReference
 
-        # Anthropic Haiku 우선, OpenAI 폴백
+        # Anthropic Haiku first, OpenAI fallback
         try:
             from langchain_anthropic import ChatAnthropic
             llm = LangchainLLMWrapper(ChatAnthropic(model=_RAGAS_LLM_MODEL, temperature=0))

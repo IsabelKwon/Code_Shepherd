@@ -1,8 +1,8 @@
-"""D4 E2E 검증 스크립트.
+"""D4 E2E verification script.
 
-1. scene1_violation.txt diff → pipeline → ReviewOutput 확인
-2. ENABLE_DB_WRITE=true 로 mock DB INSERT → row 읽기
-3. GitHub PR 코멘트 POST 시도 (토큰 write 권한 있는 경우만)
+1. scene1_violation.txt diff → pipeline → check the ReviewOutput
+2. mock DB INSERT with ENABLE_DB_WRITE=true → read the row
+3. try to POST a GitHub PR comment (only if the token has write permission)
 """
 from __future__ import annotations
 
@@ -12,21 +12,21 @@ import sqlite3
 import tempfile
 from pathlib import Path
 
-# 환경 준비
+# Prepare the environment
 os.environ.setdefault("ENABLE_DB_WRITE", "true")
 from dotenv import load_dotenv
 load_dotenv()
 
 REPO_ROOT = Path(__file__).parent
 
-# ── 1. 파이프라인 실행 ────────────────────────────────────────────────────────
+# ── 1. run the pipeline ───────────────────────────────────────────────────────
 
 diff = (REPO_ROOT / "fixtures" / "demo" / "scene1_violation.txt").read_text(encoding="utf-8")
 
 from contracts import ReviewInput
 from src.graph import run_review
 
-print("[E2E] pipeline 실행 중...")
+print("[E2E] running the pipeline...")
 out = run_review(ReviewInput(diff=diff, file_paths=[], repo_meta={"source": "e2e_test"}))
 
 print(f"[E2E] findings: {len(out.findings or [])}")
@@ -62,7 +62,7 @@ print(f"\n[E2E] DB INSERT - {len(rows)}rows inserted:")
 for r in rows:
     print(f"  agent={r[0]} severity={r[1]} keyword={r[2]} sub_category={r[3]} lang={r[4]}")
 
-# ── 3. GitHub comment POST 시도 ───────────────────────────────────────────────
+# ── 3. try to POST the GitHub comment ─────────────────────────────────────────
 
 import urllib.request
 
@@ -86,19 +86,19 @@ try:
         resp = json.loads(r.read())
         comment_id = resp["id"]
         comment_url = resp["html_url"]
-        print(f"\n[E2E] GitHub 코멘트 POST 성공 id={comment_id}")
+        print(f"\n[E2E] GitHub comment POST succeeded id={comment_id}")
         print(f"[E2E] comment_url={comment_url}")
         COMMENT_POSTED = True
 except Exception as e:
-    print(f"\n[E2E] GitHub 코멘트 POST 실패: {type(e).__name__}: {e}")
-    print(f"[E2E] (토큰 write 권한 없음 — 코멘트 내용은 아래에 출력)")
-    print(f"\n--- comment_md 내용 (앞 500자) ---")
+    print(f"\n[E2E] GitHub comment POST failed: {type(e).__name__}: {e}")
+    print(f"[E2E] (the token has no write permission — the comment is printed below)")
+    print(f"\n--- comment_md content (first 500 characters) ---")
     print(comment_body[:500])
     COMMENT_POSTED = False
 
-# ── 최종 결과 ─────────────────────────────────────────────────────────────────
+# ── final result ──────────────────────────────────────────────────────────────
 
-print("\n=== E2E 결과 요약 ===")
-print(f"파이프라인 실행: OK (findings={len(out.findings or [])}, violations={len(violations)})")
-print(f"DB INSERT: OK ({len(rows)}행)")
-print(f"GitHub comment: {'OK' if COMMENT_POSTED else 'SKIP (write 권한 없음)'}")
+print("\n=== E2E result summary ===")
+print(f"Pipeline run: OK (findings={len(out.findings or [])}, violations={len(violations)})")
+print(f"DB INSERT: OK ({len(rows)} rows)")
+print(f"GitHub comment: {'OK' if COMMENT_POSTED else 'SKIP (no write permission)'}")

@@ -1,4 +1,4 @@
-"""webhook_adapter 단위테스트 — 이벤트 필터 로직 검증."""
+"""webhook_adapter unit tests — checks the event filter logic."""
 from __future__ import annotations
 
 import hashlib
@@ -28,7 +28,7 @@ def _post(action: str, secret: str = "") -> object:
     if secret:
         sig = "sha256=" + hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
         headers["X-Hub-Signature-256"] = sig
-    # WEBHOOK_SECRET 을 빈 문자열로 patch → 서명 검증 skip
+    # Patch WEBHOOK_SECRET to an empty string → signature verification skipped
     with patch("src.adapters.webhook_adapter.WEBHOOK_SECRET", ""), \
          patch("src.adapters.webhook_adapter.threading.Thread") as mock_thread:
         mock_thread.return_value.start = lambda: None
@@ -36,7 +36,7 @@ def _post(action: str, secret: str = "") -> object:
                            headers=headers), mock_thread
 
 
-# ── opened / synchronize → 처리됨 (202) ─────────────────────────────────────
+# ── opened / synchronize → processed (202) ─────────────────────────────────
 
 def test_opened_accepted():
     resp, mock_thread = _post("opened")
@@ -52,7 +52,7 @@ def test_synchronize_accepted():
     mock_thread.assert_called_once()
 
 
-# ── reopened / closed → 무시됨 (200) ─────────────────────────────────────────
+# ── reopened / closed → ignored (200) ────────────────────────────────────────
 
 def test_reopened_ignored():
     resp, mock_thread = _post("reopened")
@@ -68,7 +68,7 @@ def test_closed_ignored():
     mock_thread.assert_not_called()
 
 
-# ── 비-PR 이벤트 → 무시됨 (200) ──────────────────────────────────────────────
+# ── non-PR events → ignored (200) ────────────────────────────────────────────
 
 def test_push_event_ignored():
     body = json.dumps({"ref": "refs/heads/main"}).encode()
@@ -81,7 +81,7 @@ def test_push_event_ignored():
     assert resp.get_json()["status"] == "ignored"
 
 
-# ── HMAC 서명 실패 → 401 ──────────────────────────────────────────────────────
+# ── HMAC signature failure → 401 ──────────────────────────────────────────────
 
 def test_invalid_signature_rejected():
     body = _payload("opened")

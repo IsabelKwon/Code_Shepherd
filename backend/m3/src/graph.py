@@ -1,15 +1,15 @@
-"""LangGraph 조립 — 노드 6개 + ③ 조건 분기 + 실행 trace
+"""LangGraph assembly — 6 nodes + the ③ conditional branch + execution trace
 
-문법 기준: examples/langgraph_reference.py 패턴 A(직선) + B(Command 라우팅).
-D3: ③ check_sufficiency가 Command(goto=...) 로 3갈래 분기.
+Syntax reference: examples/langgraph_reference.py pattern A (linear) + B (Command routing).
+D3: ③ check_sufficiency branches 3 ways with Command(goto=...).
   proceed    → judge → compose_comment → END
-  requery    → retrieve (루프, 1회 상한)
+  requery    → retrieve (loop, at most once)
   gap_report → compose_comment → END
-Command 반환 노드에는 나가는 edge를 등록하지 않는다 (reference.py §B 규칙).
+Do not register outgoing edges for a node that returns a Command (reference.py §B rule).
 
-D5: _traced 래퍼가 노드별 실행 기록(단계·요약·ms·성공여부)을 contextvar 에 누적.
-State(contracts — 동결)는 건드리지 않는다. run_review_traced() 로만 노출되는
-부가 정보이며, requery 루프 시 retrieve·③ 가 두 번 기록된다 (실제 흐름 그대로).
+D5: the _traced wrapper accumulates each node's execution record (step, summary, ms, success) in a contextvar.
+It does not touch State (contracts — frozen). This is extra information exposed only through
+run_review_traced(); in a requery loop, retrieve and ③ are recorded twice (exactly the real flow).
 """
 from __future__ import annotations
 
@@ -29,9 +29,9 @@ from src.nodes.extract_concepts import extract_concepts
 from src.nodes.judge import judge
 from src.nodes.retrieve import retrieve
 
-# run_review_traced 가 설정 — 미설정(None)이면 trace 기록 없이 동작 (오버헤드 0)
+# Set by run_review_traced — if not set (None), runs without recording a trace (zero overhead)
 _trace_var: ContextVar[list | None] = ContextVar("dev3_trace", default=None)
-# SSE 스트리밍용 — 노드마다 호출되는 emit 콜백 (asyncio.to_thread 컨텍스트 복사로 전달)
+# For SSE streaming — emit callback called per node (passed by the asyncio.to_thread context copy)
 _emit_var: ContextVar[Callable | None] = ContextVar("dev3_emit", default=None)
 
 _NODE_LABELS: dict[str, str] = {
@@ -45,7 +45,7 @@ _NODE_LABELS: dict[str, str] = {
 
 
 def _summarize(node: str, update: dict) -> str:
-    """노드 산출(State 갱신분)에서 핵심 1줄 — 기존 데이터만 사용, 추가 LLM 호출 없음."""
+    """The one key line from a node's output (State update) — uses only existing data, no extra LLM calls."""
     if node == "assemble_input":
         return f"pr_context {len(update.get('pr_context', ''))}자"
     if node == "extract_concepts":
@@ -69,8 +69,8 @@ def _summarize(node: str, update: dict) -> str:
 
 
 def _traced(name: str, fn):
-    """노드 실행 기록 래퍼. functools.wraps 가 반환 타입 어노테이션
-    (③의 Command[Literal[...]])을 보존해 LangGraph 라우팅 검증이 유지된다."""
+    """Wrapper that records node execution. functools.wraps keeps the return type annotation
+    (Command[Literal[...]] of ③), so LangGraph routing validation still works."""
     @functools.wraps(fn)
     def wrapper(state):
         trace = _trace_var.get()
@@ -113,7 +113,7 @@ def build_graph():
     builder.add_node("assemble_input", _traced("assemble_input", assemble_input))
     builder.add_node("extract_concepts", _traced("extract_concepts", extract_concepts))
     builder.add_node("retrieve", _traced("retrieve", retrieve))
-    builder.add_node("check_sufficiency", _traced("check_sufficiency", check_sufficiency))  # Command 반환 — 나가는 edge 없음
+    builder.add_node("check_sufficiency", _traced("check_sufficiency", check_sufficiency))  # Returns a Command — no outgoing edge
     builder.add_node("judge", _traced("judge", judge))
     builder.add_node("compose_comment", _traced("compose_comment", compose_comment))
 
@@ -121,7 +121,7 @@ def build_graph():
     builder.add_edge("assemble_input", "extract_concepts")
     builder.add_edge("extract_concepts", "retrieve")
     builder.add_edge("retrieve", "check_sufficiency")
-    # check_sufficiency → judge / retrieve / compose_comment (Command가 동적 결정)
+    # check_sufficiency → judge / retrieve / compose_comment (decided dynamically by Command)
     builder.add_edge("judge", "compose_comment")
     builder.add_edge("compose_comment", END)
 
@@ -134,10 +134,10 @@ _app = None
 def run_review_traced(
     inp: ReviewInput, emit_fn: Callable | None = None
 ) -> tuple[ReviewOutput, list[dict], dict]:
-    """run_review + 노드 실행 trace + RAGAS 품질 점수. http_adapter·Streamlit 타임라인용.
+    """run_review + node execution trace + RAGAS quality scores. For the http_adapter and Streamlit timelines.
 
-    emit_fn: 노드 이벤트마다 호출되는 콜백(dict) — SSE 스트리밍용.
-             asyncio.to_thread 에서 실행되므로 thread-safe 하게 구현해야 한다.
+    emit_fn: callback (dict) called for each node event — for SSE streaming.
+             It runs in asyncio.to_thread, so it must be implemented thread-safe.
     """
     from src.ragas_eval import evaluate_ragas
 
@@ -173,5 +173,5 @@ def run_review_traced(
 
 
 def run_review(inp: ReviewInput) -> ReviewOutput:
-    """어댑터(웹훅/Streamlit/하네스)가 부르는 단일 진입점 — 계약 불변."""
+    """Single entry point called by the adapters (webhook/Streamlit/harness) — the contract does not change."""
     return run_review_traced(inp)[0]

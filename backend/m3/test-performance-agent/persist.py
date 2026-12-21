@@ -1,9 +1,9 @@
-"""DB 저장 — scan_issues INSERT + scan_summaries UPSERT.
+"""DB storage — scan_issues INSERT + scan_summaries UPSERT.
 
-로컬 데모: SQLite (dev3_demo.db) — 자격증명 없이 동작.
-GCP 운영: persist_pg(scan_id, outputs, conn=None) — POSTGRES_URL(.env) 사용.
+Local demo: SQLite (dev3_demo.db) — works without credentials.
+GCP production: persist_pg(scan_id, outputs, conn=None) — uses POSTGRES_URL (.env).
 
-scan_executions 행은 Dev1이 생성; Dev3는 주어진 scan_id로 자식 행만 추가.
+Dev1 creates the scan_executions row; Dev3 only adds child rows with the given scan_id.
 """
 from __future__ import annotations
 
@@ -76,7 +76,7 @@ def _conn():
 
 
 def persist(scan_id: int, outputs, inp=None) -> None:
-    """SQLite 로컬 저장. scan_executions는 inp 제공 시만 생성."""
+    """Local SQLite storage. Creates scan_executions only when inp is given."""
     conn = _conn()
     if inp is not None:
         conn.execute(
@@ -129,13 +129,13 @@ def _readback(scan_id: int):
 
 
 # ════════════════════════════════════════════════════════════════════
-# 리뷰 결과 저장/조회 — m3 /review 가 산출한 {verdict, comment, issues} 보관.
-# (owner, repo, pr_number) 기준 UPSERT. 프론트(GET /review)가 읽어 표시한다.
-# scan_issues 와 별개: verdict·comment 를 담아야 하므로 전용 테이블 사용.
+# Save/fetch review results — keeps the {verdict, comment, issues} produced by m3 /review.
+# UPSERT by (owner, repo, pr_number). The frontend (GET /review) reads and displays it.
+# Separate from scan_issues: it must hold verdict and comment, so it uses its own table.
 # ════════════════════════════════════════════════════════════════════
 
 def save_review(owner, repo, pr_number, verdict, comment, issues) -> None:
-    """리뷰 결과 1건을 (owner, repo, pr_number) 키로 UPSERT 저장."""
+    """UPSERTs one review result with the key (owner, repo, pr_number)."""
     conn = _conn()
     try:
         conn.execute(
@@ -153,7 +153,7 @@ def save_review(owner, repo, pr_number, verdict, comment, issues) -> None:
 
 
 def get_review(owner, repo, pr_number):
-    """저장된 리뷰 결과를 dict 로 반환. 없으면 None."""
+    """Returns a saved review result as a dict. None if there is none."""
     conn = _conn()
     try:
         row = conn.execute(
@@ -174,9 +174,9 @@ def get_review(owner, repo, pr_number):
 
 
 # ════════════════════════════════════════════════════════════════════
-# GCP 운영 경로 — PostgreSQL (psycopg2). POSTGRES_URL(.env)로 연결.
-# scan_executions 행 생성 안 함(Dev1 책임). 주어진 scan_id로 자식 행만.
-# conn 주입 시 커밋은 호출자가 제어(테스트는 rollback 가능).
+# GCP production path — PostgreSQL (psycopg2). Connects with POSTGRES_URL (.env).
+# Does not create scan_executions rows (Dev1's responsibility). Only child rows with the given scan_id.
+# When conn is injected, the caller controls the commit (tests can roll back).
 # ════════════════════════════════════════════════════════════════════
 
 PG_SCAN_SUMMARIES_DDL = """
@@ -208,7 +208,7 @@ def _pg_url() -> str | None:
 
 
 def ensure_scan_summaries(conn) -> None:
-    """scan_summaries가 없으면 생성(합의 DDL, IF NOT EXISTS)."""
+    """Creates scan_summaries if it does not exist (agreed DDL, IF NOT EXISTS)."""
     with conn.cursor() as cur:
         cur.execute(PG_SCAN_SUMMARIES_DDL)
 
@@ -216,8 +216,8 @@ def ensure_scan_summaries(conn) -> None:
 def persist_pg(scan_id: int, outputs, conn=None) -> None:
     """GCP Postgres: scan_issues INSERT + scan_summaries UPSERT.
 
-    conn 주입 시 커밋은 호출자가 제어(테스트 rollback 가능).
-    미주입 시 자체 connect + commit + close.
+    When conn is injected, the caller controls the commit (tests can roll back).
+    Otherwise connects + commits + closes on its own.
     """
     import psycopg2
     from psycopg2.extras import Json
@@ -262,7 +262,7 @@ if __name__ == "__main__":
     import asyncio
     from main import run
 
-    # 데모 실행: fixture 입력 → run(store=False) → persist()
+    # Demo run: fixture input → run(store=False) → persist()
     from contracts import Dev3Input, RepoInfo, Developer
 
     inp = Dev3Input(

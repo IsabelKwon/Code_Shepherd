@@ -19,7 +19,7 @@ export function GraphLogConsole({ logs, isConnected }: GraphLogConsoleProps) {
         {isConnected ? (
           <span className="inline-block h-2 w-2 animate-pulse rounded-full bg-green-400" />
         ) : (
-          <span className="text-xs text-red-400">연결 끊김</span>
+          <span className="text-xs text-red-400">Disconnected</span>
         )}
       </div>
       <div className="h-48 overflow-y-auto p-3 space-y-0.5">

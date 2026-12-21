@@ -1,7 +1,7 @@
-"""⑤ compose_comment — findings 또는 gap → comment_md / gap_report
+"""⑤ compose_comment — findings or gap → comment_md / gap_report
 
-findings 경로: rule_id·§·source_path 인용 마크다운.
-gap 경로: 지침공백 정직 보고 + 신규 지침 제안(GapReport.proposed_rule_md).
+findings path: markdown citing rule_id, § and source_path.
+gap path: honest report of a guideline gap + proposal for a new guideline (GapReport.proposed_rule_md).
 """
 from __future__ import annotations
 
@@ -40,7 +40,7 @@ def _severity_emoji(s: str) -> str:
 
 
 def _extract_location(f: Finding) -> str:
-    """evidence_lines에서 함수명 추출. 없으면 file명 반환."""
+    """Extracts the function name from evidence_lines. Returns the file name if there is none."""
     for line in f.evidence_lines:
         m = re.search(r"(?:async\s+)?def\s+(\w+)\s*\(", line.lstrip("+-").strip())
         if m:
@@ -74,7 +74,7 @@ def _compose_findings(findings: list[Finding], chunks: list[Chunk]) -> dict:
         return {"comment_md": "\n".join(lines), "gap_report": None}
 
     if violations:
-        # ISSUE-1: rule_id로 묶어 코멘트 1개 per rule
+        # ISSUE-1: group by rule_id, one comment per rule
         grouped: dict[str, list[Finding]] = defaultdict(list)
         for f in violations:
             grouped[f.rule_id].append(f)
@@ -85,18 +85,18 @@ def _compose_findings(findings: list[Finding], chunks: list[Chunk]) -> dict:
             first = group[0]
             lines.append(f"---\n### {_severity_emoji(first.severity)} [{rule_id}] {first.severity}")
 
-            # 위반 위치 목록
+            # List of violation locations
             locations = [loc for f in group if (loc := _extract_location(f))]
             if locations:
                 lines.append(f"**위반 위치**: {', '.join(locations)}")
 
-            # ISSUE-2: URL 링크 대신 텍스트 출처
+            # ISSUE-2: text source instead of a URL link
             source = source_map.get(rule_id, "")
             src_ref = f" (출처: {source})" if source else ""
             lines.append(f"\n**규칙 인용**{src_ref}:")
             lines.append(f"> {first.rule_quote}")
 
-            # 위반별 코드 블록
+            # Code block per violation
             for f in group:
                 if f.evidence_lines:
                     loc_label = _extract_location(f)

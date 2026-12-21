@@ -1,12 +1,12 @@
-"""diff 교집합 필터 (PRD §3 원칙 ③, §7.3).
+"""Diff intersection filter (PRD §3 principle ③, §7.3).
 
 parse_diff  : unified diff → {rel_path: set[new_line_numbers]}
-filter_issues: 이슈 목록 × changed → 신입이 바꾼 함수 범위만 통과
+filter_issues: issue list × changed → only passes the functions the new hire changed
 
-필터 규칙 (PRD §7.3 flowchart):
-1. file == "(전체)" 또는 line is None  → 무조건 유지
-2. file이 diff에 없음                  → drop
-3. line이 diff 직접 줄 또는 1-hop 함수 범위 안 → 유지, 아니면 drop
+Filter rules (PRD §7.3 flowchart):
+1. file == "(전체)" or line is None    → always keep
+2. file is not in the diff             → drop
+3. line is a diff line or within a 1-hop function range → keep, otherwise drop
 """
 from __future__ import annotations
 
@@ -22,25 +22,25 @@ from contracts import Issue
 # ──────────────────────────────────────────
 
 def parse_diff(pr_diff: str) -> dict[str, set[int]]:
-    """Unified diff 파싱 → 신규 파일별 추가된 줄 번호 집합 반환."""
+    """Parses a unified diff → returns the set of added line numbers per new file."""
     changed: dict[str, set[int]] = {}
     current_file: str | None = None
     new_line = 0
 
     for raw in pr_diff.splitlines():
-        # 새 파일 대상 (b/path)
+        # New file target (b/path)
         if raw.startswith("+++ b/"):
             current_file = raw[6:]
             changed.setdefault(current_file, set())
             new_line = 0
         elif raw.startswith("+++ "):
-            current_file = None  # /dev/null 등 삭제 파일
-        # 헝크 헤더 @@ -old +new @@
+            current_file = None  # Deleted file such as /dev/null
+        # Hunk header @@ -old +new @@
         elif raw.startswith("@@ ") and current_file is not None:
             m = re.match(r"@@ -\S+ \+(\d+)", raw)
             if m:
                 new_line = int(m.group(1))
-        # 추가된 줄 (+, +++ 헤더 제외)
+        # Added line (+, excluding the +++ header)
         elif (
             current_file is not None
             and raw.startswith("+")
@@ -48,14 +48,14 @@ def parse_diff(pr_diff: str) -> dict[str, set[int]]:
         ):
             changed[current_file].add(new_line)
             new_line += 1
-        # 삭제된 줄 (-, --- 헤더 제외) — new_line 불변
+        # Deleted line (-, excluding the --- header) — new_line unchanged
         elif (
             current_file is not None
             and raw.startswith("-")
             and not raw.startswith("---")
         ):
             pass
-        # 컨텍스트 줄 (공백 시작)
+        # Context line (starts with a space)
         elif current_file is not None and raw.startswith(" "):
             new_line += 1
 
@@ -63,11 +63,11 @@ def parse_diff(pr_diff: str) -> dict[str, set[int]]:
 
 
 # ──────────────────────────────────────────
-# 1-hop 함수 범위 확장
+# 1-hop function range expansion
 # ──────────────────────────────────────────
 
 def _function_ranges(source: str) -> list[tuple[int, int]]:
-    """AST로 파일 내 모든 함수의 (start_line, end_line) 목록 반환."""
+    """Returns the (start_line, end_line) list of every function in the file using the AST."""
     try:
         tree = ast.parse(source)
     except SyntaxError:
@@ -80,7 +80,7 @@ def _function_ranges(source: str) -> list[tuple[int, int]]:
 
 
 def _expand_1hop(repo_path: str, changed: dict[str, set[int]]) -> dict[str, set[int]]:
-    """changed 줄이 속한 함수 전체를 포함하도록 확장."""
+    """Expands to include the whole function that the changed lines belong to."""
     expanded: dict[str, set[int]] = {f: set(lines) for f, lines in changed.items()}
     repo = Path(repo_path)
 
@@ -97,7 +97,7 @@ def _expand_1hop(repo_path: str, changed: dict[str, set[int]]) -> dict[str, set[
 
         for start, end in _function_ranges(source):
             func_lines = set(range(start, end + 1))
-            if func_lines & lines:  # 함수 안에 changed 줄이 있으면 전체 함수 포함
+            if func_lines & lines:  # If a function contains changed lines, include the whole function
                 expanded[rel_path] |= func_lines
 
     return expanded
@@ -112,13 +112,13 @@ def filter_issues(
     changed: dict[str, set[int]],
     repo_path: str,
 ) -> list[Issue]:
-    """PRD §7.3 필터 규칙 적용.
+    """Applies the PRD §7.3 filter rules.
 
-    1. file == '(전체)' 또는 line is None → 유지
-    2. file이 diff에 없음 → drop
-    3. line이 1-hop 확장 범위 안 → 유지, 아니면 drop
+    1. file == '(전체)' or line is None → keep
+    2. file is not in the diff → drop
+    3. line is within the 1-hop expanded range → keep, otherwise drop
     """
-    # 경로 구분자 정규화 (Windows \\ → /)
+    # Normalize path separators (Windows \\ → /)
     norm_changed = {k.replace("\\", "/"): v for k, v in changed.items()}
     expanded = _expand_1hop(repo_path, norm_changed)
 
@@ -130,7 +130,7 @@ def filter_issues(
 
         norm_file = issue.file.replace("\\", "/")
         if norm_file not in expanded:
-            continue  # drop: diff 밖 파일
+            continue  # drop: file outside the diff
 
         if issue.line in expanded[norm_file]:
             result.append(issue)

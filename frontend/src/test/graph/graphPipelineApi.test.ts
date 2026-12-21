@@ -2,7 +2,7 @@
 import { graphPipelineApi } from "@/lib/graphPipelineApi";
 
 describe("graphPipelineApi", () => {
-  it("checkDuplicate — 중복 아닌 URL에서 is_duplicate=false 반환", async () => {
+  it("checkDuplicate — returns is_duplicate=false for a URL that is not a duplicate", async () => {
     // Arrange
     const url = "https://docs.example.com/guide";
     // Act
@@ -11,7 +11,7 @@ describe("graphPipelineApi", () => {
     expect(res.data.is_duplicate).toBe(false);
   });
 
-  it("triggerPipeline — session_id 포함 202 응답", async () => {
+  it("triggerPipeline — 202 response with session_id", async () => {
     // Arrange
     const docId = "doc-123";
     // Act
@@ -21,7 +21,7 @@ describe("graphPipelineApi", () => {
     expect(res.status).toBe(202);
   });
 
-  it("getStaging — items 배열 반환", async () => {
+  it("getStaging — returns an items array", async () => {
     // Arrange
     const sessionId = "sess-123";
     // Act
@@ -30,7 +30,7 @@ describe("graphPipelineApi", () => {
     expect(Array.isArray(res.data.items)).toBe(true);
   });
 
-  it("getTopology — nodes와 edges 배열 반환", async () => {
+  it("getTopology — returns nodes and edges arrays", async () => {
     // Arrange
     // Act
     const res = await graphPipelineApi.getTopology();
@@ -39,7 +39,7 @@ describe("graphPipelineApi", () => {
     expect(Array.isArray(res.data.edges)).toBe(true);
   });
 
-  it("approveAll — 세션 전체 승인 성공", async () => {
+  it("approveAll — approves the whole session", async () => {
     // Arrange
     const sessionId = "sess-123";
     // Act

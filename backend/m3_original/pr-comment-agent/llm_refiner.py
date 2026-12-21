@@ -1,8 +1,8 @@
-"""PR 코멘트 마크다운 생성 — LLM 모드 또는 휴리스틱 fallback.
+"""Generates PR comment markdown — LLM mode or heuristic fallback.
 
-API 키(OPENAI / ANTHROPIC / GOOGLE) 중 하나 있으면 LLM 호출,
-없으면 메시지+suggestion을 그대로 마크다운 템플릿으로 조합한다.
-호출 측은 어느 모드인지 신경 쓸 필요 없다 — 항상 같은 구조의 markdown string 반환.
+Calls the LLM if one of the API keys (OPENAI / ANTHROPIC / GOOGLE) is set;
+otherwise combines message + suggestion directly in a markdown template.
+The caller does not need to care which mode is used — it always returns a markdown string with the same structure.
 """
 from __future__ import annotations
 
@@ -10,14 +10,14 @@ import os
 
 from contracts import CombinedIssue
 
-# severity → 이모지 매핑
+# severity → emoji mapping
 _SEVERITY_EMOJI: dict[str, str] = {
     "Critical": "🔴",
     "Major": "🟡",
     "Minor": "🔵",
 }
 
-# skill_level → LLM 프롬프트 톤 힌트
+# skill_level → LLM prompt tone hint
 _TONE_HINTS: dict[str, str] = {
     "junior": "자세한 설명, 예시 코드, 왜 문제인지, 다음 단계를 포함하세요.",
     "mid": "핵심과 개선안을 간결하게 설명하세요.",
@@ -25,22 +25,22 @@ _TONE_HINTS: dict[str, str] = {
 }
 
 
-# ── 공개 함수 ──────────────────────────────────────────────────────────────────
+# ── public functions ──────────────────────────────────────────────────────────
 
 def refine(
     issues: list[CombinedIssue],
     verdict: str,
     skill_level: str = "mid",
 ) -> str:
-    """이슈 목록 → PR 코멘트 마크다운 문자열 반환.
+    """Issue list → returns the PR comment markdown string.
 
     Args:
-        issues: 집계된 CombinedIssue 목록.
+        issues: list of aggregated CombinedIssues.
         verdict: "lgtm" | "rework" | "escalate"
-        skill_level: "junior" | "mid" | "senior" (LLM 모드일 때만 톤에 반영)
+        skill_level: "junior" | "mid" | "senior" (affects the tone only in LLM mode)
 
     Returns:
-        GitHub PR 코멘트 본문으로 사용할 markdown string.
+        Markdown string to use as the GitHub PR comment body.
     """
     if not issues:
         return "## 🤖 자동 리뷰\n\n리뷰 통과 ✅"
@@ -52,10 +52,10 @@ def refine(
     return _heuristic_refine(issues, verdict)
 
 
-# ── 내부 함수 (테스트에서 patch 가능) ─────────────────────────────────────────
+# ── internal functions (can be patched in tests) ──────────────────────────────
 
 def _has_api_key() -> bool:
-    """GOOGLE_API_KEY(Gemini)가 설정돼 있으면 True."""
+    """True if GOOGLE_API_KEY (Gemini) is set."""
     return bool(os.getenv("GOOGLE_API_KEY"))
 
 
@@ -66,7 +66,7 @@ def _build_header(verdict: str, issues: list[CombinedIssue]) -> str:
 
 
 def _heuristic_refine(issues: list[CombinedIssue], verdict: str) -> str:
-    """API 키 없을 때 — 메시지+suggestion을 마크다운 구조로 조합."""
+    """Without an API key — combines message + suggestion into a markdown structure."""
     lines: list[str] = [_build_header(verdict, issues), ""]
 
     for issue in issues:
@@ -87,13 +87,13 @@ def _build_prompt(
     verdict: str,
     skill_level: str,
 ) -> str:
-    """LLM에 보낼 프롬프트 구성."""
+    """Builds the prompt to send to the LLM."""
     tone = _TONE_HINTS.get(skill_level, _TONE_HINTS["mid"])
     header = _build_header(verdict, issues)
 
     issues_text = "\n".join(_issue_to_line(i) for i in issues)
 
-    # RAG §5ⓑ: 검색된 사내 가이드가 하나라도 있으면 인용 지시를 추가.
+    # RAG §5ⓑ: add the citation instruction if at least one in-house guide was retrieved.
     guide_instruction = (
         "\n\n사내 가이드(📖)가 제공된 이슈는 그 내용을 근거로 인용하고,"
         " 출처 링크가 있으면 코멘트에 포함하세요."
@@ -119,7 +119,7 @@ def _build_prompt(
 
 
 def _issue_to_line(i: CombinedIssue) -> str:
-    """이슈 1건을 프롬프트 줄로. rag_context 있으면 사내 가이드를 덧붙임 (RAG §5ⓑ)."""
+    """One issue as a prompt line. Appends the in-house guide if there is a rag_context (RAG §5ⓑ)."""
     line = f"- [{i.severity}] {i.rule_id} ({i.file}:{i.line}): {i.message}. 제안: {i.suggestion}"
     if i.rag_context:
         line += f"\n  📖 사내 가이드:\n  {i.rag_context}"
@@ -127,7 +127,7 @@ def _issue_to_line(i: CombinedIssue) -> str:
 
 
 def _call_llm(prompt: str) -> str:
-    """실제 LLM API 호출 (Gemini 2.5 Flash) — 테스트에서 mock 대상."""
+    """Calls the real LLM API (Gemini 2.5 Flash) — mocked in tests."""
     api_key = os.getenv("GOOGLE_API_KEY")
     if not api_key:
         return ""

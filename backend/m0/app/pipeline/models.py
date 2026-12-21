@@ -1,8 +1,8 @@
 """
-KMS 문서 처리 파이프라인 — 공통 데이터 모델
+KMS document processing pipeline — common data models
 
-LangGraph StateGraph에서 사용하는 DocPipelineState와
-파이프라인 단계 간 전달되는 모델을 정의한다.
+Defines DocPipelineState, used by the LangGraph StateGraph, and
+the models passed between pipeline stages.
 """
 
 from __future__ import annotations
@@ -15,23 +15,23 @@ from pydantic import BaseModel
 
 
 # ---------------------------------------------------------------------------
-# 청크 모델
+# Chunk model
 # ---------------------------------------------------------------------------
 
 class ChunkItem(TypedDict):
     chunk_id: str
     doc_id: str
-    parent_chunk_id: Optional[str]     # None이면 Parent 청크
+    parent_chunk_id: Optional[str]     # None means a Parent chunk
     chunk_type: Literal["parent", "child"]
     content: str
     token_count: int
     page_number: Optional[int]
-    section_header: Optional[str]      # "3.2 API 설계 원칙"
-    chunk_index: Optional[int]         # 문서 내 청크 순서 (0-based)
+    section_header: Optional[str]      # e.g. "3.2 API 설계 원칙" (API design principles)
+    chunk_index: Optional[int]         # Chunk order within the document (0-based)
 
 
 # ---------------------------------------------------------------------------
-# 메타데이터 모델
+# Metadata model
 # ---------------------------------------------------------------------------
 
 class DocumentMetadata(TypedDict):
@@ -44,7 +44,7 @@ class DocumentMetadata(TypedDict):
 
 
 # ---------------------------------------------------------------------------
-# Neo4j 저장용 관계 모델
+# Relationship model for Neo4j storage
 # ---------------------------------------------------------------------------
 
 class Neo4jEntity(BaseModel):
@@ -60,32 +60,32 @@ class Neo4jRelation(BaseModel):
 
 
 # ---------------------------------------------------------------------------
-# 저장 경로 모델
+# Storage path model
 # ---------------------------------------------------------------------------
 
 class StoragePaths(TypedDict):
-    original: str                       # 원본 파일 경로
-    markdown: str                       # 변환된 Markdown 파일 경로
-    page_images: list[str]              # 페이지별 이미지 경로 (images/{doc_id}/page_N.png)
+    original: str                       # Original file path
+    markdown: str                       # Converted Markdown file path
+    page_images: list[str]              # Per-page image paths (images/{doc_id}/page_N.png)
 
 
 # ---------------------------------------------------------------------------
-# LangGraph State — 파이프라인 전체 공유 상태
+# LangGraph State — state shared across the whole pipeline
 # ---------------------------------------------------------------------------
 
 class DocPipelineState(TypedDict):
-    # 입력 (파이프라인 진입 시 채움)
+    # Input (filled when entering the pipeline)
     doc_id: str                         # UUID str
     source: str                         # "upload | notion | confluence | slack"
-    file_path: str                      # 업로드된 원본 파일의 로컬 경로
+    file_path: str                      # Local path of the uploaded original file
     file_type: str                      # "pdf | docx | pptx | txt | md"
     original_filename: str
 
-    # Stage 1: Document Parser Agent 출력
+    # Stage 1: Document Parser Agent output
     raw_markdown: Optional[str]
     markdown_storage_path: Optional[str]
     parser_used: Optional[str]           # "direct_read|python_docx|unstructured|pymupdf|hitl_required"
-    parser_quality_score: Optional[int]  # 0~100 규칙 기반 점수 (Stage 2 quality_score와 별도)
+    parser_quality_score: Optional[int]  # 0~100 rule-based score (separate from the Stage 2 quality_score)
     doc_complexity: Optional[str]        # "LOW|MEDIUM|HIGH"
     has_tables: Optional[bool]
     has_images: Optional[bool]
@@ -93,60 +93,60 @@ class DocPipelineState(TypedDict):
     parsing_time_ms: Optional[int]
     parser_warnings: Optional[list]
     fallback_used: Optional[bool]
-    image_refs: Optional[list]           # GCS 이미지 경로 (Stage 6 업로드 후)
-    image_data: Optional[list]           # 임시 이미지 바이너리 (Stage 1→6 전달용)
-    # 형식: [{"page_number": int, "image_bytes": bytes}, ...]
-    page_images: Optional[list]          # 페이지별 PNG bytes (Stage 1 추출 → Stage 6 GCS 저장)
-    page_image_paths: Optional[list[str]]  # Stage 1에서 GCS에 저장한 경로 목록 → Stage 6에서 재사용
+    image_refs: Optional[list]           # GCS image paths (after the Stage 6 upload)
+    image_data: Optional[list]           # Temporary image binaries (for passing Stage 1→6)
+    # Format: [{"page_number": int, "image_bytes": bytes}, ...]
+    page_images: Optional[list]          # Per-page PNG bytes (extracted in Stage 1 → saved to GCS in Stage 6)
+    page_image_paths: Optional[list[str]]  # List of paths saved to GCS in Stage 1 → reused in Stage 6
 
-    # Stage 2: Markdown 검증 출력
+    # Stage 2: Markdown validation output
     validated_markdown: Optional[str]
     quality_score: Optional[float]      # 0.0 ~ 1.0
     quality_issues: Optional[list[str]]
     hitl_required: bool
 
-    # Stage 3: 청킹 출력
+    # Stage 3: chunking output
     chunks: Optional[list[ChunkItem]]
 
-    # Stage 4: Chunk 검증 출력
+    # Stage 4: Chunk validation output
     chunk_validation_passed: bool
     chunk_validation_issues: Optional[list[str]]
 
-    # Stage 5: 메타데이터 추출 출력
+    # Stage 5: metadata extraction output
     metadata: Optional[DocumentMetadata]
     neo4j_entities: Optional[list[dict]]
     neo4j_relations: Optional[list[dict]]
     category_reasoning: Optional[str]
     category_is_new: Optional[bool]
     category_alternatives: Optional[list[str]]
-    stage5_latency_ms: Optional[int]       # Gemini LLM 호출 소요 시간 (ms)
+    stage5_latency_ms: Optional[int]       # Gemini LLM call duration (ms)
 
-    # Stage 5b: 메타데이터 검증 출력
+    # Stage 5b: metadata validation output
     metadata_valid: Optional[bool]
     metadata_score: Optional[float]
     metadata_issues: Optional[list[str]]
 
-    # Stage 6: 저장 & 라우팅 출력
+    # Stage 6: store & routing output
     stored: bool
-    neo4j_stored: Optional[bool]        # None=미실행, True=성공, False=실패(stored_partial)
+    neo4j_stored: Optional[bool]        # None=not run, True=success, False=failure (stored_partial)
     storage_paths: Optional[StoragePaths]
 
-    # RBAC 권한 메타데이터 (업로드 시 선택적으로 전달 — 없으면 Stage 6에서 기본값 적용)
+    # RBAC permission metadata (optionally passed on upload — Stage 6 applies defaults if absent)
     department_id: Optional[str]
     user_id: Optional[str]
     permission_level: Optional[str]     # 'public' | 'team' | 'private'
     visibility: Optional[str]           # 'all' | 'department' | 'owner'
-    # SHA256 hex digest — 중복 감지용 (프론트에서 계산 후 전달)
+    # SHA256 hex digest — for duplicate detection (computed and passed by the frontend)
     file_hash: Optional[str]
 
-    # 파이프라인 제어
+    # Pipeline control
     status: str                         # "processing|validated|stored|stored_partial|failed|hitl_pending"
     error: Optional[str]
     current_stage: str
 
 
 # ---------------------------------------------------------------------------
-# 재처리 state 팩토리
+# Reprocessing state factory
 # ---------------------------------------------------------------------------
 
 def make_reprocess_state(
@@ -156,9 +156,9 @@ def make_reprocess_state(
     start_validated: bool = False,
 ) -> DocPipelineState:
     """
-    HITL 재처리용 DocPipelineState를 안전하게 생성한다.
-    file_path / file_type 등 원본 파일 관련 필드는 비워두고,
-    stage6에서 기존 storage_paths를 재사용한다.
+    Safely create a DocPipelineState for HITL reprocessing.
+    Leave fields about the original file (file_path / file_type etc.) empty;
+    stage6 reuses the existing storage_paths.
     """
     return DocPipelineState(
         doc_id=doc_id,

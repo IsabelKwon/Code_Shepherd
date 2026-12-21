@@ -1,67 +1,67 @@
 # api-core
 
-**담당 범위**: GitHub OAuth 로그인, 사용자/팀 관리, JWT 인증/세션, 헬스체크.
+**Scope**: GitHub OAuth login, user/team management, JWT authentication/sessions, health checks.
 
-## 실행법
+## Running
 
 ```bash
-# Docker Compose (권장)
+# Docker Compose (recommended)
 docker compose up api-core
 
-# 직접 실행 (개발)
+# Run directly (development)
 cd backend/api-core
 uv sync
 uv run uvicorn app.main:app --reload --port 8000
 ```
 
-## 테스트
+## Tests
 
 ```bash
 uv run pytest tests/ --cov=app --cov-report=term-missing
 ```
 
-커버리지 게이트: **≥ 80%**
+Coverage gate: **≥ 80%**
 
-## DB 마이그레이션
+## Database Migrations
 
 ```bash
-uv run alembic upgrade head      # 최신 스키마 적용
-uv run alembic downgrade base    # 롤백
-uv run alembic revision --autogenerate -m "desc"  # 새 마이그레이션 생성
+uv run alembic upgrade head      # Apply the latest schema
+uv run alembic downgrade base    # Roll back
+uv run alembic revision --autogenerate -m "desc"  # Create a new migration
 ```
 
-## 엔드포인트 요약
+## Endpoint Summary
 
-| 메서드 | 경로 | 설명 |
+| Method | Path | Description |
 |--------|------|------|
-| GET | /health | 헬스체크 (DB 연결 확인) |
-| GET | /auth/authorize | GitHub OAuth 시작 |
-| GET | /auth/callback | OAuth 콜백 → JWT 발급 |
-| GET | /auth/me | 내 정보 |
-| POST | /auth/logout | 세션 무효화 |
-| POST | /auth/refresh | access 토큰 갱신 |
-| GET | /users?search= | 사용자 검색 |
-| GET | /teams | 내 팀 목록 |
-| POST | /teams | 팀 생성 |
-| PATCH | /teams/{id} | 팀 수정 (lead만) |
-| DELETE | /teams/{id} | 팀 삭제 (lead만) |
-| GET | /teams/{id}/members | 멤버 목록 |
-| POST | /teams/{id}/members | 멤버 추가 (lead만) |
-| DELETE | /teams/{id}/members/{uid} | 멤버 제거 (lead만) |
-| PATCH | /teams/{id}/members/{uid} | 역할 변경 (lead만) |
-| GET | /teams/{id}/prs | PR 현황 (스텁) |
-| POST | /prs/{id}/approve | PR 승인 (스텁) |
+| GET | /health | Health check (verifies the DB connection) |
+| GET | /auth/authorize | Start GitHub OAuth |
+| GET | /auth/callback | OAuth callback → issue JWT |
+| GET | /auth/me | Current user |
+| POST | /auth/logout | Invalidate the session |
+| POST | /auth/refresh | Refresh the access token |
+| GET | /users?search= | Search users |
+| GET | /teams | List my teams |
+| POST | /teams | Create a team |
+| PATCH | /teams/{id} | Update a team (lead only) |
+| DELETE | /teams/{id} | Delete a team (lead only) |
+| GET | /teams/{id}/members | List members |
+| POST | /teams/{id}/members | Add a member (lead only) |
+| DELETE | /teams/{id}/members/{uid} | Remove a member (lead only) |
+| PATCH | /teams/{id}/members/{uid} | Change a member's role (lead only) |
+| GET | /teams/{id}/prs | PR status (stub) |
+| POST | /prs/{id}/approve | Approve a PR (stub) |
 
-## 권한 정책
+## Authorization Policy
 
-- 비인증 → 401
-- 팀 비소속자 팀 리소스 접근 → 403
-- member의 팀 관리(수정/삭제/멤버변경) → 403
-- 마지막 lead 제거/강등 → 409
+- Unauthenticated → 401
+- Accessing a team's resources without being a member → 403
+- A regular member managing the team (update/delete/member changes) → 403
+- Removing or demoting the last lead → 409
 
-## 확장 지점
+## Extension Points
 
-- `app/services/auth_service.py`: OAuth 범위 추가, 소셜 로그인 확장
-- `app/models/`: 도메인 모델 확장 (PR, Review 등)
-- `app/routers/`: 새 도메인 라우터 추가
-- `alembic/versions/`: 스키마 마이그레이션 추가 (api-core 소유)
+- `app/services/auth_service.py`: add OAuth scopes, extend social login
+- `app/models/`: extend the domain models (PR, Review, etc.)
+- `app/routers/`: add new domain routers
+- `alembic/versions/`: add schema migrations (owned by api-core)

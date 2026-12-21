@@ -1,9 +1,9 @@
-"""Dev4 요청 §3.5 — Issue keyword 컬럼 TDD 테스트.
+"""Dev4 request §3.5 — Issue keyword column TDD tests.
 
-- keyword : 대분류 (고정 한글 라벨, GROUP BY 통계 키)
+- keyword : main category (fixed Korean label, GROUP BY statistics key)
 
-(sub_keyword·metric_value는 Dev2와 컬럼 통일 시 코드에서 제거됨 — 더 이상 검증 안 함.)
-각 탐지기가 §3.5 표대로 keyword를 채우는지 검증.
+(sub_keyword and metric_value were removed from the code when the columns were unified with Dev2 — no longer checked.)
+Checks that each detector fills keyword according to the §3.5 table.
 """
 import textwrap
 from pathlib import Path
@@ -13,7 +13,7 @@ from contracts import Issue
 SAMPLE_REPO = Path(__file__).parent / "fixtures" / "sample_repo"
 
 
-# ─── 헬퍼 ────────────────────────────────────────────────────────────────────
+# ─── helpers ──────────────────────────────────────────────────────────────────
 def _write(tmp_path, code: str) -> tuple[str, dict]:
     src_dir = tmp_path / "src"
     src_dir.mkdir()
@@ -21,35 +21,35 @@ def _write(tmp_path, code: str) -> tuple[str, dict]:
     return str(tmp_path), {"src/f.py": set(range(1, 100))}
 
 
-# ─── 0) 모델 기본값 ───────────────────────────────────────────────────────────
+# ─── 0) model default ─────────────────────────────────────────────────────────
 def test_issue_keyword_default_empty():
-    """Issue.keyword 기본 빈 문자열 (기존 호출 호환)."""
+    """Issue.keyword is an empty string by default (compatible with existing calls)."""
     i = Issue(severity="Minor", file="x.py", message="m", rule_id="R")
     assert i.keyword == ""
 
 
-# ─── 1) TEST-001 커버리지 ─────────────────────────────────────────────────────
+# ─── 1) TEST-001 coverage ─────────────────────────────────────────────────────
 def test_coverage_keyword_fields():
-    """TEST-001 → keyword='커버리지 미충족'."""
+    """TEST-001 → keyword='커버리지 미충족' (coverage not met)."""
     from test_verification.coverage import measure
     issues, _ = measure(str(SAMPLE_REPO))
     assert len(issues) == 1
     assert issues[0].keyword == "커버리지 미충족"
 
 
-# ─── 2) TEST-004 테스트 누락 ──────────────────────────────────────────────────
+# ─── 2) TEST-004 missing tests ────────────────────────────────────────────────
 def test_missing_funcs_keyword_fields():
-    """TEST-004 → keyword='테스트 누락'."""
+    """TEST-004 → keyword='테스트 누락' (missing tests)."""
     from test_verification.missing_funcs import detect
     issues = detect(str(SAMPLE_REPO), {"src/posts.py": set(range(1, 100))})
-    assert issues, "TEST-004 이슈가 하나 이상 나와야 함"
+    assert issues, "at least one TEST-004 issue must be found"
     for i in issues:
         assert i.keyword == "테스트 누락"
 
 
 # ─── 3) PERF-002 N+1 ──────────────────────────────────────────────────────────
 def test_nplus1_keyword_fields(tmp_path):
-    """PERF-002 → keyword='N+1 쿼리'."""
+    """PERF-002 → keyword='N+1 쿼리' (N+1 query)."""
     from performance.nplus1 import detect
     repo, changed = _write(tmp_path, """
         for item in items:
@@ -60,9 +60,9 @@ def test_nplus1_keyword_fields(tmp_path):
     assert issues[0].keyword == "N+1 쿼리"
 
 
-# ─── 4) PERF-001 복잡도 ───────────────────────────────────────────────────────
+# ─── 4) PERF-001 complexity ───────────────────────────────────────────────────
 def test_complexity_keyword_fields(tmp_path):
-    """PERF-001 → keyword='시간복잡도'."""
+    """PERF-001 → keyword='시간복잡도' (time complexity)."""
     from performance.complexity import detect
     repo, changed = _write(tmp_path, """
         for x in xs:
@@ -74,9 +74,9 @@ def test_complexity_keyword_fields(tmp_path):
     assert issues[0].keyword == "시간복잡도"
 
 
-# ─── 5) TEST-003 엣지케이스 (휴리스틱) ────────────────────────────────────────
+# ─── 5) TEST-003 edge cases (heuristic) ───────────────────────────────────────
 def test_edge_cases_keyword_fields(tmp_path, monkeypatch):
-    """TEST-003 → keyword='엣지케이스 누락'."""
+    """TEST-003 → keyword='엣지케이스 누락' (missing edge cases)."""
     from test_verification import edge_cases
     monkeypatch.setattr(edge_cases, "_has_llm_key", lambda: False)
     repo, changed = _write(tmp_path, """
@@ -88,9 +88,9 @@ def test_edge_cases_keyword_fields(tmp_path, monkeypatch):
     assert issues[0].keyword == "엣지케이스 누락"
 
 
-# ─── 6) PERF-003 메모리 누수 (휴리스틱) ───────────────────────────────────────
+# ─── 6) PERF-003 memory leak (heuristic) ──────────────────────────────────────
 def test_memory_leak_keyword_fields(tmp_path, monkeypatch):
-    """PERF-003 → keyword='메모리 누수'."""
+    """PERF-003 → keyword='메모리 누수' (memory leak)."""
     from performance import memory_leak
     monkeypatch.setattr(memory_leak, "_has_llm_key", lambda: False)
     repo, changed = _write(tmp_path, """
@@ -104,9 +104,9 @@ def test_memory_leak_keyword_fields(tmp_path, monkeypatch):
     assert issues[0].keyword == "메모리 누수"
 
 
-# ─── 7) 로컬 SQLite persist 라운드트립 (keyword) ───────────────────────────────
+# ─── 7) local SQLite persist round trip (keyword) ─────────────────────────────
 def test_persist_sqlite_roundtrips_keyword_column(tmp_path):
-    """persist() → scan_issues에 keyword 저장·복원."""
+    """persist() → saves keyword to scan_issues and restores it."""
     import sqlite3
 
     import persist as p

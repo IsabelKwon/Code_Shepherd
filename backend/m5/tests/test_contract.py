@@ -1,4 +1,4 @@
-"""계약 테스트 — m5 엔드포인트."""
+"""Contract tests — m5 endpoints."""
 
 import pytest
 from httpx import ASGITransport, AsyncClient

@@ -25,7 +25,7 @@ export function GraphConceptInspector({
     return (
       <div className="flex h-48 items-center justify-center rounded-lg border bg-white
                       text-sm text-gray-400">
-        노드를 클릭하세요
+        Click a node
       </div>
     );
   }
@@ -61,7 +61,7 @@ export function GraphConceptInspector({
         <button
           onClick={onClose}
           className="shrink-0 text-gray-400 hover:text-gray-600 text-sm"
-          aria-label="닫기"
+          aria-label="Close"
         >
           ✕
         </button>
@@ -88,13 +88,13 @@ export function GraphConceptInspector({
         )}
         {node.description_ko && (
           <>
-            <dt className="text-gray-400 pt-0.5">설명</dt>
+            <dt className="text-gray-400 pt-0.5">Description</dt>
             <dd className="text-gray-800 leading-relaxed">{node.description_ko}</dd>
           </>
         )}
         {node.aliases && node.aliases.length > 0 && (
           <>
-            <dt className="text-gray-400 pt-0.5">별칭</dt>
+            <dt className="text-gray-400 pt-0.5">Aliases</dt>
             <dd className="flex flex-wrap gap-1">
               {node.aliases.map((a) => (
                 <span key={a} className="rounded bg-gray-100 px-1.5 py-0.5 text-xs text-gray-700">
@@ -106,7 +106,7 @@ export function GraphConceptInspector({
         )}
         {node.infer_confidence != null && (
           <>
-            <dt className="text-gray-400">신뢰도</dt>
+            <dt className="text-gray-400">Confidence</dt>
             <dd className="flex items-center gap-2">
               <div className="h-1.5 w-24 rounded-full bg-gray-200">
                 <div
@@ -123,13 +123,13 @@ export function GraphConceptInspector({
       </dl>
 
       {node.node_type !== "Concept" && node.mechanisms?.length === 0 && (
-        <p className="text-xs text-gray-400 italic">코드 예제 없음</p>
+        <p className="text-xs text-gray-400 italic">No code examples</p>
       )}
 
       {node.node_type !== "Concept" && node.mechanisms && node.mechanisms.length > 0 && (
         <div className="flex flex-col gap-2 border-t pt-3 text-sm">
           <span className="text-xs font-semibold uppercase tracking-wide text-gray-400">
-            코드 예시
+            Code examples
           </span>
           {node.mechanisms.map((mech) => (
             <div key={mech.mechanism_name} className="flex flex-col gap-1.5">
@@ -159,13 +159,13 @@ export function GraphConceptInspector({
         <div className="flex flex-col gap-2 border-t pt-3 text-sm">
           {node.root_cause && (
             <div>
-              <dt className="inline text-gray-400">근본 원인</dt>{" "}
+              <dt className="inline text-gray-400">Root cause</dt>{" "}
               <dd className="inline font-mono text-gray-800">{node.root_cause}</dd>
             </div>
           )}
           <div className="flex flex-col gap-1.5">
             <span className="text-xs font-semibold uppercase tracking-wide text-gray-400">
-              대응 메커니즘
+              Mitigations
             </span>
             {mechanismNodes.length > 0 ? (
               mechanismNodes.map((m) => (
@@ -216,7 +216,7 @@ export function GraphConceptInspector({
                 </div>
               ))
             ) : (
-              <p className="text-xs italic text-gray-400">등록된 메커니즘이 없습니다</p>
+              <p className="text-xs italic text-gray-400">No mechanisms registered</p>
             )}
           </div>
         </div>
@@ -224,8 +224,8 @@ export function GraphConceptInspector({
 
       {isDraft && (
         <div className="flex gap-2 border-t pt-3">
-          <GraphButton variant="primary" onClick={() => onApprove(node.id)}>승인</GraphButton>
-          <GraphButton variant="danger" onClick={() => onReject(node.id)}>거부</GraphButton>
+          <GraphButton variant="primary" onClick={() => onApprove(node.id)}>Approve</GraphButton>
+          <GraphButton variant="danger" onClick={() => onReject(node.id)}>Reject</GraphButton>
         </div>
       )}
     </div>

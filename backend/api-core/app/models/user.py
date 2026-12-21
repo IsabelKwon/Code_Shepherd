@@ -1,4 +1,4 @@
-"""User 모델 — 팀 통합 DDL `users` 테이블 직접 매핑."""
+"""User model — maps directly to the team's unified DDL `users` table."""
 
 from __future__ import annotations
 
@@ -47,10 +47,10 @@ class User(Base):
 
     @property
     def login(self) -> str:
-        """API 호환 — DDL `github_id`는 GitHub 사용자명."""
+        """API compatibility — DDL `github_id` is the GitHub username."""
         return self.github_id or ""
 
     @property
     def avatar_url(self) -> str | None:
-        """API 호환 — 프로필 URL."""
+        """API compatibility — profile URL."""
         return self.github_url

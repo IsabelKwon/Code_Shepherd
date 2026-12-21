@@ -1,8 +1,8 @@
-"""TDD (RED): SearchResultItem + ChatSource — page_image_path 필드 검증.
+"""TDD (RED): SearchResultItem + ChatSource — verify the page_image_path field.
 
-테스트 대상:
-    kms_routes.SearchResultItem  → page_image_path: Optional[str] 필드
-    chat_routes.ChatSource       → page_image_path: Optional[str] 필드
+Under test:
+    kms_routes.SearchResultItem  → page_image_path: Optional[str] field
+    chat_routes.ChatSource       → page_image_path: Optional[str] field
 
 User Journey:
     As a frontend consuming the KMS search API, I want each search result to include
@@ -16,26 +16,26 @@ from __future__ import annotations
 
 
 # ---------------------------------------------------------------------------
-# User Journey 1: SearchResultItem — page_image_path 필드
+# User Journey 1: SearchResultItem — page_image_path field
 # ---------------------------------------------------------------------------
 
 class TestSearchResultItemSchema:
 
     def test_has_page_image_path_field(self):
-        """SearchResultItem은 page_image_path 필드를 가져야 한다."""
+        """SearchResultItem must have a page_image_path field."""
         from app.routes.kms_routes import SearchResultItem
 
         fields = SearchResultItem.model_fields
         assert "page_image_path" in fields, (
-            "SearchResultItem에 page_image_path 필드가 없습니다. "
-            "kms_routes.py의 SearchResultItem에 page_image_path: str | None = None 을 추가하세요."
+            "SearchResultItem has no page_image_path field. "
+            "Add page_image_path: str | None = None to SearchResultItem in kms_routes.py."
         )
 
     def test_page_image_path_is_optional(self):
-        """page_image_path는 Optional(기본값 None)이어야 한다."""
+        """page_image_path must be Optional (default None)."""
         from app.routes.kms_routes import SearchResultItem
 
-        # page_image_path 없이 인스턴스 생성 가능해야 함
+        # An instance can be created without page_image_path
         item = SearchResultItem(
             chunk_id="abc",
             content="내용",
@@ -44,7 +44,7 @@ class TestSearchResultItemSchema:
         assert item.page_image_path is None
 
     def test_page_image_path_accepts_string(self):
-        """page_image_path에 문자열 경로를 설정할 수 있어야 한다."""
+        """page_image_path must accept a string path."""
         from app.routes.kms_routes import SearchResultItem
 
         path = "images/doc-id/page_1.png"
@@ -57,7 +57,7 @@ class TestSearchResultItemSchema:
         assert item.page_image_path == path
 
     def test_page_image_path_serialized_in_json(self):
-        """JSON 직렬화 결과에 page_image_path가 포함되어야 한다."""
+        """The JSON serialization must include page_image_path."""
         from app.routes.kms_routes import SearchResultItem
 
         item = SearchResultItem(
@@ -71,7 +71,7 @@ class TestSearchResultItemSchema:
         assert data["page_image_path"] == "images/doc-id/page_2.png"
 
     def test_page_image_path_none_serialized_in_json(self):
-        """page_image_path=None도 JSON에 포함되어야 한다."""
+        """page_image_path=None must also be included in the JSON."""
         from app.routes.kms_routes import SearchResultItem
 
         item = SearchResultItem(chunk_id="abc", content="내용", score=0.5)
@@ -81,30 +81,30 @@ class TestSearchResultItemSchema:
 
 
 # ---------------------------------------------------------------------------
-# User Journey 2: ChatSource — page_image_path 필드
+# User Journey 2: ChatSource — page_image_path field
 # ---------------------------------------------------------------------------
 
 class TestChatSourceSchema:
 
     def test_has_page_image_path_field(self):
-        """ChatSource는 page_image_path 필드를 가져야 한다."""
+        """ChatSource must have a page_image_path field."""
         from app.routes.chat_routes import ChatSource
 
         fields = ChatSource.model_fields
         assert "page_image_path" in fields, (
-            "ChatSource에 page_image_path 필드가 없습니다. "
-            "chat_routes.py의 ChatSource에 page_image_path: str | None = None 을 추가하세요."
+            "ChatSource has no page_image_path field. "
+            "Add page_image_path: str | None = None to ChatSource in chat_routes.py."
         )
 
     def test_page_image_path_is_optional(self):
-        """page_image_path는 Optional(기본값 None)이어야 한다."""
+        """page_image_path must be Optional (default None)."""
         from app.routes.chat_routes import ChatSource
 
         source = ChatSource(chunk_id="abc", content="내용", score=0.8)
         assert source.page_image_path is None
 
     def test_page_image_path_accepts_string(self):
-        """page_image_path에 문자열 경로를 설정할 수 있어야 한다."""
+        """page_image_path must accept a string path."""
         from app.routes.chat_routes import ChatSource
 
         path = "images/doc-id/page_3.png"
@@ -117,7 +117,7 @@ class TestChatSourceSchema:
         assert source.page_image_path == path
 
     def test_page_image_path_serialized_in_json(self):
-        """JSON 직렬화 결과에 page_image_path가 포함되어야 한다."""
+        """The JSON serialization must include page_image_path."""
         from app.routes.chat_routes import ChatSource
 
         source = ChatSource(

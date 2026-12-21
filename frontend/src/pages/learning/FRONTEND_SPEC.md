@@ -1,37 +1,37 @@
 # CodeSheppard — Frontend Specification
 # Phase 1: MVP → Phase 2: Multi-Agent
-# 이 파일은 프론트엔드 구현에 필요한 모든 사양을 담고 있습니다.
+# This file contains every specification needed for the frontend implementation.
 
 ---
 
-## 전제 조건 — 반드시 읽고 시작할 것
+## Prerequisites — Read Before You Start
 
-> **작업 경로 제한**
-> 프론트엔드 파일은 아래 경로 안에서만 생성하거나 수정한다.
+> **Working path restriction**
+> Create or modify frontend files only inside the path below.
 >
 > ```
 > frontend/src/pages/learning/
 > ```
 >
-> 이 경로 밖의 파일(다른 pages, components, contexts, layouts 등)은
-> 절대 수정하지 않는다.
-> 단, 기존 라우터나 네비게이션에 learning 페이지를 등록해야 할 경우
-> 사용자에게 먼저 확인 후 진행한다.
+> Never modify files outside this path
+> (other pages, components, contexts, layouts, etc.).
+> If the learning page has to be registered in the existing router or navigation,
+> check with the user first.
 
 ---
 
-## 0. 개발 전 필수 확인 — m4 API 연결 방법
+## 0. Check Before Development — How to Connect to the m4 API
 
-### API 베이스 URL
-- m4 서비스는 **별도 포트(8005)**에서 실행됨
-- `frontend/src/lib/api.ts`의 `apiClient`는 api-core(포트 8000) 전용 → **사용 금지**
-- `pages/learning/` 내에서 별도 API 클라이언트 또는 `fetch` 직접 사용
+### API Base URL
+- The m4 service runs on a **separate port (8005)**
+- `apiClient` in `frontend/src/lib/api.ts` is only for api-core (port 8000) → **do not use it**
+- Use a separate API client or `fetch` directly inside `pages/learning/`
 
 ```typescript
-// pages/learning/ 내에서만 사용하는 m4 API 클라이언트 예시
-// ASSUMPTION: .env에 VITE_M4_URL 추가 필요
-//   개발: VITE_M4_URL=http://localhost:8005
-//   docker-compose 내부: VITE_M4_URL=http://m4:8005
+// Example of an m4 API client used only inside pages/learning/
+// ASSUMPTION: VITE_M4_URL must be added to .env
+//   development: VITE_M4_URL=http://localhost:8005
+//   inside docker-compose: VITE_M4_URL=http://m4:8005
 const M4_BASE = import.meta.env.VITE_M4_URL ?? 'http://localhost:8005';
 
 const m4Api = axios.create({
@@ -39,7 +39,7 @@ const m4Api = axios.create({
   headers: { 'Content-Type': 'application/json' },
 });
 
-// JWT Bearer 토큰 자동 첨부 (localStorage에서 가져옴 — api.ts와 동일 방식)
+// Attach the JWT Bearer token automatically (read from localStorage — same way as api.ts)
 m4Api.interceptors.request.use((config) => {
   const token = localStorage.getItem('access_token');
   if (token) config.headers.Authorization = `Bearer ${token}`;
@@ -47,51 +47,51 @@ m4Api.interceptors.request.use((config) => {
 });
 ```
 
-### 프론트엔드 라우팅
-- `/learning` 라우트는 `frontend/src/App.tsx:82`에 **이미 등록됨**
-- `frontend/src/pages/learning/Placeholder.tsx`를 실제 구현 컴포넌트로 **교체**하면 됨
-- App.tsx 수정 불필요
+### Frontend Routing
+- The `/learning` route is **already registered** in `frontend/src/App.tsx:82`
+- Just **replace** `frontend/src/pages/learning/Placeholder.tsx` with the real component
+- No changes to App.tsx needed
 
 ---
 
-## 1. 페이지 진입 트리거 (D10, D20)
+## 1. Page Entry Trigger (D10, D20)
 
-개발자가 웹페이지에 접속하면 팝업 모달을 즉시 표시한다.
+When a developer opens the web page, a popup modal is shown immediately.
 
 ```
-웹페이지 접속
+Open the web page
     │
     ▼
-팝업 모달 표시: "학습을 시작하겠습니까?"
-    ├── "예" 클릭  → POST /api/learn {}
-    └── "아니오"   → 팝업 닫기 (아무 동작 없음)
+Show the popup modal: "Would you like to start learning?"
+    ├── click "Yes" → POST /api/learn {}
+    └── "No"        → close the popup (nothing else happens)
 ```
 
-- scan_id를 직접 넘기지 않음 — 서버가 JWT에서 user_id를 추출하여 최신 PR 자동 조회 (D19)
-- 팝업은 페이지 로드 시 1회만 표시
-- "아니오" 클릭 후에는 빈 화면 대신 학습 보류 안내 문구를 표시 (2026-06-08 추가, API 호출 없음 그대로 유지):
-  "학습은 준비되셨을 때 시작해도 괜찮아요 / 페이지를 새로고침하면 언제든 다시 안내가 떠요"
+- scan_id is not passed directly — the server extracts user_id from the JWT and finds the latest PR automatically (D19)
+- The popup is shown only once per page load
+- After clicking "No", show a message that learning is on hold instead of an empty screen (added 2026-06-08, still no API call):
+  "You can start learning whenever you feel ready / Refresh the page to see this prompt again at any time"
 
 ---
 
-## 2. 프론트엔드가 호출하는 API
+## 2. APIs Called by the Frontend
 
 ### POST /api/learn
 ```
-엔드포인트: m4 서비스 (M4_BASE/api/learn)
-Request:  {}   (body 없음 — user_id는 서버가 JWT에서 추출)
+Endpoint: m4 service (M4_BASE/api/learn)
+Request:  {}   (no body — the server extracts user_id from the JWT)
 
 Response 202: { "scan_id": "uuid", "plan_ids": ["uuid1", "uuid2", "uuid3"] }
-  → scan_id = pull_requests.id (polling URL 조립에 사용)
-  → 카드 3개 생성 시작. 즉시 반환 (BackgroundTask 비동기)
+  → scan_id = pull_requests.id (used to build the polling URL)
+  → starts generating 3 cards. Returns immediately (async BackgroundTask)
 
-Response 200 (중복): { "scan_id": "uuid", "plan_ids": ["uuid1", "uuid2", "uuid3"] }
-  → 이미 생성된 카드가 있으면 기존 scan_id + plan_ids 반환
+Response 200 (duplicate): { "scan_id": "uuid", "plan_ids": ["uuid1", "uuid2", "uuid3"] }
+  → if cards were already generated, returns the existing scan_id + plan_ids
 ```
 
 ### GET /api/pr/{scan_id}
 ```
-엔드포인트: m4 서비스 (M4_BASE/api/pr/{scan_id})
+Endpoint: m4 service (M4_BASE/api/pr/{scan_id})
 Response 200:
 {
   "issues": [
@@ -104,7 +104,7 @@ Response 200:
         "status": "pending|running|completed|failed",
         "llm_fallback": false,
         "error_message": null,
-        "card_content": { ... },   // status=completed일 때 존재
+        "card_content": { ... },   // present when status=completed
         "ragas_reason": "low_faithfulness|low_relevancy|null",
         "attempt_count": 2
       }
@@ -115,114 +115,114 @@ Response 200:
 
 ### POST /api/complete
 ```
-엔드포인트: m4 서비스 (M4_BASE/api/complete)
+Endpoint: m4 service (M4_BASE/api/complete)
 Request:  { "plan_id": "uuid" }
 
 Response 200: { "id": "uuid", "completed_at": "2026-06-05T..." }
-  → 중복 호출 허용 (idempotent) — 동일 plan_id 재호출 시 기존 데이터 반환
+  → duplicate calls allowed (idempotent) — calling again with the same plan_id returns the existing data
 ```
 
 ---
 
-## 3. Status Polling 흐름 (D2)
+## 3. Status Polling Flow (D2)
 
-POST /api/learn → 202 수신 후 plan_ids를 가지고 polling 시작.
+POST /api/learn → after receiving 202, start polling with the plan_ids.
 
 ```
 POST /api/learn → 202 { scan_id, plan_ids }
     │
-    └── scan_id로 GET /api/pr/{scan_id} 2초마다 polling
+    └── poll GET /api/pr/{scan_id} every 2 seconds with scan_id
             │
-            issues 배열 3개를 순회 (카드별 개별 처리):
-            ├── issue.plan.status = "pending" | "running"  → 로딩 스피너 표시
-            ├── issue.plan.status = "completed"            → 해당 카드 즉시 렌더링 (점진적)
-            └── issue.plan.status = "failed"              → 해당 카드 에러 메시지 표시
+            go through the 3 items of the issues array (each card handled separately):
+            ├── issue.plan.status = "pending" | "running"  → show a loading spinner
+            ├── issue.plan.status = "completed"            → render that card right away (progressively)
+            └── issue.plan.status = "failed"              → show an error message for that card
             
-            polling 중지 조건: issues 배열의 모든 plan.status가
-            "completed" 또는 "failed"가 되면 polling 중지
-            (일부 완료, 일부 실패 혼합도 모두 terminal 상태이면 중지)
+            when to stop polling: when every plan.status in the issues array is
+            "completed" or "failed"
+            (a mix of completed and failed also stops, as long as all are terminal)
 ```
 
 ---
 
-## 4. 카드 자동 완료 처리 (D11)
+## 4. Automatic Card Completion (D11)
 
-- 별도 "완료" 버튼 없음
-- 카드 페이지 로드 시 자동으로 POST /api/complete 호출
-- 중복 호출 걱정 없음 (idempotent)
+- No separate "Complete" button
+- POST /api/complete is called automatically when the card page loads
+- Duplicate calls are not a problem (idempotent)
 
 ---
 
-## 5. 카드 UI 레이아웃
+## 5. Card UI Layout
 
-**정상 (before_code 있음):**
+**Normal (before_code present):**
 ```
 ┌─────────────────────────────────────────────────────────────────────┐
-│ 헤더                                                                 │
+│ Header                                                              │
 │  [{keyword}] — [{name_of_function}]                                 │
 │  {programming_language} / {framework} {framework_version}           │
 ├──────────────────────────────┬──────────────────────────────────────┤
-│ Before (문제 코드)            │ After (수정 코드)                    │
-│  다크 테마, 신택스 하이라이팅  │  다크 테마, 신택스 하이라이팅         │
-│  {before_code}               │  서버가 생성한 수정 코드              │
-│  ← 인풋 그대로 표시           │  (RAG 또는 LLM 생성)                │
+│ Before (problem code)         │ After (fixed code)                  │
+│  dark theme, syntax highlight │  dark theme, syntax highlight       │
+│  {before_code}                │  fixed code generated by the server │
+│  ← input shown as-is          │  (generated by RAG or the LLM)      │
 ├──────────────────────────────┴──────────────────────────────────────┤
-│ 설명                                                                 │
-│  정의 + 발생 원인 (한 줄, e-commerce 맥락 기반)                       │
-│  인라인 코드 칩 포함 (예: `Optional`, `null`)                        │
-│                                                                      │
-│  왜 위험한가 (e-commerce 맥락 — 영향/리스크, 상세히):                  │
-│    서버가 e-commerce 도메인 기반으로 생성                              │
-│                                                                      │
-│ 학습 추천                                                            │
-│  이 이슈를 더 깊게 이해하려면 공부해보세요:                           │
+│ Explanation                                                         │
+│  Definition + cause (one line, based on the e-commerce context)     │
+│  Includes inline code chips (e.g. `Optional`, `null`)               │
+│                                                                     │
+│  Why it is dangerous (e-commerce context — impact/risk, in detail): │
+│    generated by the server for the e-commerce domain                │
+│                                                                     │
+│ Recommended learning                                                │
+│  Study these to understand this issue more deeply:                  │
 │  · {title_1} — {description_1}                                      │
 │  · {title_2} — {description_2}                                      │
-│  (RAG 가 안될시 LLM으로 일반 추천 / 섹션은 항상 표시)                       │
-│                                                                      │
+│  (general LLM recommendations if RAG fails / section always shown)  │
+│                                                                     │
 │ ┌─────────────────────────────────────────────────────────────────┐ │
-│ │ 핵심 요약 (하이라이트 박스)                                        │ │
-│ │  {keyword}: {sub_category} 핵심 규칙 한 줄 요약                   │ │
+│ │ Key takeaway (highlighted box)                                  │ │
+│ │  {keyword}: one-line summary of the {sub_category} key rule     │ │
 │ └─────────────────────────────────────────────────────────────────┘ │
 └─────────────────────────────────────────────────────────────────────┘
 ```
 
-**before_code = null인 경우 (code_snippet 없음):**
+**When before_code = null (no code_snippet):**
 ```
 ┌─────────────────────────────────────────────────────────────────────┐
-│ 헤더                                                                 │
+│ Header                                                              │
 │  [{keyword}] — [{name_of_function}]                                 │
 │  {programming_language} / {framework} {framework_version}           │
 ├─────────────────────────────────────────────────────────────────────┤
-│ After (권장 코드 예제) — 전체 너비                                   │
-│  다크 테마, 신택스 하이라이팅                                         │
-│  RAG 검색된 사내 문서 기반 LLM 생성 코드                             │
+│ After (recommended code example) — full width                       │
+│  dark theme, syntax highlighting                                    │
+│  code generated by the LLM from internal documents found by RAG     │
 ├─────────────────────────────────────────────────────────────────────┤
 ```
-- Before 패널 숨김 (안내 문구 없음, 그냥 조용히 숨김)
-- After 코드 전체 너비 렌더링
-- `if (card_content.before_code) { 2컬럼 } else { 단일컬럼 }` 분기
+- Hide the Before panel (no message, just hide it quietly)
+- Render the After code at full width
+- Branch: `if (card_content.before_code) { two columns } else { single column }`
 
 ---
 
-## 6. QUICK vs DEEP 카드 차이
+## 6. QUICK vs DEEP Cards
 
-| 섹션 | QUICK | DEEP |
+| Section | QUICK | DEEP |
 |------|-------|------|
-| 헤더 | keyword + name_of_function | keyword + name_of_function + sub_category |
-| Before | code_snippet 그대로 | code_snippet 그대로 |
-| After | 수정 코드 (짧게) | 수정 코드 (상세, 주석 포함) |
-| 설명 | 정의 + 발생 원인 (한 줄) + e-commerce 맥락 위험 | 정의 + 발생 원인 (한 줄) + e-commerce 맥락 위험 (상세) + (Phase 2) 실제 장애 사례 |
-| 핵심 요약 박스 | 한 줄 규칙 | 한 줄 규칙 + 사내 컨벤션 명시 |
-| 학습 추천 | 2개 이내 추천 | 3개 이내 추천 |
+| Header | keyword + name_of_function | keyword + name_of_function + sub_category |
+| Before | code_snippet as-is | code_snippet as-is |
+| After | Fixed code (short) | Fixed code (detailed, with comments) |
+| Explanation | Definition + cause (one line) + risk in the e-commerce context | Definition + cause (one line) + risk in the e-commerce context (detailed) + (Phase 2) real incident examples |
+| Key takeaway box | One-line rule | One-line rule + internal convention stated |
+| Recommended learning | Up to 2 recommendations | Up to 3 recommendations |
 
-- depth는 서버가 결정해서 card_content에 포함시켜 반환 — 프론트에서 직접 계산하지 않음
+- The server decides depth and returns it in card_content — the frontend does not calculate it
 
 ---
 
-## 6-1. card_content JSON 구조
+## 6-1. card_content JSON Structure
 
-서버가 `curriculum_plan.card_content`에 저장하는 전체 구조:
+Full structure stored by the server in `curriculum_plan.card_content`:
 
 ```json
 {
@@ -235,140 +235,140 @@ POST /api/learn → 202 { scan_id, plan_ids }
     "framework_version": "0.104.0",
     "depth": "deep"
   },
-  "before_code": "def search_products(keyword):\n    ...",  // null 가능 — code_snippet 없으면 null, 프론트는 단일컬럼 렌더링
+  "before_code": "def search_products(keyword):\n    ...",  // can be null — null without a code_snippet; the frontend renders a single column
   "after_code": "def search_products(keyword):\n    ...",
-  "explanation": "e-commerce 맥락 기반 정의 + 발생 원인",
-  "why_dangerous": "상품 검색에 SQL Injection 발생 시 전체 DB 노출 가능",
-  "core_summary": "SQL Injection: 사용자 입력은 Parameterized Query로만 처리한다",
+  "explanation": "definition + cause, based on the e-commerce context",
+  "why_dangerous": "SQL injection in product search can expose the whole DB",
+  "core_summary": "SQL Injection: handle user input only with parameterized queries",
   "learning_recommendations": [
     {
-      "title": "Parameterized Query 패턴",
-      "description": "FastAPI + SQLAlchemy 안전한 쿼리 작성법"
+      "title": "Parameterized Query pattern",
+      "description": "How to write safe queries with FastAPI + SQLAlchemy"
     },
     {
       "title": "OWASP Input Validation Guide",
-      "description": "사용자 입력 처리 보안 원칙"
+      "description": "Security principles for handling user input"
     }
   ]
 }
 ```
 
-- `learning_recommendations` 빈 배열이어도 섹션은 표시 (LLM fallback 내용으로)
-- 프론트는 각 필드 null 체크 후 렌더링
+- Show the section even if `learning_recommendations` is an empty array (with the LLM fallback content)
+- The frontend null-checks each field before rendering
 
 ---
 
-## 7. llm_fallback 라벨
+## 7. llm_fallback Label
 
-`plan.llm_fallback === true`이면 카드에 라벨 표시:
-- 예: "사내 문서 기반 아님 (LLM 자체 생성)"
-- 카드 품질 신호로 활용
+If `plan.llm_fallback === true`, show a label on the card:
+- e.g. "Not based on internal documents (generated by the LLM)"
+- Used as a signal of card quality
 
 ---
 
-## 8. 에러 상태 처리
+## 8. Handling Error States
 
-| status | 표시 |
+| status | Display |
 |--------|------|
-| `pending` | 로딩 스피너 |
-| `running` | 로딩 스피너 |
-| `completed` | 카드 렌더링 |
-| `failed` | 아래 "카드 생성 실패 안내" 참조 — `plan.error_message`를 화면에 그대로 노출하지 않음 |
+| `pending` | Loading spinner |
+| `running` | Loading spinner |
+| `completed` | Render the card |
+| `failed` | See "Card Generation Failure Message" below — `plan.error_message` is not shown on the screen |
 
-### 카드 생성 실패 안내 (T6 — 사용자 친화 메시지 분리)
+### Card Generation Failure Message (T6 — Separate User-Friendly Message)
 
-`plan.error_message`는 `str(exception)` 원본(예: `"Gemini API 오류: 429 rate limit exceeded"`,
-`"connection lost"`)이 그대로 담긴 **디버깅용 텍스트**다. 기술 용어가 섞여 있어 일반 사용자에게는
-혼란스러우므로, 화면에는 카드 자리에 고정된 친절한 안내만 표시한다:
+`plan.error_message` is **debugging text** that holds the original `str(exception)` (e.g. `"Gemini API error: 429 rate limit exceeded"`,
+`"connection lost"`). It contains technical terms that would confuse regular users,
+so the screen only shows a fixed, friendly message in place of the card:
 
 ```
 ┌─────────────────────────────────────────┐
 │                                         │
-│   카드를 생성하는 중 문제가 발생했어요     │
-│   잠시 후 다시 시도해주세요               │
+│   Something went wrong while generating │
+│   the cards. Please try again shortly   │
 │                                         │
 └─────────────────────────────────────────┘
 ```
 
-- `plan.error_message`는 화면에 노출하지 않는다 — 원본 예외 메시지는 디버깅 목적으로만 존재
-- 개발 중 확인이 필요하면 `console.error("[learn] plan failed:", plan.error_message)` 정도로만 기록
-- 카드별로 독립적으로 표시 — 3개 중 하나만 실패해도 나머지 completed 카드는 정상 렌더링 (Section 7 "점진적 렌더링" 원칙과 동일)
+- Never show `plan.error_message` on the screen — the original exception message exists only for debugging
+- If you need to check it during development, only log it, e.g. `console.error("[learn] plan failed:", plan.error_message)`
+- Shown independently per card — if only 1 of 3 fails, the other completed cards render normally (same as the "progressive rendering" principle in Section 7)
 
-### PR 없음 안내 (신규)
+### No PR Guidance (New)
 
-`POST /api/learn` 응답이 **404**인 경우 (백엔드가 최신 PR을 찾지 못함):
-- 팝업 닫고 페이지 전체에 안내 화면 표시
-- 에러 메시지 대신 **친절한 가이드** 제공
+When the `POST /api/learn` response is **404** (the backend could not find a latest PR):
+- Close the popup and show a guidance screen on the whole page
+- Give a **friendly guide** instead of an error message
 
 ```
 ┌─────────────────────────────────────────────────────┐
 │                                                     │
-│  📋  아직 등록된 PR이 없습니다                        │
+│  📋  No PRs submitted yet                           │
 │                                                     │
-│  PR을 제출하면 자동으로 코드 리뷰가 진행되고           │
-│  맞춤형 학습 카드가 생성됩니다.                        │
+│  When you submit a PR, a code review runs           │
+│  automatically and creates learning cards for you.  │
 │                                                     │
-│  [ GitHub에서 PR 확인하기 ]  (외부 링크, optional)   │
+│  [ View PRs on GitHub ]  (external link, optional)  │
 │                                                     │
 └─────────────────────────────────────────────────────┘
 ```
 
-- 404 외 다른 에러(500, network 등)는 별도 에러 메시지 표시
-- 안내 화면은 팝업 닫힌 후 메인 컨텐츠 영역에 렌더링
+- For errors other than 404 (500, network, etc.), show a separate error message
+- The guidance screen is rendered in the main content area after the popup closes
 
 ---
 
-## 9. 보안 주의사항
+## 9. Security Notes
 
-- `doc_chunk.source_url` 등 서버에서 받은 URL을 렌더링할 때 반드시 이스케이프 처리 (XSS 방지)
-- POST /api/learn 요청에 CSRF 토큰 포함 필요 (SameSite 쿠키 설정과 함께)
+- Always escape URLs received from the server, such as `doc_chunk.source_url`, when rendering them (prevents XSS)
+- POST /api/learn requests must include a CSRF token (together with the SameSite cookie setting)
 
 ---
 
-## 10. 프론트엔드 태스크 (T9)
+## 10. Frontend Task (T9)
 
-**T9 (Phase 1, ~20min)** — 웹페이지 팝업 모달 구현
+**T9 (Phase 1, ~20min)** — Build the web page popup modal
 
-**작업 파일**: `frontend/src/pages/learning/Placeholder.tsx` → 실제 컴포넌트로 교체  
-(파일명 변경 가능: `LearningPage.tsx` 등, 단 App.tsx import 경로도 변경 필요 — App.tsx는 타 담당자 확인 후 수정)
+**File to work on**: `frontend/src/pages/learning/Placeholder.tsx` → replace with the real component  
+(The file can be renamed, e.g. `LearningPage.tsx`, but then the App.tsx import path must change too — App.tsx belongs to another owner, so check with them before editing)
 
-- 웹페이지 접속 시 팝업 모달: "학습을 시작하겠습니까? 예/아니오"
-- 예 클릭 → `m4Api.post('/api/learn', {})` (Section 0의 m4Api 사용) → plan_ids 수신 → polling 시작 → 카드 렌더링
-- 아니오 클릭 → 팝업 닫기
-- 카드 렌더링 완료 시 자동 `m4Api.post('/api/complete', { plan_id })` × 3
+- Popup modal when opening the web page: "Would you like to start learning? Yes/No"
+- Click Yes → `m4Api.post('/api/learn', {})` (uses m4Api from Section 0) → receive plan_ids → start polling → render cards
+- Click No → close the popup
+- When cards finish rendering, automatically `m4Api.post('/api/complete', { plan_id })` × 3
 
-**확인**: 팝업 예 클릭 → 최신 PR severity top 3 이슈 카드 3개 표시  
-**Phase 1 개발 중**: Cloud SQL review_issue 테이블에 직접 INSERT한 실제 데이터 기반으로 카드 반환 (D34)
+**Check**: click Yes in the popup → 3 cards for the top 3 issues by severity in the latest PR  
+**During Phase 1 development**: cards are returned from real data INSERTed directly into the Cloud SQL review_issue table (D34)
 
-**파일 구조 (생성 대상)**:
+**File structure (to create)**:
 ```
 frontend/src/pages/learning/
-├── FRONTEND_SPEC.md       ← 이 파일
-├── Placeholder.tsx        ← 현재 플레이스홀더 (교체 대상)
-├── LearningPage.tsx       ← 신규 생성: 팝업 + 폴링 + 카드 렌더링
+├── FRONTEND_SPEC.md       ← this file
+├── Placeholder.tsx        ← current placeholder (to be replaced)
+├── LearningPage.tsx       ← new: popup + polling + card rendering
 ├── components/
-│   ├── LearningModal.tsx  ← "학습 시작" 팝업 모달
-│   ├── LearningCard.tsx   ← 카드 렌더링 (before/after 코드 + 설명)
-│   └── CodeBlock.tsx      ← 신택스 하이라이팅 (기존 라이브러리 재사용 가능)
+│   ├── LearningModal.tsx  ← "start learning" popup modal
+│   ├── LearningCard.tsx   ← card rendering (before/after code + explanation)
+│   └── CodeBlock.tsx      ← syntax highlighting (an existing library can be reused)
 └── hooks/
-    └── useLearningApi.ts  ← m4Api 호출 + polling 로직
+    └── useLearningApi.ts  ← m4Api calls + polling logic
 ```
 
 ---
 
-## 11. E2E 테스트 케이스 (Phase 2 이후)
+## 11. E2E Test Cases (Phase 2 and Later)
 
 ```python
 # tests/e2e/test_full_flow.py
 test_complete_learning_journey_phase1()
-  # 팝업 클릭 → polling → 카드 렌더링 → 자동 완료
+  # click the popup → polling → cards render → automatic completion
 
 test_popup_modal_cancel_does_nothing()
-  # 아니오 클릭 → 아무 API 호출 없음
+  # click No → no API calls
 
 test_navigate_away_and_return_shows_existing_card()
-  # 이미 생성된 plan → 재접속 시 기존 카드 표시
+  # plan already generated → existing cards shown when coming back
 
 test_complete_learning_journey_phase2_multiagent()
-  # Phase 2 전체 플로우
+  # full Phase 2 flow
 ```

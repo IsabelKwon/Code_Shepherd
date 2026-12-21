@@ -1,11 +1,11 @@
-"""KMS 파이프라인 4대 스토리지 헬스 체크.
+"""Health check of the 4 KMS pipeline storages.
 
-PostgreSQL / pgVector / Neo4j / GCS 각각 최근 데이터가 정상 존재하는지 확인한다.
+Checks that recent data exists in each of PostgreSQL / pgVector / Neo4j / GCS.
 
-실행:
+Run:
     docker exec -it <m0-container> python /app/service/check_storage_health.py
-    또는
-    uv run python check_storage_health.py  (backend/m0 디렉터리에서)
+    or
+    uv run python check_storage_health.py  (from the backend/m0 directory)
 """
 
 import asyncio
@@ -14,7 +14,7 @@ import sys
 
 sys.stdout.reconfigure(encoding="utf-8")
 
-# ── 환경변수 기반 접속 정보 ────────────────────────────────────────────────────
+# ── Connection info from environment variables ────────────────────────────────
 DB_HOST     = os.getenv("DB_HOST", "cloud-sql-proxy")
 DB_PORT     = int(os.getenv("DB_PORT", "5432"))
 DB_NAME     = os.getenv("DB_NAME", "")
@@ -50,9 +50,9 @@ async def check_postgres():
             "SUM(CASE WHEN storage_synced THEN 1 ELSE 0 END) AS gcs_synced "
             "FROM documents"
         )
-        print(f"{OK} documents — 총 {doc_row['total']}건 | stored={doc_row['stored']} | neo4j_synced={doc_row['neo4j_synced']} | gcs_synced={doc_row['gcs_synced']}")
+        print(f"{OK} documents — total {doc_row['total']} | stored={doc_row['stored']} | neo4j_synced={doc_row['neo4j_synced']} | gcs_synced={doc_row['gcs_synced']}")
 
-        # 최근 5건
+        # Latest 5
         recent = await conn.fetch(
             "SELECT title, category, upload_status, neo4j_synced, storage_synced, created_at "
             "FROM documents ORDER BY created_at DESC LIMIT 5"
@@ -64,7 +64,7 @@ async def check_postgres():
 
         # chunks
         chunk_row = await conn.fetchrow("SELECT COUNT(*) AS total FROM chunks")
-        print(f"{OK} chunks    — 총 {chunk_row['total']}건")
+        print(f"{OK} chunks    — total {chunk_row['total']}")
 
         # chunk_embeddings (pgVector)
         embed_row = await conn.fetchrow(
@@ -72,19 +72,19 @@ async def check_postgres():
             "FROM chunk_embeddings"
         )
         if embed_row["total"] == 0:
-            print(f"{FAIL} chunk_embeddings — 0건 (임베딩 미생성)")
+            print(f"{FAIL} chunk_embeddings — 0 (no embeddings created)")
         else:
-            # 벡터 차원 확인
+            # Check the vector dimension
             dim_row = await conn.fetchrow(
                 "SELECT vector_dims(embedding) AS dim FROM chunk_embeddings LIMIT 1"
             )
             dim = dim_row["dim"] if dim_row else "?"
-            print(f"{OK} chunk_embeddings — {embed_row['total']}건 | 차원={dim} | 모델 종류={embed_row['models']}")
+            print(f"{OK} chunk_embeddings — {embed_row['total']} | dim={dim} | distinct models={embed_row['models']}")
 
         await conn.close()
 
     except Exception as e:
-        print(f"{FAIL} PostgreSQL 연결 실패: {e}")
+        print(f"{FAIL} PostgreSQL connection failed: {e}")
 
 
 # ── 2. Neo4j ─────────────────────────────────────────────────────────────────
@@ -96,7 +96,7 @@ async def check_neo4j():
         driver = AsyncGraphDatabase.driver(NEO4J_URI, auth=(NEO4J_USER, NEO4J_PASSWORD))
 
         async with driver.session() as s:
-            # 노드 수
+            # Node count
             doc_r    = await s.run("MATCH (d:Document) RETURN count(d) AS n")
             chunk_r  = await s.run("MATCH (c:Chunk) RETURN count(c) AS n")
             entity_r = await s.run("MATCH (e:Entity) RETURN count(e) AS n")
@@ -110,9 +110,9 @@ async def check_neo4j():
             rel_n    = (await rel_r.single())["n"]
 
             status = OK if doc_n > 0 else FAIL
-            print(f"{status} Document={doc_n} | Chunk={chunk_n} | Entity={entity_n} | Category={cat_n} | 관계={rel_n}")
+            print(f"{status} Document={doc_n} | Chunk={chunk_n} | Entity={entity_n} | Category={cat_n} | relationships={rel_n}")
 
-            # 최근 5개 문서
+            # Latest 5 documents
             recent_r = await s.run(
                 "MATCH (d:Document) RETURN d.doc_id AS id, d.title AS title, d.category AS cat "
                 "ORDER BY d.doc_id DESC LIMIT 5"
@@ -124,7 +124,7 @@ async def check_neo4j():
         await driver.close()
 
     except Exception as e:
-        print(f"{FAIL} Neo4j 연결 실패: {e}")
+        print(f"{FAIL} Neo4j connection failed: {e}")
 
 
 # ── 3. GCS ───────────────────────────────────────────────────────────────────
@@ -133,22 +133,22 @@ async def check_gcs():
     print("\n── 3. GCS / Storage ────────────────────────────────────")
 
     if STORAGE_BACKEND == "local":
-        # 로컬 스토리지 확인
+        # Check local storage
         local_root = os.getenv("LOCAL_STORAGE_PATH", "/tmp/kms_storage")
         if not os.path.exists(local_root):
-            print(f"{WARN} LOCAL_STORAGE_PATH={local_root} 없음 (아직 업로드 없거나 경로 불일치)")
+            print(f"{WARN} LOCAL_STORAGE_PATH={local_root} not found (nothing uploaded yet, or wrong path)")
             return
         files = []
         for dirpath, _, filenames in os.walk(local_root):
             for f in filenames:
                 files.append(os.path.join(dirpath, f))
-        print(f"{OK} Local Storage ({local_root}) — {len(files)}개 파일")
+        print(f"{OK} Local Storage ({local_root}) — {len(files)} files")
         for f in sorted(files)[-5:]:
             print(f"    {f[len(local_root):]}")
         return
 
     if not GCS_BUCKET:
-        print(f"{WARN} GCS_BUCKET 환경변수 미설정")
+        print(f"{WARN} GCS_BUCKET environment variable not set")
         return
 
     try:
@@ -156,31 +156,31 @@ async def check_gcs():
         client = gcs.Client()
         bucket = client.bucket(GCS_BUCKET)
 
-        # originals / markdown / images 각 prefix별 파일 수
+        # File count for each originals / markdown / images prefix
         for prefix in ("originals/", "markdown/", "images/"):
             blobs = list(client.list_blobs(GCS_BUCKET, prefix=prefix, max_results=100))
             status = OK if blobs else WARN
-            print(f"{status} gs://{GCS_BUCKET}/{prefix} — {len(blobs)}개")
+            print(f"{status} gs://{GCS_BUCKET}/{prefix} — {len(blobs)} files")
 
-        # 전체 최근 5개
+        # Latest 5 overall
         all_blobs = sorted(
             client.list_blobs(GCS_BUCKET, max_results=200),
             key=lambda b: b.updated,
             reverse=True,
         )[:5]
-        print(f"{OK} 최근 업로드 파일:")
+        print(f"{OK} Recently uploaded files:")
         for b in all_blobs:
             print(f"    {b.name}  ({b.size // 1024}KB)")
 
     except Exception as e:
-        print(f"{FAIL} GCS 접근 실패: {e}")
+        print(f"{FAIL} GCS access failed: {e}")
 
 
-# ── 4. 요약 ──────────────────────────────────────────────────────────────────
+# ── 4. Summary ───────────────────────────────────────────────────────────────
 
 async def main():
     print("=" * 56)
-    print("  KMS 파이프라인 스토리지 헬스 체크")
+    print("  KMS pipeline storage health check")
     print("=" * 56)
     print(f"  DB:     {DB_HOST}:{DB_PORT}/{DB_NAME}")
     print(f"  Neo4j:  {NEO4J_URI}")
@@ -191,7 +191,7 @@ async def main():
     await check_gcs()
 
     print("\n" + "=" * 56)
-    print("  체크 완료")
+    print("  Check complete")
     print("=" * 56)
 
 

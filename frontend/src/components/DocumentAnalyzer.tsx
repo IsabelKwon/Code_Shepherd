@@ -60,7 +60,7 @@ export function DocumentAnalyzer({ chunks, docId }: DocumentAnalyzerProps) {
   const selected = chunks.find(c => c.chunk_id === selectedId) ?? filtered[0] ?? null;
 
   const TABS: { key: TabKey; label: string }[] = [
-    { key: "all",    label: `전체 (${chunks.length})`         },
+    { key: "all",    label: `All (${chunks.length})`         },
     { key: "parent", label: `Parent (${parentChunks.length})` },
     { key: "child",  label: `Child (${childChunks.length})`   },
   ];
@@ -69,15 +69,15 @@ export function DocumentAnalyzer({ chunks, docId }: DocumentAnalyzerProps) {
     <div style={styles.wrapper}>
       <div style={styles.cardHeader}>
         <div style={styles.headerLeft}>
-          <span style={styles.heading}>문서 파싱 결과</span>
-          <span style={styles.subheading}>{chunks.length}개 청크</span>
+          <span style={styles.heading}>Document Parsing Results</span>
+          <span style={styles.subheading}>{chunks.length} chunks</span>
         </div>
         <div style={styles.topSwitcher}>
           <button style={{ ...styles.switchBtn, ...(topView === "chunks"  ? styles.switchBtnActive : {}) }} onClick={() => setTopView("chunks")}>
-            📋 청크 분석
+            📋 Chunk Analysis
           </button>
           <button style={{ ...styles.switchBtn, ...(topView === "preview" ? styles.switchBtnActive : {}) }} onClick={() => setTopView("preview")}>
-            📄 파싱 미리보기
+            📄 Parsing Preview
           </button>
         </div>
       </div>
@@ -93,7 +93,7 @@ export function DocumentAnalyzer({ chunks, docId }: DocumentAnalyzerProps) {
             <div style={{ marginLeft: "auto", display: "flex", gap: 0 }}>
               {(["rendered", "raw"] as const).map(m => (
                 <button key={m} style={{ ...styles.viewBtn, ...(viewMode === m ? styles.viewBtnActive : {}) }} onClick={() => setViewMode(m)}>
-                  {m === "rendered" ? "렌더링 뷰" : "Raw 텍스트"}
+                  {m === "rendered" ? "Rendered" : "Raw text"}
                 </button>
               ))}
             </div>
@@ -104,14 +104,14 @@ export function DocumentAnalyzer({ chunks, docId }: DocumentAnalyzerProps) {
               <table style={styles.table}>
                 <thead>
                   <tr>
-                    {["#", "타입", "섹션", "토큰", "페이지"].map(h => (
+                    {["#", "Type", "Section", "Tokens", "Page"].map(h => (
                       <th key={h} style={styles.th}>{h}</th>
                     ))}
                   </tr>
                 </thead>
                 <tbody>
                   {filtered.length === 0 ? (
-                    <tr><td colSpan={5} style={{ ...styles.td, color: "#9ca3af", textAlign: "center", padding: 16 }}>청크 없음</td></tr>
+                    <tr><td colSpan={5} style={{ ...styles.td, color: "#9ca3af", textAlign: "center", padding: 16 }}>No chunks</td></tr>
                   ) : (
                     filtered.map((chunk, i) => {
                       const isActive = chunk.chunk_id === selectedId;
@@ -160,7 +160,7 @@ export function DocumentAnalyzer({ chunks, docId }: DocumentAnalyzerProps) {
                   </div>
                 </>
               ) : (
-                <p style={{ color: "#9ca3af", fontSize: 13, padding: 16 }}>왼쪽 목록에서 청크를 선택하세요</p>
+                <p style={{ color: "#9ca3af", fontSize: 13, padding: 16 }}>Select a chunk from the list on the left</p>
               )}
             </div>
           </div>
@@ -170,7 +170,7 @@ export function DocumentAnalyzer({ chunks, docId }: DocumentAnalyzerProps) {
       {topView === "preview" && (
         <div style={{ height: "calc(100vh - 280px)", minHeight: 480, overflow: "hidden" }}>
           {!imagesLoaded ? (
-            <p style={{ color: "#94a3b8", fontSize: 13, textAlign: "center", padding: 40 }}>이미지 로딩 중...</p>
+            <p style={{ color: "#94a3b8", fontSize: 13, textAlign: "center", padding: 40 }}>Loading image...</p>
           ) : (
             <SplitView markdown={fullMarkdown} pageImages={pageImages} rawText={fullMarkdown} />
           )}

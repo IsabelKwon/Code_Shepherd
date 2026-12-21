@@ -1,20 +1,20 @@
 """
-Stage 5b: 메타데이터 검증 Agent (trc_0005b)
+Stage 5b: metadata validation Agent (trc_0005b)
 
-Stage 5에서 Gemini가 추출한 메타데이터가 문서 내용과 실제로 일치하는지
-다시 한번 Gemini로 검증한다.
+Uses Gemini once more to check that the metadata extracted by Gemini in Stage 5
+actually matches the document content.
 
-검증 항목:
-    1. title이 "제목 없음" 이거나 비어있는지 (fallback 감지)
-    2. category가 유효한 값인지
-    3. Gemini가 메타데이터와 문서 내용 일치 여부를 0.0~1.0으로 점수화
-    4. 점수 < METADATA_QUALITY_THRESHOLD 또는 fallback 감지 시 HITL 큐 등록
+Checks:
+    1. Whether title is "제목 없음" or empty (fallback detection)
+    2. Whether category is a valid value
+    3. Gemini scores how well the metadata matches the document content from 0.0~1.0
+    4. Adds to the HITL queue when score < METADATA_QUALITY_THRESHOLD or a fallback is detected
 
-출력:
+Output:
     state["metadata_valid"]         True/False
     state["metadata_score"]         0.0~1.0
-    state["metadata_issues"]        발견된 문제 목록
-    state["hitl_required"]          True이면 파이프라인 일시 중단
+    state["metadata_issues"]        list of problems found
+    state["hitl_required"]          if True, the pipeline pauses
 """
 
 from __future__ import annotations
@@ -40,19 +40,19 @@ from app.pipeline._category_definitions import build_category_prompt_snippet
 
 FALLBACK_TITLE = "제목 없음"
 
-# 신규 기술 도메인 키워드 — 기존 VALID_CATEGORIES 에 없는 도메인을 감지한다.
-# Stage 5가 기존 카테고리로 분류하더라도 이 키워드가 있으면 KB Evolution HITL 발동.
+# New technology domain keywords — detect domains not in the existing VALID_CATEGORIES.
+# Even if Stage 5 picks an existing category, these keywords trigger KB Evolution HITL.
 _EMERGING_DOMAIN_KEYWORDS: list[str] = [
-    # 양자 기술
+    # Quantum technology
     "양자컴퓨팅", "양자 컴퓨팅", "양자컴퓨터", "양자 컴퓨터",
     "Post-Quantum", "PQC", "QKD", "양자 키 분배", "양자 내성",
     "CRYSTALS-Kyber", "CRYSTALS-Dilithium",
-    # 분산 원장 / Web3
+    # Distributed ledger / Web3
     "블록체인", "Web3", "NFT", "스마트 컨트랙트", "탈중앙화",
     "DeFi", "DAO", "크립토",
-    # 신경 인터페이스
+    # Neural interfaces
     "뇌-컴퓨터 인터페이스", "BCI", "뇌컴퓨터",
-    # 기타 신기술 도메인
+    # Other emerging technology domains
     "메타버스", "홀로그램 컴퓨팅", "광자 컴퓨팅",
 ]
 
@@ -63,10 +63,10 @@ def detect_emerging_domain_keywords(
     markdown: str,
 ) -> bool:
     """
-    신규 기술 도메인 키워드가 제목·태그·본문에 있으면 True를 반환한다.
+    Return True if a new technology domain keyword is in the title, tags or body.
 
-    Stage 5가 category_is_new=False로 판단하더라도 이 함수가 True를 반환하면
-    Stage 5b는 KB Evolution HITL을 발동해야 한다.
+    Even if Stage 5 decided category_is_new=False, when this function returns True
+    Stage 5b must trigger KB Evolution HITL.
     """
     corpus = " ".join([title] + tags + [markdown[:1000]])
     corpus_lower = corpus.lower()
@@ -123,7 +123,7 @@ _VALIDATE_PROMPT = """\
 
 
 async def stage5b_metadata_validate(state: "DocPipelineState") -> dict:
-    """LangGraph 노드: 메타데이터 품질 검증."""
+    """LangGraph node: metadata quality validation."""
 
     doc_id   = state["doc_id"]
     metadata = state.get("metadata") or {}
@@ -134,17 +134,17 @@ async def stage5b_metadata_validate(state: "DocPipelineState") -> dict:
     category = metadata.get("category", "기타")
     tags     = metadata.get("tags", [])
 
-    # Stage5에서 전달된 KB Evolution 필드
+    # KB Evolution fields passed from Stage5
     category_is_new   = state.get("category_is_new", False)
     category_reasoning = state.get("category_reasoning", "")
     category_alternatives = state.get("category_alternatives", [])
 
-    # ── 1. KB Evolution 분기 ─────────────────────────────────────────
-    # (a) Stage 5가 명시적으로 신규 카테고리 플래그를 세운 경우
-    # (b) Stage 5가 기존 카테고리로 분류했더라도 신규 도메인 키워드가 감지된 경우
+    # ── 1. KB Evolution branch ───────────────────────────────────────
+    # (a) Stage 5 explicitly set the new category flag
+    # (b) Stage 5 picked an existing category, but a new domain keyword was detected
     if category_is_new:
         logger.warning(
-            "Stage 5b: 새 카테고리 감지 — KB Evolution HITL 등록",
+            "Stage 5b: new category detected — sent to KB Evolution HITL",
             extra={"doc_id": doc_id, "category": category},
         )
         issues = [
@@ -162,8 +162,8 @@ async def stage5b_metadata_validate(state: "DocPipelineState") -> dict:
             "category_alternatives": category_alternatives,
         }
 
-    # (c) Gemini 불확실성 신호: 대안 카테고리 ≥ 2 (Phase 2)
-    # 키워드 리스트에 없는 신규 도메인도 Gemini의 불확실성 신호로 탐지
+    # (c) Gemini uncertainty signal: alternative categories ≥ 2 (Phase 2)
+    # Gemini's uncertainty signal also catches new domains missing from the keyword list
     if len(category_alternatives) >= 2:
         issues = [
             f"Gemini 불확실성 신호: 대안 카테고리 {len(category_alternatives)}개 제시",
@@ -171,7 +171,7 @@ async def stage5b_metadata_validate(state: "DocPipelineState") -> dict:
             f"AI 추론 근거: {category_reasoning}" if category_reasoning else "근거 없음",
         ]
         logger.warning(
-            "Stage 5b: Gemini 대안 카테고리 ≥ 2 — 불확실성 HITL 등록",
+            "Stage 5b: Gemini gave >= 2 alternative categories — sent to HITL for uncertainty",
             extra={"doc_id": doc_id, "alternatives": category_alternatives, "category": category},
         )
         return {
@@ -185,7 +185,7 @@ async def stage5b_metadata_validate(state: "DocPipelineState") -> dict:
             "category_alternatives": category_alternatives,
         }
 
-    # (b) 신규 도메인 키워드 감지 — Stage 5가 기존 카테고리로 분류했더라도
+    # (b) New domain keyword detected — even if Stage 5 picked an existing category
     if detect_emerging_domain_keywords(title=title, tags=tags, markdown=markdown):
         detected = [kw for kw in _EMERGING_DOMAIN_KEYWORDS
                     if kw.lower() in (" ".join([title] + tags + [markdown[:1000]]).lower())]
@@ -194,7 +194,7 @@ async def stage5b_metadata_validate(state: "DocPipelineState") -> dict:
             f"현재 카테고리 '{category}'가 신규 도메인을 충분히 반영하지 못할 수 있음 — KB Evolution 검토 필요",
         ]
         logger.warning(
-            "Stage 5b: 신규 도메인 키워드 감지 — KB Evolution HITL 등록",
+            "Stage 5b: new domain keyword detected — sent to KB Evolution HITL",
             extra={"doc_id": doc_id, "keywords": detected, "category": category},
         )
         return {
@@ -208,7 +208,7 @@ async def stage5b_metadata_validate(state: "DocPipelineState") -> dict:
             "category_alternatives": [],
         }
 
-    # ── 2. 규칙 기반 사전 검사 (LLM 없이 즉시 판단) ──────────────────
+    # ── 2. Rule-based pre-check (immediate decision without LLM) ─────
     rule_issues: list[str] = []
 
     if not title or title == FALLBACK_TITLE:
@@ -219,7 +219,7 @@ async def stage5b_metadata_validate(state: "DocPipelineState") -> dict:
 
     if rule_issues:
         logger.warning(
-            "Stage 5b: 규칙 검사 실패 — HITL 등록",
+            "Stage 5b: rule check failed — sent to HITL",
             extra={"doc_id": doc_id, "issues": rule_issues},
         )
         return {
@@ -231,7 +231,7 @@ async def stage5b_metadata_validate(state: "DocPipelineState") -> dict:
             "current_stage":   "stage5b_metadata_validate",
         }
 
-    # ── 2. LLM 기반 검증 ────────────────────────────────────────────
+    # ── 2. LLM-based validation ─────────────────────────────────────
     score, issues = await _validate_with_llm(
         title=title,
         category=category,
@@ -245,7 +245,7 @@ async def stage5b_metadata_validate(state: "DocPipelineState") -> dict:
 
     if hitl_required:
         logger.warning(
-            "Stage 5b: 메타데이터 품질 미달 — HITL 등록",
+            "Stage 5b: metadata below the quality bar — sent to HITL",
             extra={"doc_id": doc_id, "score": score, "issues": issues},
         )
         return {
@@ -258,7 +258,7 @@ async def stage5b_metadata_validate(state: "DocPipelineState") -> dict:
         }
 
     logger.info(
-        "Stage 5b 완료",
+        "Stage 5b done",
         extra={"doc_id": doc_id, "score": score},
     )
     return {
@@ -278,7 +278,7 @@ async def _validate_with_llm(
     markdown: str,
     doc_id: str,
 ) -> tuple[float, list[str]]:
-    """Gemini로 메타데이터 품질 점수를 평가한다."""
+    """Evaluate the metadata quality score with Gemini."""
 
     if os.getenv("USE_MOCK_LLM", "false").lower() == "true":
         return 1.0, []
@@ -300,14 +300,14 @@ async def _validate_with_llm(
 
     except json.JSONDecodeError as e:
         logger.error(
-            "Stage 5b: JSON 파싱 실패",
+            "Stage 5b: JSON parsing failed",
             extra={"doc_id": doc_id, "error": str(e)},
         )
         return 0.0, ["메타데이터 검증 응답 파싱 실패 — 수동 검토 필요"]
 
     except Exception as e:
         logger.error(
-            "Stage 5b: Gemini API 호출 실패",
+            "Stage 5b: Gemini API call failed",
             extra={"doc_id": doc_id, "error": str(e)},
         )
         return 0.0, [f"메타데이터 검증 실패: {e}"]

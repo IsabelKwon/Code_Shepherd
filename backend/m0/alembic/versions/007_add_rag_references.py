@@ -4,8 +4,8 @@ Revision ID: 007
 Revises: 006
 Create Date: 2026-06-12
 
-chat POST /chat에서 pgvector 소스로 참조된 문서를 기록한다.
-GET /kms/docs/{id}/stats에서 활용 통계를 제공하는 데 사용된다.
+Records documents referenced as pgvector sources in chat POST /chat.
+Used to provide usage statistics in GET /kms/docs/{id}/stats.
 """
 
 from alembic import op

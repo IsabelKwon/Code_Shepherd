@@ -1,4 +1,4 @@
-"""B2: config/settings.py — 상수 및 환경변수 설정 검증."""
+"""B2: config/settings.py — checks constants and environment variable settings."""
 from config.settings import (
     CRITICAL_ESCALATE_THRESHOLD,
     MAJOR_REWORK_THRESHOLD,

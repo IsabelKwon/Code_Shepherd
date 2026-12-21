@@ -1,9 +1,9 @@
 """
-Graph Sync Agent — 교체(replace) 시 이전 문서 버전 4개 저장소에서 정리
+Graph Sync Agent — cleans the previous document version out of 4 stores on replace
 
-PG:      chunks, chunk_embeddings, agent_traces, documents 삭제
-Neo4j:   Document 노드 + 연결 관계 삭제
-GCS:     images/{old_doc_id}/ 경로 아래 모든 파일 삭제
+PG:      delete chunks, chunk_embeddings, agent_traces, documents
+Neo4j:   delete the Document node + connected relationships
+GCS:     delete every file under images/{old_doc_id}/
 """
 from __future__ import annotations
 
@@ -23,15 +23,15 @@ async def sync_old_document_version(
     delete_neo4j: bool = True,
 ) -> None:
     """
-    이전 버전 문서 데이터를 4개 저장소에서 일괄 삭제한다.
+    Delete the previous version's document data from the 4 stores in one go.
 
-    순서:
-      1. PG — chunks, chunk_embeddings는 FK cascade, agent_traces, documents
-      2. Neo4j — Document 노드 + 연결된 엔티티 관계
-      3. GCS — images/{old_doc_id}/ 이미지
+    Order:
+      1. PG — chunks and chunk_embeddings by FK cascade, agent_traces, documents
+      2. Neo4j — Document node + connected entity relationships
+      3. GCS — images/{old_doc_id}/ images
     """
-    # PG: FK cascade 덕분에 documents 삭제 시 chunks, chunk_embeddings도 자동 삭제.
-    # agent_traces는 별도 FK 구조에 따라 직접 삭제.
+    # PG: thanks to the FK cascade, deleting documents also deletes chunks and chunk_embeddings.
+    # agent_traces is deleted directly because of its separate FK structure.
     await session.execute(
         text("DELETE FROM agent_traces WHERE doc_id = :doc_id"),
         {"doc_id": old_doc_id},
@@ -41,7 +41,7 @@ async def sync_old_document_version(
         {"doc_id": old_doc_id},
     )
     await session.commit()
-    logger.info(f"[GraphSync] PG 삭제 완료: doc_id={old_doc_id}")
+    logger.info(f"[GraphSync] PG delete done: doc_id={old_doc_id}")
 
     if delete_neo4j:
         await _delete_neo4j_document(old_doc_id)
@@ -51,7 +51,7 @@ async def sync_old_document_version(
 
 
 async def _delete_neo4j_document(doc_id: str) -> None:
-    """Neo4j에서 Document 노드, Chunk 노드, 연결된 모든 관계를 삭제한다."""
+    """Delete the Document node, Chunk nodes and all connected relationships from Neo4j."""
     neo4j_uri = os.getenv("NEO4J_URI", "bolt://host.docker.internal:7687")
     neo4j_user = os.getenv("NEO4J_USER", "neo4j")
     neo4j_password = os.getenv("NEO4J_PASSWORD", "password")
@@ -59,13 +59,13 @@ async def _delete_neo4j_document(doc_id: str) -> None:
     try:
         from neo4j import AsyncGraphDatabase
     except ImportError:
-        logger.warning("[GraphSync] neo4j 패키지 미설치 — Neo4j 삭제 건너뜁니다.")
+        logger.warning("[GraphSync] neo4j package not installed — skipping the Neo4j delete.")
         return
 
     driver = AsyncGraphDatabase.driver(neo4j_uri, auth=(neo4j_user, neo4j_password))
     try:
         async with driver.session() as neo_session:
-            # Chunk 노드 + 관계 먼저 삭제 (고아 방지)
+            # Delete Chunk nodes + relationships first (prevents orphans)
             await neo_session.run(
                 """
                 MATCH (d:Document {doc_id: $doc_id})-[:HAS_CHUNK]->(c:Chunk)
@@ -74,7 +74,7 @@ async def _delete_neo4j_document(doc_id: str) -> None:
                 """,
                 doc_id=doc_id,
             )
-            # Document 노드 + 나머지 관계 삭제
+            # Delete the Document node + remaining relationships
             await neo_session.run(
                 """
                 MATCH (d:Document {doc_id: $doc_id})
@@ -83,15 +83,15 @@ async def _delete_neo4j_document(doc_id: str) -> None:
                 """,
                 doc_id=doc_id,
             )
-        logger.info(f"[GraphSync] Neo4j 삭제 완료: doc_id={doc_id}")
+        logger.info(f"[GraphSync] Neo4j delete done: doc_id={doc_id}")
     except Exception as e:
-        logger.error(f"[GraphSync] Neo4j 삭제 실패 doc_id={doc_id}: {e}")
+        logger.error(f"[GraphSync] Neo4j delete failed doc_id={doc_id}: {e}")
     finally:
         await driver.close()
 
 
 async def _delete_gcs_files(doc_id: str) -> None:
-    """GCS에서 문서 관련 파일 전체(originals/ markdown/ images/)를 삭제한다."""
+    """Delete all files related to the document (originals/ markdown/ images/) from GCS."""
     from app.routes.kms_routes import _get_storage
 
     try:
@@ -109,7 +109,7 @@ async def _delete_gcs_files(doc_id: str) -> None:
                     await storage.delete(path)
                     total += 1
                 except Exception as e:
-                    logger.warning(f"[GraphSync] GCS 파일 삭제 실패 {path}: {e}")
-        logger.info(f"[GraphSync] GCS 삭제 완료: {total}개 파일, doc_id={doc_id}")
+                    logger.warning(f"[GraphSync] GCS file delete failed {path}: {e}")
+        logger.info(f"[GraphSync] GCS delete done: {total} files, doc_id={doc_id}")
     except Exception as e:
-        logger.error(f"[GraphSync] GCS 삭제 실패 doc_id={doc_id}: {e}")
+        logger.error(f"[GraphSync] GCS delete failed doc_id={doc_id}: {e}")

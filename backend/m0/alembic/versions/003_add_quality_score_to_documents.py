@@ -4,8 +4,8 @@ Revision ID: 003
 Revises: 002
 Create Date: 2026-06-09
 
-documents.quality_score: Stage 2 마크다운 검증 품질 점수 (0.0~1.0).
-성공 경로에서도 저장하여 /kms/docs/{id}/details API로 반환할 수 있도록 한다.
+documents.quality_score: Stage 2 markdown validation quality score (0.0~1.0).
+Also saved on the success path so the /kms/docs/{id}/details API can return it.
 """
 from alembic import op
 import sqlalchemy as sa

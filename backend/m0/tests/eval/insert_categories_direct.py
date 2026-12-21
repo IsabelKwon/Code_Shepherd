@@ -1,8 +1,9 @@
-"""DB categories 직접 삽입 (asyncpg, shared 모듈 불필요)"""
+"""Insert DB categories directly (asyncpg, no shared module needed)"""
+import os
 import asyncio
 import asyncpg
 
-DB_URL = "postgresql://postgres:tasklink1!@34.22.101.111:5432/tasklink"
+DB_URL = os.environ["POSTGRES_URL"]
 
 CATEGORIES = [
     ("AI_ML", "LLM, RAG, 임베딩, 벡터검색, MLOps, 생성형 AI, 머신러닝, 딥러닝"),
@@ -28,7 +29,7 @@ async def insert():
             print(f"registered: {name}")
     finally:
         await conn.close()
-    print("완료")
+    print("Done")
 
 
 asyncio.run(insert())

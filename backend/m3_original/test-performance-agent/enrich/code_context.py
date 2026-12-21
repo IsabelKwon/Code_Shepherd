@@ -1,12 +1,12 @@
-"""함수 한 줄 설명 생성 — Issue.code_context (Dev4 요청).
+"""Generates one-line function descriptions — Issue.code_context (requested by Dev4).
 
-이슈가 가리키는 함수의 소스를 추출(AST=사실)해 LLM(Gemini)에게 한 줄 설명을
-받아 issue.code_context에 채운다. 환각 방지: 설명만, 판정엔 관여 안 함.
+Extracts the source of the function an issue points to (AST = fact), asks the LLM (Gemini) for a one-line
+description and fills issue.code_context. Hallucination prevention: description only, never part of the verdict.
 
-- API 키(GOOGLE_API_KEY) 없으면 비활성(dormant): code_context는 빈 값으로 남음.
-- 출력 계약(AgentOutput) 불변 — Issue 선택 필드 code_context만 채움.
-- 같은 함수의 여러 이슈는 LLM 1회만 호출(캐시).
-- 테스트에서는 describe를 주입하거나 _has_llm_key/describe_function을 monkeypatch.
+- Dormant without an API key (GOOGLE_API_KEY): code_context stays empty.
+- The output contract (AgentOutput) does not change — only the optional Issue field code_context is filled.
+- Several issues in the same function call the LLM only once (cache).
+- In tests, inject describe or monkeypatch _has_llm_key/describe_function.
 """
 from __future__ import annotations
 
@@ -24,9 +24,9 @@ def _has_llm_key() -> bool:
 
 @instrument("code_context_llm", "llm")
 def describe_function(func_source: str) -> str:
-    """함수 소스를 LLM(Gemini 2.5 Flash)에 주고 한 줄 설명을 받는다.
+    """Gives the function source to the LLM (Gemini 2.5 Flash) and gets a one-line description.
 
-    키 없거나 실패하면 빈 문자열(안전). 테스트에서는 이 함수를 mock한다.
+    Empty string without a key or on failure (safe). Tests mock this function.
     """
     api_key = os.getenv("GOOGLE_API_KEY")
     if not api_key:
@@ -55,7 +55,7 @@ def describe_function(func_source: str) -> str:
 
 
 def _enclosing_function_source(source: str, line: int) -> str:
-    """주어진 줄을 포함하는 가장 안쪽 함수의 소스. 없으면 빈 문자열."""
+    """Source of the innermost function containing the given line. Empty string if there is none."""
     try:
         tree = ast.parse(source)
     except SyntaxError:
@@ -75,12 +75,12 @@ def _enclosing_function_source(source: str, line: int) -> str:
 
 
 def augment_issues(issues: list[Issue], repo_path: str, describe=None) -> None:
-    """각 이슈가 가리키는 함수를 추출해 code_snippet·code_context를 채운다(제자리 수정).
+    """Extracts the function each issue points to and fills code_snippet and code_context (modified in place).
 
-    - code_snippet = 함수 전체 소스 (AST=사실). LLM 키 없이도 항상 채움.
-    - code_context = 그 함수의 한 줄 LLM 설명. 키 있을 때만 채움(없으면 빈 값).
-    describe 주입 가능(테스트용); 미주입 시 모듈의 describe_function 사용.
-    함수 못 찾으면 둘 다 빈 값으로 남음. 같은 함수의 설명은 1회만 호출(캐시).
+    - code_snippet = full function source (AST = fact). Always filled, even without an LLM key.
+    - code_context = one-line LLM description of the function. Filled only with a key (empty otherwise).
+    describe can be injected (for tests); if not, the module's describe_function is used.
+    If the function is not found, both stay empty. The same function is described only once (cache).
     """
     has_key = _has_llm_key()
     if describe is None:
@@ -97,8 +97,8 @@ def augment_issues(issues: list[Issue], repo_path: str, describe=None) -> None:
         func_source = _enclosing_function_source(source, issue.line)
         if not func_source:
             continue
-        issue.code_snippet = func_source       # AST=사실, 키 없이도 항상
-        if has_key:                            # LLM 설명은 키 있을 때만
+        issue.code_snippet = func_source       # AST = fact, always filled even without a key
+        if has_key:                            # The LLM description needs a key
             if func_source not in cache:
                 cache[func_source] = describe(func_source)
             issue.code_context = cache[func_source]

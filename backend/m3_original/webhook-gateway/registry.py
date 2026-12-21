@@ -1,12 +1,12 @@
-"""분석 에이전트 플러그인 레지스트리.
+"""Plugin registry for analysis agents.
 
-각 팀원은 자기 분석 함수를 여기에 '등록'만 하면, Webhook이 PR을 받을 때
-등록된 모든 에이전트를 차례로 호출한다. (Dev2도 자기 함수 하나만 등록)
+Each teammate only has to 'register' their analysis function here, and when the webhook receives a PR
+it calls every registered agent in turn. (Dev2 also registers just one function)
 
-분석 함수 규약 (계약):
+Analysis function rules (contract):
     def analyze(ctx: PRContext) -> list[dict]:
-        '''PR 정보를 받아 이슈 목록(dict)을 반환.
-        반환 dict 형식 (표준 Issue):
+        '''Takes the PR info and returns an issue list (dicts).
+        Returned dict format (standard Issue):
           {"severity": "Major", "file": "src/x.py", "line": 7,
            "message": "...", "rule_id": "PERF-002", "suggestion": "..."}
         '''
@@ -20,31 +20,31 @@ from typing import Callable
 
 @dataclass
 class PRContext:
-    """Webhook이 추출한 PR 정보. 모든 분석 에이전트가 받는 입력."""
+    """PR info extracted by the webhook. The input every analysis agent receives."""
     repo_full_name: str          # "owner/repo"
     clone_url: str               # "https://github.com/owner/repo.git"
     pr_number: int
     commit_sha: str
     branch: str
     author: str = ""
-    work_dir: str = ""           # clone된 로컬 경로 (게이트웨이가 채워줌)
-    pr_diff: str = ""            # unified diff (게이트웨이가 채워줌)
+    work_dir: str = ""           # Local path of the clone (filled by the gateway)
+    pr_diff: str = ""            # unified diff (filled by the gateway)
 
 
 @dataclass
 class RegisteredAgent:
-    name: str                    # "test_verification" 등
+    name: str                    # "test_verification" etc.
     fn: Callable                 # analyze(ctx) -> list[dict]
 
 
-# ── 전역 레지스트리 ──────────────────────────────────────
+# ── global registry ──────────────────────────────────────
 _AGENTS: list[RegisteredAgent] = []
 
 
 def register(name: str):
-    """데코레이터 — 분석 함수를 게이트웨이에 등록.
+    """Decorator — registers an analysis function with the gateway.
 
-    사용 예 (Dev2):
+    Example (Dev2):
         @register("security_scan")
         def my_security_analyze(ctx):
             return [{"severity": "Critical", ...}]
@@ -56,7 +56,7 @@ def register(name: str):
 
 
 def register_fn(name: str, fn: Callable) -> None:
-    """데코레이터 대신 직접 등록 (이미 만들어진 함수 연결용)."""
+    """Registers directly instead of using the decorator (for connecting an existing function)."""
     _AGENTS.append(RegisteredAgent(name=name, fn=fn))
 
 
@@ -65,5 +65,5 @@ def registered_agents() -> list[RegisteredAgent]:
 
 
 def clear() -> None:
-    """테스트용 — 등록 초기화."""
+    """For tests — clears the registrations."""
     _AGENTS.clear()

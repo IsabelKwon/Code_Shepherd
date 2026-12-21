@@ -1,8 +1,8 @@
-"""convention_embeddings 테이블 — DDL + ensure (위험 2: 스키마 한 모듈 집중).
+"""convention_embeddings table — DDL + ensure (risk 2: keep the schema in one module).
 
-저장(load_conventions)·검색(retriever)이 공유하는 테이블 정의.
-차원은 config.settings.EMBED_DIM(=BGE-M3 1024)에서 가져와 임베더와 항상 일치.
-멱등(IF NOT EXISTS)이라 재실행 안전. ensure는 conn 주입(테스트 고립).
+Table definition shared by storing (load_conventions) and searching (retriever).
+The dimension comes from config.settings.EMBED_DIM (=BGE-M3 1024), so it always matches the embedder.
+Idempotent (IF NOT EXISTS), so it is safe to re-run. ensure takes an injected conn (test isolation).
 """
 from __future__ import annotations
 
@@ -21,14 +21,14 @@ CREATE TABLE IF NOT EXISTS convention_embeddings (
 
 
 def ensure_convention_table(conn) -> None:
-    """convention_embeddings가 없으면 생성(확장 포함, 멱등). conn 주입."""
+    """Creates convention_embeddings if it does not exist (including the extension, idempotent). conn is injected."""
     with conn.cursor() as cur:
         cur.execute(CONVENTION_DDL)
 
 
 def to_vector_literal(vec: list[float]) -> str:
-    """pgvector 리터럴 '[0.1,0.2,...]' (어댑터 없이 %s::vector 캐스팅용).
+    """pgvector literal '[0.1,0.2,...]' (for %s::vector casting without an adapter).
 
-    저장(load_conventions)·검색(retriever)이 공유 — 표현 형식 단일 출처.
+    Shared by storing (load_conventions) and searching (retriever) — single source for the format.
     """
     return "[" + ",".join(str(float(x)) for x in vec) + "]"

@@ -1,13 +1,13 @@
 import type { AgentTraceItem } from "../types/kms";
 
 const STAGES = [
-  { agent: "DocumentParserAgent",    label: "문서 파싱 Agent",  icon: "🔬", step: 1, nodeType: "agent" as const },
-  { agent: "MarkdownValidateAgent",  label: "Markdown 검증",    icon: "🔍", step: 2, nodeType: "agent" as const },
-  { agent: "ChunkingAgent",          label: "청킹",             icon: "✂️", step: 3, nodeType: "tool"  as const },
-  { agent: "ChunkValidateAgent",     label: "청크 검증",        icon: "📋", step: 4, nodeType: "tool"  as const },
-  { agent: "MetadataExtractAgent",   label: "메타데이터 추출",  icon: "🏷️", step: 5, nodeType: "agent" as const },
-  { agent: "MetadataValidateAgent",  label: "메타데이터 검증",  icon: "✅", step: 6, nodeType: "agent" as const },
-  { agent: "StoreRouteAgent",        label: "저장",             icon: "💾", step: 7, nodeType: "tool"  as const },
+  { agent: "DocumentParserAgent",    label: "Document Parser",  icon: "🔬", step: 1, nodeType: "agent" as const },
+  { agent: "MarkdownValidateAgent",  label: "Markdown Validation",    icon: "🔍", step: 2, nodeType: "agent" as const },
+  { agent: "ChunkingAgent",          label: "Chunking",             icon: "✂️", step: 3, nodeType: "tool"  as const },
+  { agent: "ChunkValidateAgent",     label: "Chunk Validation",        icon: "📋", step: 4, nodeType: "tool"  as const },
+  { agent: "MetadataExtractAgent",   label: "Metadata Extraction",  icon: "🏷️", step: 5, nodeType: "agent" as const },
+  { agent: "MetadataValidateAgent",  label: "Metadata Validation",  icon: "✅", step: 6, nodeType: "agent" as const },
+  { agent: "StoreRouteAgent",        label: "Store",             icon: "💾", step: 7, nodeType: "tool"  as const },
 ] as const;
 
 const STATUS_BG: Record<string, string> = {
@@ -25,10 +25,10 @@ const STATUS_BORDER: Record<string, string> = {
 };
 
 const STATUS_LABEL: Record<string, string> = {
-  success: "완료",
-  fail:    "실패",
-  running: "실행중",
-  pending: "대기",
+  success: "Done",
+  fail:    "Failed",
+  running: "Running",
+  pending: "Pending",
 };
 
 const STATUS_DOT: Record<string, string> = {
@@ -64,7 +64,7 @@ export function PipelineFlow({ traces, isProcessing = false }: PipelineFlowProps
       <div style={styles.header}>
         <div style={styles.headerLeft}>
           <span style={styles.headerIcon}>🤖</span>
-          <span style={styles.headerTitle}>KMS 멀티 에이전트 파이프라인</span>
+          <span style={styles.headerTitle}>KMS Multi-Agent Pipeline</span>
         </div>
         <div style={styles.headerRight}>
           <span style={{ ...styles.badge, background: "#1e1b4b", color: "#a5b4fc", borderColor: "#4f46e5" }}>
@@ -75,10 +75,10 @@ export function PipelineFlow({ traces, isProcessing = false }: PipelineFlowProps
           </span>
           {isProcessing && runningStage && (
             <span style={{ ...styles.agentCount, color: "#f59e0b", borderColor: "#f59e0b55", background: "#451a03" }}>
-              ▶ {runningStage.label} 처리중
+              ▶ Processing: {runningStage.label}
             </span>
           )}
-          <span style={styles.agentCount}>{successCount} / {STAGES.length} 완료</span>
+          <span style={styles.agentCount}>{successCount} / {STAGES.length} done</span>
         </div>
       </div>
 
@@ -148,7 +148,7 @@ export function PipelineFlow({ traces, isProcessing = false }: PipelineFlowProps
                       {trace?.execution_ms != null && (
                         <span style={styles.timing}>{formatMs(trace.execution_ms)}</span>
                       )}
-                      {isRunning && <span style={styles.runningBadge}>▶ 처리중</span>}
+                      {isRunning && <span style={styles.runningBadge}>▶ Processing</span>}
                       {sk === "fail" && trace?.error_message && (
                         <span style={styles.errorMsg}>{trace.error_message.slice(0, 30)}…</span>
                       )}

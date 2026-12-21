@@ -1,4 +1,4 @@
-﻿"""tests/test_resolver.py — HybridResolver 단위 테스트 (mock 기반, DB 연결 없음)."""
+﻿"""tests/test_resolver.py — HybridResolver unit tests (mock-based, no DB connection)."""
 
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ from app.infrastructure.graph.hybrid_resolver import (
 )
 
 
-# ── _cosine 단위 테스트 ────────────────────────────────────────────────────────
+# ── _cosine unit tests ─────────────────────────────────────────────────────────
 
 class TestCosine:
     def test_identical_vectors_return_one(self):
@@ -45,7 +45,7 @@ class TestCosine:
         assert _cosine([], []) == 0.0
 
 
-# ── _jaro_winkler_max 단위 테스트 ─────────────────────────────────────────────
+# ── _jaro_winkler_max unit tests ──────────────────────────────────────────────
 
 class TestJaroWinklerMax:
     def test_identical_names(self):
@@ -70,7 +70,7 @@ class TestJaroWinklerMax:
         assert score_prefix > score_suffix
 
 
-# ── _action_from_score 단위 테스트 ────────────────────────────────────────────
+# ── _action_from_score unit tests ─────────────────────────────────────────────
 
 class TestActionFromScore:
     def test_merge_at_threshold(self):
@@ -92,7 +92,7 @@ class TestActionFromScore:
         assert _action_from_score(0.0) == ResolveAction.NEW
 
 
-# ── _parse_pg_vector 단위 테스트 ──────────────────────────────────────────────
+# ── _parse_pg_vector unit tests ───────────────────────────────────────────────
 
 class TestParsePgVector:
     def test_valid_vector(self):
@@ -109,11 +109,11 @@ class TestParsePgVector:
         assert _parse_pg_vector("not_a_vector") is None
 
 
-# ── HybridResolver.resolve 통합 테스트 (asyncpg mock) ─────────────────────────
+# ── HybridResolver.resolve integration tests (asyncpg mock) ───────────────────
 
 @pytest.fixture
 def unit_vector_1024():
-    """1024차원 단위 벡터."""
+    """1024-dimension unit vector."""
     v = [0.0] * 1024
     v[0] = 1.0
     return v
@@ -121,7 +121,7 @@ def unit_vector_1024():
 
 @pytest.fixture
 def similar_vector_1024():
-    """첫 번째 벡터와 높은 코사인 유사도를 갖는 벡터."""
+    """Vector with a high cosine similarity to the first vector."""
     v = [0.0] * 1024
     v[0] = 0.9
     v[1] = 0.1
@@ -130,14 +130,14 @@ def similar_vector_1024():
 
 
 def _vec_with_cosine(cos: float) -> list[float]:
-    """unit_vector_1024([1,0,...,0])과 코사인 유사도가 정확히 cos인 단위 벡터."""
+    """Unit vector whose cosine similarity with unit_vector_1024([1,0,...,0]) is exactly cos."""
     v = [0.0] * 1024
     v[0] = cos
     v[1] = math.sqrt(max(0.0, 1.0 - cos * cos))
     return v
 
 
-# ── _normalize_name 단위 테스트 ───────────────────────────────────────────────
+# ── _normalize_name unit tests ────────────────────────────────────────────────
 
 class TestNormalizeName:
     def test_lowercases_and_strips_internal_whitespace(self):
@@ -150,7 +150,7 @@ class TestNormalizeName:
 class TestHybridResolverResolve:
     @pytest.mark.asyncio
     async def test_alias_exact_match_returns_merge_score_one(self, unit_vector_1024):
-        """alias 정확 일치 시 score=1.0으로 즉시 MERGE."""
+        """Immediate MERGE with score=1.0 on an exact alias match."""
         mock_row = {
             "concept_name": "XSS",
             "aliases": ["Cross-Site Scripting", "CrossSiteScripting"],
@@ -177,7 +177,7 @@ class TestHybridResolverResolve:
 
     @pytest.mark.asyncio
     async def test_empty_candidates_returns_new(self, unit_vector_1024):
-        """후보 없으면 NEW."""
+        """NEW if there are no candidates."""
         with patch("asyncpg.connect", new_callable=AsyncMock) as mock_conn:
             conn_ctx = AsyncMock()
             conn_ctx.fetch = AsyncMock(return_value=[])
@@ -197,7 +197,7 @@ class TestHybridResolverResolve:
 
     @pytest.mark.asyncio
     async def test_high_score_returns_merge(self, unit_vector_1024):
-        """동일 벡터 + 동일 이름 → MERGE."""
+        """Same vector + same name → MERGE."""
         vec_str = "[" + ",".join(f"{v:.6f}" for v in unit_vector_1024) + "]"
         mock_row = {
             "concept_name": "SQLInjection",
@@ -223,7 +223,7 @@ class TestHybridResolverResolve:
 
     @pytest.mark.asyncio
     async def test_score_metrics_all_populated(self, unit_vector_1024):
-        """score_metrics 3개 컬럼 모두 0.0이 아닌 값으로 채워짐."""
+        """All 3 score_metrics columns are filled with non-0.0 values."""
         vec_str = "[" + ",".join(f"{v:.6f}" for v in unit_vector_1024) + "]"
         mock_row = {
             "concept_name": "XSS",
@@ -245,16 +245,16 @@ class TestHybridResolverResolve:
                 desc_vector=unit_vector_1024,
             )
 
-        # score_metrics 버그 방지: 3개 모두 0.0이어서는 안 됨
+        # Prevents the score_metrics bug: all 3 must not be 0.0
         assert (
             result.score_jaro_winkler > 0.0
             or result.score_name_vector > 0.0
             or result.score_desc_vector > 0.0
-        ), "score_metrics 모두 0.0 - schema.md 버그 방지 위반"
+        ), "all score_metrics are 0.0 - violates the schema.md bug prevention rule"
 
     @pytest.mark.asyncio
     async def test_stage1_exact_match_with_whitespace_and_case_normalization(self, unit_vector_1024):
-        """[1단계] 공백/대소문자만 다른 완전 매칭 → 즉시 MERGE score=1.0."""
+        """[Step 1] exact match differing only in whitespace/case → immediate MERGE score=1.0."""
         mock_row = {
             "concept_name": "crosssitescripting",
             "aliases": [],
@@ -281,7 +281,7 @@ class TestHybridResolverResolve:
 
     @pytest.mark.asyncio
     async def test_stage2_alias_lookup_match_when_names_differ(self, unit_vector_1024):
-        """[2단계] concept_name은 다르지만 incoming name이 기존 alias와 정규화 일치 → MERGE."""
+        """[Step 2] concept_name differs, but the incoming name matches an existing alias after normalization → MERGE."""
         mock_row = {
             "concept_name": "Cross-Site Scripting",
             "aliases": ["XSS", "CSS Injection"],
@@ -308,7 +308,7 @@ class TestHybridResolverResolve:
 
     @pytest.mark.asyncio
     async def test_track_b_merge_when_vectors_high_but_jw_low(self, unit_vector_1024):
-        """[트랙 B] 완전 매칭 실패 + name/desc 벡터 유사도 모두 >=0.8 → MERGE 확정."""
+        """[Track B] no exact match + name/desc vector similarity both >=0.8 → MERGE confirmed."""
         high_cos_vec = _vec_with_cosine(0.85)
         vec_str = "[" + ",".join(f"{v:.6f}" for v in high_cos_vec) + "]"
         mock_row = {
@@ -339,7 +339,7 @@ class TestHybridResolverResolve:
 
     @pytest.mark.asyncio
     async def test_related_to_fallback_when_blended_score_meets_threshold(self, unit_vector_1024):
-        """트랙 A/B 모두 미충족 + 블렌딩 점수 >= RELATED_THRESHOLD → RELATED_TO."""
+        """Neither track A nor B + blended score >= RELATED_THRESHOLD → RELATED_TO."""
         mid_cos_vec = _vec_with_cosine(0.7)
         vec_str = "[" + ",".join(f"{v:.6f}" for v in mid_cos_vec) + "]"
         mock_row = {
@@ -369,7 +369,7 @@ class TestHybridResolverResolve:
 
     @pytest.mark.asyncio
     async def test_new_when_below_all_thresholds(self, unit_vector_1024):
-        """트랙 A/B 미충족 + 블렌딩 점수 < RELATED_THRESHOLD → NEW."""
+        """Neither track A nor B + blended score < RELATED_THRESHOLD → NEW."""
         low_cos_vec = _vec_with_cosine(0.3)
         vec_str = "[" + ",".join(f"{v:.6f}" for v in low_cos_vec) + "]"
         mock_row = {
@@ -396,12 +396,12 @@ class TestHybridResolverResolve:
         assert result.action == ResolveAction.NEW
 
 
-# ── HybridResolver.do_centroid_shift 단위 테스트 (asyncpg mock) ───────────────
+# ── HybridResolver.do_centroid_shift unit tests (asyncpg mock) ────────────────
 
 class TestDoCentroidShift:
     @pytest.mark.asyncio
     async def test_without_description_updates_name_vector_only(self):
-        """new_description_ko 미지정 시 name_vector/aliases만 갱신, desc_vector는 변경 없음."""
+        """Without new_description_ko, only name_vector/aliases are updated and desc_vector is unchanged."""
         with patch("asyncpg.connect", new_callable=AsyncMock) as mock_connect, \
                 patch(
                     "app.infrastructure.graph.hybrid_resolver._embed_async",
@@ -428,7 +428,7 @@ class TestDoCentroidShift:
 
     @pytest.mark.asyncio
     async def test_with_description_reindexes_desc_vector(self):
-        """new_description_ko 지정 시 name_vector + desc_vector + description_ko 모두 재인덱싱."""
+        """With new_description_ko, name_vector + desc_vector + description_ko are all re-indexed."""
         with patch("asyncpg.connect", new_callable=AsyncMock) as mock_connect, \
                 patch(
                     "app.infrastructure.graph.hybrid_resolver._embed_async",

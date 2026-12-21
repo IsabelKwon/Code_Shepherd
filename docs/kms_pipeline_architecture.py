@@ -1,9 +1,9 @@
 """
-KMS 파이프라인 아키텍처 PDF 생성기
-코드 기준 수정사항 반영:
-  - Stage 5b trace_id: trc_0005b (코드: DocPipelineStage.METADATA_VALIDATE = "trc_0005b")
-  - Stage 6 임베딩: bge-m3 (소규모) / OpenAI small (>50 chunks 폴백)
-  - Agent/Tool 표 StoreRouteTool 모델 컬럼 수정
+KMS pipeline architecture PDF generator
+Includes corrections based on the code:
+  - Stage 5b trace_id: trc_0005b (code: DocPipelineStage.METADATA_VALIDATE = "trc_0005b")
+  - Stage 6 embedding: bge-m3 (small) / OpenAI small (fallback for >50 chunks)
+  - Corrected the model column of StoreRouteTool in the Agent/Tool table
 """
 
 import matplotlib
@@ -16,7 +16,7 @@ import matplotlib.patheffects as pe
 import numpy as np
 
 # ---------------------------------------------------------------------------
-# 색상 팔레트
+# Color palette
 # ---------------------------------------------------------------------------
 C = {
     "bg":          "#F8F9FA",
@@ -50,7 +50,7 @@ C = {
 }
 
 # ---------------------------------------------------------------------------
-# 폰트 설정 (Windows: Malgun Gothic)
+# Font settings (Windows: Malgun Gothic)
 # ---------------------------------------------------------------------------
 import matplotlib.font_manager as fm
 import os
@@ -73,7 +73,7 @@ def kf(size=8, bold=False):
 
 
 # ---------------------------------------------------------------------------
-# 헬퍼
+# Helpers
 # ---------------------------------------------------------------------------
 def rbox(ax, x, y, w, h, fc, ec, lw=1.2, radius=0.012, alpha=1.0):
     box = FancyBboxPatch((x, y), w, h,
@@ -107,7 +107,7 @@ def divider(ax, y, lw=0.6, color="#C0C8E0"):
 
 
 # ---------------------------------------------------------------------------
-# 메인 그리기
+# Main drawing
 # ---------------------------------------------------------------------------
 def draw(ax):
     ax.set_xlim(0, 1)
@@ -116,12 +116,12 @@ def draw(ax):
     ax.set_facecolor(C["bg"])
 
     # =========================================================
-    # 0. 배경
+    # 0. Background
     # =========================================================
     rbox(ax, 0, 0, 1, 1, C["bg"], C["bg"], lw=0)
 
     # =========================================================
-    # 1. 타이틀 바
+    # 1. Title bar
     # =========================================================
     rbox(ax, 0.005, 0.955, 0.99, 0.040, C["title_bg"], C["title_bg"], radius=0.008)
     txt(ax, 0.50, 0.975, "KMS 파이프라인 아키텍처  (LangGraph 기반 Agentic AI Workflow)",
@@ -130,13 +130,13 @@ def draw(ax):
         color="#B0C4DE", size=7.5)
 
     # =========================================================
-    # 2. 메인 파이프라인 (Stage 1-6) 영역
+    # 2. Main pipeline (Stages 1-6) area
     # =========================================================
-    PIPE_Y  = 0.640   # 파이프라인 영역 하단
-    PIPE_H  = 0.305   # 파이프라인 영역 높이
-    PIPE_T  = PIPE_Y + PIPE_H  # 파이프라인 상단 y
+    PIPE_Y  = 0.640   # Bottom of the pipeline area
+    PIPE_H  = 0.305   # Height of the pipeline area
+    PIPE_T  = PIPE_Y + PIPE_H  # Top y of the pipeline
 
-    # 왼쪽 입력 문서 섹션
+    # Input document section on the left
     rbox(ax, 0.005, PIPE_Y, 0.070, PIPE_H, "#F0F4FF", C["section_bd"], radius=0.008)
     txt(ax, 0.040, PIPE_T - 0.015, "입력\n문서", size=7.5, bold=True)
     for i, (icon, lbl) in enumerate([("PDF","pdf"),("DOCX","docx"),("PPTX","pptx"),("TXT","txt")]):
@@ -145,7 +145,7 @@ def draw(ax):
              "#DDEEFF", "#7799CC", lw=0.8, radius=0.005)
         txt(ax, 0.037, yi+0.001, icon, size=6.5, bold=True, color="#1A3A6A")
 
-    # 각 Stage 정의
+    # Definition of each Stage
     stages = [
         {
             "id": "S1", "x": 0.082, "w": 0.138,
@@ -223,7 +223,7 @@ def draw(ax):
         },
     ]
 
-    # Stage 5b 별도 (오른쪽으로 붙이기)
+    # Stage 5b separately (attached on the right)
     S5B = {
         "id": "S5b", "x": 0.660, "w": 0.133,
         "title": "Stage 5b\nMetadataValidateAgent",
@@ -235,7 +235,7 @@ def draw(ax):
             "(임계값 ≥ 0.70)",
         ],
         "output": "metadata_score\nmetadata_valid",
-        "trace": "trc_0005b",   # ← 코드 기준 수정
+        "trace": "trc_0005b",   # ← corrected based on the code
         "node_type": "Agent",
         "hitl": True,
     }
@@ -247,8 +247,8 @@ def draw(ax):
         "icon": "[T]", "fc": C["tool_bg"], "ec": C["tool_bd"],
         "bullets": [
             "임베딩 생성",
-            "  bge-m3 (소규모)",           # ← 수정
-            "  OpenAI small (>50 chunks)", # ← 수정
+            "  bge-m3 (소규모)",           # ← corrected
+            "  OpenAI small (>50 chunks)", # ← corrected
             "PostgreSQL 저장",
             "pgVector / GCS / Neo4j",
         ],
@@ -261,30 +261,30 @@ def draw(ax):
         x, w = s["x"], s["w"]
         rbox(ax, x, y_bot, w, y_top - y_bot, s["fc"], s["ec"], lw=1.5, radius=0.010)
 
-        # 타이틀 배경
+        # Title background
         rbox(ax, x, y_top - 0.042, w, 0.042, s["ec"], s["ec"],
              lw=0, radius=0.008, alpha=0.85)
-        # 타이틀 텍스트 (두 줄)
+        # Title text (two lines)
         lines = s["title"].split("\n")
         txt(ax, x + w/2, y_top - 0.010, lines[0],
             color="white", size=6, bold=True)
         txt(ax, x + w/2, y_top - 0.026, lines[1] if len(lines)>1 else "",
             color="white", size=6.5, bold=True)
 
-        # 불릿
+        # Bullets
         for i, b in enumerate(s["bullets"]):
             yi = y_top - 0.055 - i * 0.026
             if yi > y_bot + 0.025:
                 txt(ax, x + w/2, yi, ("• " if not b.startswith(" ") else "") + b.strip(),
                     size=6, color=C["text_mid"], ha="center")
 
-        # 출력 라벨
+        # Output label
         rbox(ax, x + 0.005, y_bot + 0.022, w - 0.010, 0.022,
              "#FFFFFF", s["ec"], lw=0.8, radius=0.004, alpha=0.8)
         txt(ax, x + w/2, y_bot + 0.033, "출력: " + s["output"].replace("\n", "  "),
             size=5.5, color=C["text_mid"])
 
-        # trace_id 라벨
+        # trace_id label
         rbox(ax, x + 0.005, y_bot + 0.002, w - 0.010, 0.018,
              s["trace_bg"] if "trace_bg" in s else C["trace_bg"],
              C["trace_bd"], lw=0.7, radius=0.003, alpha=0.8)
@@ -292,7 +292,7 @@ def draw(ax):
             f"trace_id: {s['trace']}",
             size=5.5, color="#6B46C1")
 
-        # HITL 다이아몬드
+        # HITL diamond
         if show_hitl:
             hx = x + w/2
             hy = hitl_y if hitl_y else y_bot - 0.065
@@ -304,16 +304,16 @@ def draw(ax):
             )
             ax.add_patch(diamond)
             txt(ax, hx, hy, "품질\n기준?", size=5.5, color="#C04000", bold=True)
-            # Yes 화살표 (오른쪽으로)
+            # Yes arrow (to the right)
             arrow(ax, hx + d*1.8, hy, x + w + 0.005, hy,
                   color=C["yes"], lw=1.2)
             txt(ax, hx + d*1.8 + 0.015, hy + 0.010, "Yes", size=5.5,
                 color=C["yes"], bold=True)
-            # No 화살표 (아래쪽)
+            # No arrow (downward)
             arrow(ax, hx, hy - d, hx, hy - 0.055, color=C["no"], lw=1.2)
             txt(ax, hx + 0.015, hy - d - 0.020, "No/Low", size=5.5,
                 color=C["no"], bold=True)
-            # HITL 박스
+            # HITL box
             hbx, hby = hx - 0.040, hy - 0.055 - 0.045
             rbox(ax, hbx, hby, 0.080, 0.045,
                  C["hitl_bg"], C["hitl_bd"], lw=1.2, radius=0.006)
@@ -322,7 +322,7 @@ def draw(ax):
             txt(ax, hbx + 0.040, hby + 0.015,
                 "(예외 상황)", size=5.5, color="#C00000")
 
-    # --- 레이아웃 계산 ---
+    # --- layout calculation ---
     STAGE_TOP  = PIPE_T - 0.008
     STAGE_BOT  = PIPE_Y + 0.010
     MID_Y      = (STAGE_TOP + STAGE_BOT) / 2
@@ -338,7 +338,7 @@ def draw(ax):
     draw_stage(stages[3], STAGE_TOP, STAGE_BOT + 0.110, show_hitl=True,
                hitl_y=STAGE_BOT + 0.080)
 
-    # Stage 5 → 5b 세로 배치
+    # Place Stage 5 → 5b vertically
     S5_TOP  = STAGE_TOP
     S5_MID  = MID_Y + 0.010
     S5B_BOT = STAGE_BOT
@@ -350,12 +350,12 @@ def draw(ax):
     # Stage 6
     draw_stage(S6, STAGE_TOP, STAGE_BOT)
 
-    # --- 스테이지 간 화살표 ---
+    # --- arrows between stages ---
     arrow_y = MID_Y + 0.085
     # S1 → S2
     arrow(ax, stages[0]["x"] + stages[0]["w"], arrow_y,
               stages[1]["x"], arrow_y)
-    # S2 → S3 (Yes 경로의 연결)
+    # S2 → S3 (connects the Yes path)
     arrow(ax, stages[1]["x"] + stages[1]["w"], arrow_y,
               stages[2]["x"], arrow_y)
     # S3 → S4
@@ -364,18 +364,18 @@ def draw(ax):
     # S4 → S5
     arrow(ax, stages[3]["x"] + stages[3]["w"], arrow_y,
               stages[4]["x"], arrow_y)
-    # S5 → S5b (아래 방향)
+    # S5 → S5b (downward)
     s5cx = stages[4]["x"] + stages[4]["w"] / 2
     arrow(ax, s5cx, S5_MID + 0.005, s5cx, S5_MID - 0.005)
     # S5b → S6
     arrow(ax, S5B["x"] + S5B["w"], (S5_MID + S5B_BOT) / 2 + 0.055,
               S6["x"], (S5_MID + S5B_BOT) / 2 + 0.055)
 
-    # 입력→S1 화살표
+    # Input→S1 arrow
     arrow(ax, 0.075, arrow_y, stages[0]["x"], arrow_y)
 
     # =========================================================
-    # 3. 저장소 섹션 (우상단)
+    # 3. Storage section (top right)
     # =========================================================
     ST_X, ST_Y, ST_W, ST_H = 0.940, PIPE_Y, 0.057, PIPE_H
     rbox(ax, ST_X, ST_Y, ST_W, ST_H, "#F0F4FF", C["section_bd"], radius=0.008)
@@ -396,14 +396,14 @@ def draw(ax):
         txt(ax, ST_X + ST_W/2, sy + 0.005, desc,
             size=5, color=C["text_mid"])
 
-    # S6 → Storage 화살표
+    # S6 → Storage arrow
     for i in range(4):
         sy = ST_Y + ST_H - 0.065 - i * 0.063 + 0.010
         arrow(ax, S6["x"] + S6["w"], sy + 0.005,
               ST_X, sy + 0.005, lw=1.0, mutation=5)
 
     # =========================================================
-    # 4. 하단 4개 섹션 분할선
+    # 4. Divider of the 4 bottom sections
     # =========================================================
     divider(ax, PIPE_Y - 0.003)
 
@@ -411,7 +411,7 @@ def draw(ax):
     SEC_BOT = 0.002
     SEC_H   = SEC_TOP - SEC_BOT
 
-    # 섹션 경계 x
+    # Section boundary x
     sx = [0.005, 0.250, 0.520, 0.750, 0.995]
 
     for i in range(4):
@@ -419,7 +419,7 @@ def draw(ax):
              C["section_bg"], C["section_bd"], lw=0.8, radius=0.008)
 
     # =========================================================
-    # 4a. LangGraph 구조 (섹션 0)
+    # 4a. LangGraph structure (section 0)
     # =========================================================
     LX = sx[0] + 0.006
     LY = SEC_TOP - 0.010
@@ -428,7 +428,7 @@ def draw(ax):
     txt(ax, LX + LW/2, LY, "LangGraph 구조 (StateGraph)",
         size=8, bold=True, color=C["title_bg"])
 
-    # 노드 정의 (x 위치)
+    # Node definitions (x positions)
     lg_nodes = [
         ("S1\nParser",   0.020, "agent"),
         ("S2\nValidate", 0.060, "agent"),
@@ -454,25 +454,25 @@ def draw(ax):
         txt(ax, LX + nx + LN_R, LN_Y, label,
             size=4.5, color=C["text_dark"])
 
-    # 연결 화살표
+    # Connecting arrows
     for i in range(len(lg_nodes) - 1):
         _, nx0, _ = lg_nodes[i]
         _, nx1, _ = lg_nodes[i+1]
         arrow(ax, LX + nx0 + LN_R*2, LN_Y, LX + nx1, LN_Y, lw=1.0, mutation=5)
 
-    # S2, S4, S5b → HITL 분기
+    # S2, S4, S5b → HITL branch
     for _, nx, _ in [lg_nodes[1], lg_nodes[3], lg_nodes[5]]:
         cx = LX + nx + LN_R
-        # No 화살표 아래로
+        # No arrow downward
         arrow(ax, cx, LN_Y - LN_R, cx, HITL_Y + 0.010,
               color=C["no"], lw=0.9, mutation=4)
-        # HITL 박스
+        # HITL box
         rbox(ax, cx - 0.022, HITL_Y - 0.016, 0.044, 0.026,
              C["hitl_bg"], C["hitl_bd"], lw=0.9, radius=0.004)
         txt(ax, cx, HITL_Y - 0.003, "HITL\nPending",
             size=5, color=C["hitl_bd"], bold=True)
 
-    # END 노드
+    # END node
     end_x = LX + lg_nodes[-1][1] + LN_R * 2 + 0.012
     circle_end = plt.Circle((end_x, LN_Y), LN_R,
                              fc="#555577", ec="#333355", lw=1.2, zorder=4,
@@ -482,7 +482,7 @@ def draw(ax):
     arrow(ax, LX + lg_nodes[-1][1] + LN_R*2, LN_Y,
               end_x - LN_R, LN_Y, lw=1.0, mutation=5)
 
-    # 범례
+    # Legend
     leg_y = SEC_BOT + 0.010
     for lx, label, fc, ec in [
         (LX + 0.005, "Agent Node (LLM)",    C["agent_bg"], C["agent_bd"]),
@@ -497,7 +497,7 @@ def draw(ax):
         txt(ax, lx + 0.017, leg_y + 0.010, label,
             ha="left", size=5, color=C["text_mid"])
 
-    # 설명 텍스트
+    # Description text
     for i, line in enumerate([
         "총 8개 노드  •  Conditional Edge 3개 (Stage 2 / 4 / 5b)",
         "HITL 분기 3지점  •  실패 시 END  •  성공 시 다음 Stage",
@@ -506,7 +506,7 @@ def draw(ax):
             size=5.5, color=C["text_mid"])
 
     # =========================================================
-    # 4b. Agent / Tool / Workflow 구분표 (섹션 1)
+    # 4b. Agent / Tool / Workflow table (section 1)
     # =========================================================
     TX = sx[1] + 0.008
     TY = SEC_TOP - 0.010
@@ -515,7 +515,7 @@ def draw(ax):
     txt(ax, TX + TW/2, TY, "Agent / Tool / Workflow Node 구분",
         size=8, bold=True, color=C["title_bg"])
 
-    # 표 헤더
+    # Table header
     cols = ["노드명", "분류", "모델", "역할 요약"]
     col_w = [0.068, 0.032, 0.048, 0.114]
     col_x = [TX]
@@ -548,7 +548,7 @@ def draw(ax):
         ("MetadataValidateAgent", "Agent", "Gemini 2.5 Flash",
          "메타데이터 정확도 2차 검증 (점수화)",
          C["agent_bg"], C["agent_bd"]),
-        # ← 수정: StoreRouteTool 모델 컬럼
+        # ← corrected: StoreRouteTool model column
         ("StoreRouteTool",        "Tool",  "bge-m3 /\nOpenAI small*",
          "임베딩 + 4개 스토리지 멀티 저장",
          C["tool_bg"], C["tool_bd"]),
@@ -577,7 +577,7 @@ def draw(ax):
         size=5, color="#884400")
 
     # =========================================================
-    # 4c. Trace & Observability (섹션 2)
+    # 4c. Trace & Observability (section 2)
     # =========================================================
     OX = sx[2] + 0.008
     OY = SEC_TOP - 0.010
@@ -587,7 +587,7 @@ def draw(ax):
         "Trace & Observability  (Harness Engineering + LangSmith)",
         size=8, bold=True, color=C["title_bg"])
 
-    # trace_id 생성 흐름
+    # trace_id creation flow
     rbox(ax, OX, OY - 0.058, OW, 0.045, C["trace_bg"], C["trace_bd"],
          lw=1.2, radius=0.007)
     txt(ax, OX + OW/2, OY - 0.023, "trace_id 생성",
@@ -601,7 +601,7 @@ def draw(ax):
 
     arrow(ax, OX + OW/2, OY - 0.058, OX + OW/2, OY - 0.072, lw=1.0, mutation=5)
 
-    # agent_traces 테이블
+    # agent_traces table
     rbox(ax, OX, OY - 0.145, OW, 0.072, "#FFFEF5", "#D4A017",
          lw=1.2, radius=0.007)
     txt(ax, OX + OW/2, OY - 0.082,
@@ -619,7 +619,7 @@ def draw(ax):
 
     arrow(ax, OX + OW/2, OY - 0.145, OX + OW/2, OY - 0.158, lw=1.0, mutation=5)
 
-    # LangSmith 연동
+    # LangSmith integration
     rbox(ax, OX, OY - 0.196, OW, 0.048, "#F0FFF4", "#2E7D32",
          lw=1.2, radius=0.007)
     txt(ax, OX + OW/2, OY - 0.163, "LangSmith 연동 (선택적)",
@@ -631,7 +631,7 @@ def draw(ax):
         txt(ax, OX + OW/2, OY - 0.178 - i * 0.013, line,
             size=5.5, color="#15803D")
 
-    # 체크리스트
+    # Checklist
     checks = [
         "모든 Agent 실행 추적",
         "실행 시간/성공·실패 기록",
@@ -643,7 +643,7 @@ def draw(ax):
             "[v]  " + c, ha="left", size=6, color="#166534")
 
     # =========================================================
-    # 4d. HITL + 저장 구조 (섹션 3)
+    # 4d. HITL + storage structure (section 3)
     # =========================================================
     HX = sx[3] + 0.008
     HY = SEC_TOP - 0.010
@@ -652,7 +652,7 @@ def draw(ax):
     txt(ax, HX + HW/2, HY, "HITL (Human-in-the-Loop) + 저장 구조",
         size=8, bold=True, color=C["title_bg"])
 
-    # HITL 흐름
+    # HITL flow
     hitl_checks = [
         "품질 기준 미달 시 자동 HITL 분기",
         "Human Review에서 수정/보완 후 승인",
@@ -663,7 +663,7 @@ def draw(ax):
         txt(ax, HX + 0.005, HY - 0.030 - i * 0.018,
             "[v]  " + c, ha="left", size=6, color="#991B1B")
 
-    # HITL 발동 기준
+    # HITL trigger criteria
     rbox(ax, HX, HY - 0.130, HW, 0.090, C["hitl_bg"], C["hitl_bd"],
          lw=1.2, radius=0.007)
     txt(ax, HX + HW/2, HY - 0.045, "HITL 발동 기준 (3지점)",
@@ -683,7 +683,7 @@ def draw(ax):
         txt(ax, HX + HW/2, hy2 - 0.012, crit,
             size=5.5, color=C["text_mid"])
 
-    # 저장 구조
+    # Storage structure
     rbox(ax, HX, HY - 0.250, HW, 0.115, C["store_bg"], C["store_bd"],
          lw=1.2, radius=0.007)
     txt(ax, HX + HW/2, HY - 0.138, "저장 구조 (멀티 스토리지)",
@@ -705,7 +705,7 @@ def draw(ax):
         txt(ax, sx2 + (s_col_w-0.004)/2, HY - 0.198, desc,
             size=5, color=C["text_mid"])
 
-    # RAG / 그래프 탐색 라벨
+    # RAG / graph search label
     rbox(ax, HX, HY - 0.265, HW, 0.018, "#E8EAF6", "#3949AB",
          lw=0.8, radius=0.003)
     txt(ax, HX + HW/2, HY - 0.256,
@@ -714,7 +714,7 @@ def draw(ax):
 
 
 # ---------------------------------------------------------------------------
-# PDF 출력
+# PDF output
 # ---------------------------------------------------------------------------
 def main():
     out = r"d:\Code-Shepherd\docs\kms_pipeline_architecture.pdf"

@@ -1,8 +1,8 @@
 const STAGES = [
-  { key: "run_tools",     label: "도구 실행",   icon: "🔧", step: 1, nodeType: "tool"  as const, tools: "Pylint · Radon · ESLint · Bandit · Semgrep" },
-  { key: "vector_search", label: "벡터 검색",   icon: "🔍", step: 2, nodeType: "tool"  as const, tools: "유사 이슈 RAG 검색" },
-  { key: "llm_judge",     label: "LLM 판정",    icon: "⚖️", step: 3, nodeType: "agent" as const, tools: "심각도 · 오탐 판정" },
-  { key: "store",         label: "결과 저장",   icon: "💾", step: 4, nodeType: "tool"  as const, tools: "이슈 영속화" },
+  { key: "run_tools",     label: "Run tools",   icon: "🔧", step: 1, nodeType: "tool"  as const, tools: "Pylint · Radon · ESLint · Bandit · Semgrep" },
+  { key: "vector_search", label: "Vector search",   icon: "🔍", step: 2, nodeType: "tool"  as const, tools: "RAG search for similar issues" },
+  { key: "llm_judge",     label: "LLM verdict",    icon: "⚖️", step: 3, nodeType: "agent" as const, tools: "Severity · false positives" },
+  { key: "store",         label: "Save results",   icon: "💾", step: 4, nodeType: "tool"  as const, tools: "Persist issues" },
 ] as const;
 
 type StageKey = typeof STAGES[number]["key"];
@@ -38,10 +38,10 @@ const STATUS_DOT: Record<StageStatus, string> = {
   pending: "#d1d5db",
 };
 const STATUS_LABEL: Record<StageStatus, string> = {
-  success: "완료",
-  fail:    "실패",
-  running: "실행중",
-  pending: "대기",
+  success: "Done",
+  fail:    "Failed",
+  running: "Running",
+  pending: "Pending",
 };
 
 export interface M2StageResult {
@@ -63,7 +63,7 @@ export function M2PipelineFlow({ isLoading, stages, found, result }: Props) {
   function stageStatus(key: StageKey): StageStatus {
     const t = byKey[key];
     if (t) return t.status;
-    // 단계별 데이터가 없으면 found/isLoading로 대략 표시 (백엔드 trace 연결 전 폴백)
+    // Without per-stage data, approximate from found/isLoading (fallback until backend traces are connected)
     if (found) return "success";
     if (isLoading) return ORDER.indexOf(key) === 0 ? "running" : "pending";
     return "pending";
@@ -77,7 +77,7 @@ export function M2PipelineFlow({ isLoading, stages, found, result }: Props) {
       <div style={s.header}>
         <div style={s.headerLeft}>
           <span style={{ fontSize: 16 }}>🔍</span>
-          <span style={s.headerTitle}>M2 정적 분석 · 보안 스캔 파이프라인</span>
+          <span style={s.headerTitle}>M2 Static Analysis · Security Scan Pipeline</span>
         </div>
         <div style={s.headerRight}>
           <span style={{ ...s.badge, background: "#ede9fe", color: "#6d28d9", borderColor: "#c4b5fd" }}>
@@ -89,19 +89,19 @@ export function M2PipelineFlow({ isLoading, stages, found, result }: Props) {
           {result && (
             <>
               <span style={{ ...s.badge, background: "#ede9fe", color: "#6d28d9", borderColor: "#c4b5fd" }}>
-                SA {result.staticIssues}건
+                SA {result.staticIssues}
               </span>
               <span style={{ ...s.badge, background: "#fee2e2", color: "#dc2626", borderColor: "#fca5a5" }}>
-                SEC {result.securityIssues}건
+                SEC {result.securityIssues}
               </span>
             </>
           )}
           {runningStage && (
             <span style={{ ...s.counter, color: "#b45309", borderColor: "#fcd34d", background: "#fffbeb", border: "1px solid" }}>
-              ▶ {runningStage.label} 처리중
+              ▶ Processing: {runningStage.label}
             </span>
           )}
-          <span style={s.counter}>{successCount} / {STAGES.length} 완료</span>
+          <span style={s.counter}>{successCount} / {STAGES.length} done</span>
         </div>
       </div>
 
@@ -141,7 +141,7 @@ export function M2PipelineFlow({ isLoading, stages, found, result }: Props) {
                 <span style={s.label}>{stage.label}</span>
                 <span style={s.tools}>{stage.tools}</span>
                 {stageMs != null && <span style={s.timing}>{formatMs(stageMs)}</span>}
-                {isRunning && <span style={s.runningBadge}>▶ 처리중</span>}
+                {isRunning && <span style={s.runningBadge}>▶ Processing</span>}
               </div>
               <div style={{ ...s.cardFooter, borderTopColor: borderColor + "33" }}>
                 <span style={{ ...s.statusPill, color: borderColor, borderColor: borderColor + "55", background: borderColor + "15" }}>

@@ -1,31 +1,31 @@
-# m1 — 오케스트레이터
+# m1 — Orchestrator
 
-**담당 범위**: GitHub PR 웹훅 수신 → HMAC 검증 → 결정적 라우팅 → 모듈 호출 → 트레이스 로깅.
+**Scope**: receive GitHub PR webhooks → verify HMAC → deterministic routing → call modules → trace logging.
 
-## 실행법
+## Running
 
 ```bash
 docker compose up m1
 ```
 
-## 테스트
+## Tests
 
 ```bash
 uv run pytest tests/ --cov=app --cov-report=term-missing
 ```
 
-커버리지 게이트: **≥ 80%**
+Coverage gate: **≥ 80%**
 
-## 라우팅 규칙 (결정적)
+## Routing Rules (Deterministic)
 
-| 트리거 | 호출 모듈 |
+| Trigger | Modules called |
 |--------|-----------|
 | `POST /triggers/pr` | m2(static) → m2(security) → m3(tests) → m3(perf) → m4(evaluate) |
 | `POST /triggers/document` | m0(ingest) |
 
-## 트레이스 로깅
+## Trace Logging
 
-각 모듈 호출마다 structlog JSON으로 기록:
+Every module call is logged as structlog JSON:
 ```json
 {
   "event": "module_call",
@@ -38,8 +38,8 @@ uv run pytest tests/ --cov=app --cov-report=term-missing
 }
 ```
 
-## 확장 지점
+## Extension Points
 
-- `app/routers/triggers.py`: 새 트리거 타입 추가
-- `app/clients/module_clients.py`: 새 모듈 클라이언트 추가
-- `shared/contracts.py`: 새 DTO 추가 (계약 변경 시 전체 팀 합의 필요)
+- `app/routers/triggers.py`: add new trigger types
+- `app/clients/module_clients.py`: add new module clients
+- `shared/contracts.py`: add new DTOs (contract changes require agreement from the whole team)

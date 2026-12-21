@@ -1,4 +1,4 @@
-"""B7: validation/eval.py + fixtures 검증."""
+"""B7: checks validation/eval.py + fixtures."""
 from __future__ import annotations
 
 import json
@@ -7,7 +7,7 @@ from pathlib import Path
 from unittest.mock import patch
 import pytest
 
-# validation 패키지를 임포트하기 위해 경로 추가
+# Add the path so the validation package can be imported
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 FIXTURES_DIR = Path(__file__).parent.parent / "validation" / "fixtures"
@@ -16,32 +16,32 @@ EXPECTED_VERDICT = FIXTURES_DIR / "expected_verdict.json"
 PR_URL = "https://github.com/acme/repo/pull/1"
 
 
-# ── fixture 파일 존재 확인 ──────────────────────────────────────────────────────
+# ── check that the fixture files exist ────────────────────────────────────────
 
 class TestFixturesExist:
     def test_sample_outputs_file_exists(self):
-        assert SAMPLE_OUTPUTS.exists(), "validation/fixtures/sample_outputs.json 파일이 없음"
+        assert SAMPLE_OUTPUTS.exists(), "validation/fixtures/sample_outputs.json not found"
 
     def test_expected_verdict_file_exists(self):
-        assert EXPECTED_VERDICT.exists(), "validation/fixtures/expected_verdict.json 파일이 없음"
+        assert EXPECTED_VERDICT.exists(), "validation/fixtures/expected_verdict.json not found"
 
     def test_sample_outputs_has_four_entries(self):
         data = json.loads(SAMPLE_OUTPUTS.read_text(encoding="utf-8"))
-        assert len(data) == 4, "sample_outputs.json에 AgentOutput 4개 필요"
+        assert len(data) == 4, "sample_outputs.json needs 4 AgentOutputs"
 
     def test_all_same_scan_id(self):
         data = json.loads(SAMPLE_OUTPUTS.read_text(encoding="utf-8"))
         scan_ids = {entry["scan_id"] for entry in data}
-        assert len(scan_ids) == 1, "모든 AgentOutput은 동일한 scan_id를 가져야 함"
+        assert len(scan_ids) == 1, "every AgentOutput must have the same scan_id"
 
 
-# ── eval.main() 실행 결과 검증 ────────────────────────────────────────────────
+# ── check the result of eval.main() ───────────────────────────────────────────
 
 class TestEvalMain:
-    """validation.eval.main()이 fixtures를 읽고 run_review를 호출해 결과를 검증한다."""
+    """validation.eval.main() reads the fixtures, calls run_review and validates the result."""
 
     def test_eval_passes_without_exception(self, tmp_path, monkeypatch):
-        """eval.main() 예외 없이 완료."""
+        """eval.main() completes without an exception."""
         monkeypatch.chdir(tmp_path)
         import validation.eval as eval_mod
         eval_mod.main(
@@ -51,7 +51,7 @@ class TestEvalMain:
         )
 
     def test_eval_verdict_matches_expected(self, tmp_path, monkeypatch):
-        """집계된 verdict가 expected_verdict.json과 일치."""
+        """The aggregated verdict matches expected_verdict.json."""
         monkeypatch.chdir(tmp_path)
         import validation.eval as eval_mod
         report = eval_mod.main(
@@ -63,7 +63,7 @@ class TestEvalMain:
         assert report.verdict == expected["verdict"]
 
     def test_eval_issue_counts_match_expected(self, tmp_path, monkeypatch):
-        """이슈 개수가 expected_verdict.json의 issue_count와 일치."""
+        """The number of issues matches issue_count in expected_verdict.json."""
         monkeypatch.chdir(tmp_path)
         import validation.eval as eval_mod
         report = eval_mod.main(
@@ -80,7 +80,7 @@ class TestEvalMain:
         assert total_issues == counts["total"]
 
     def test_dry_run_file_created(self, tmp_path, monkeypatch):
-        """dry-run 모드 → .dry_run_comments/PR-{n}.md 파일 생성."""
+        """Dry-run mode → creates .dry_run_comments/PR-{n}.md."""
         monkeypatch.chdir(tmp_path)
         import validation.eval as eval_mod
         eval_mod.main(
@@ -89,12 +89,12 @@ class TestEvalMain:
             pr_url=PR_URL,
         )
         dry_run_dir = tmp_path / ".dry_run_comments"
-        assert dry_run_dir.exists(), ".dry_run_comments 디렉토리가 생성되지 않음"
+        assert dry_run_dir.exists(), "the .dry_run_comments directory was not created"
         md_files = list(dry_run_dir.glob("*.md"))
-        assert len(md_files) >= 1, ".dry_run_comments에 .md 파일이 없음"
+        assert len(md_files) >= 1, "no .md file in .dry_run_comments"
 
     def test_dry_run_file_contains_verdict(self, tmp_path, monkeypatch):
-        """생성된 dry-run 파일에 verdict 정보가 포함됨."""
+        """The created dry-run file contains the verdict info."""
         monkeypatch.chdir(tmp_path)
         import validation.eval as eval_mod
         report = eval_mod.main(

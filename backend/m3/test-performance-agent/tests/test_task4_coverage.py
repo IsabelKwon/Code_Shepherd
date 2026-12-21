@@ -1,6 +1,6 @@
-"""Task 4 — test_verification/coverage.py TDD 테스트.
+"""Task 4 — test_verification/coverage.py TDD tests.
 
-긍정 케이스 + PRD §5.4 부정 케이스 + def-line 함정 포함.
+Includes positive cases + PRD §5.4 negative cases + the def-line trap.
 """
 import json
 from pathlib import Path
@@ -10,10 +10,10 @@ import pytest
 SAMPLE_REPO = Path(__file__).parent / "fixtures" / "sample_repo"
 
 
-# ── 긍정 케이스 ────────────────────────────────────────────────────────────
+# ── positive cases ─────────────────────────────────────────────────────────
 
 def test_line_20pct_produces_major_issue():
-    """라인 20% → TEST-001 Major 이슈 1개."""
+    """Line 20% → 1 TEST-001 Major issue."""
     from test_verification.coverage import measure
     issues, metrics = measure(str(SAMPLE_REPO))
     assert len(issues) == 1
@@ -22,7 +22,7 @@ def test_line_20pct_produces_major_issue():
 
 
 def test_line_20pct_metric_correct():
-    """라인 20% → metrics['coverage_line'] ≈ 0.20."""
+    """Line 20% → metrics['coverage_line'] ≈ 0.20."""
     from test_verification.coverage import measure
     _, metrics = measure(str(SAMPLE_REPO))
     assert metrics is not None
@@ -30,7 +30,7 @@ def test_line_20pct_metric_correct():
 
 
 def test_line_90pct_no_issue(tmp_path):
-    """라인 90% → 이슈 0개 (메트릭만 남김)."""
+    """Line 90% → 0 issues (metrics only)."""
     cov = {
         "meta": {"format": 3, "branch_coverage": False},
         "files": {},
@@ -49,7 +49,7 @@ def test_line_90pct_no_issue(tmp_path):
 
 
 def test_branch_data_produces_coverage_branch(tmp_path):
-    """branch 데이터 있음 → metrics에 'coverage_branch' 키 포함."""
+    """With branch data → metrics includes the 'coverage_branch' key."""
     cov = {
         "meta": {"format": 3, "branch_coverage": True},
         "files": {},
@@ -69,10 +69,10 @@ def test_branch_data_produces_coverage_branch(tmp_path):
     assert abs(metrics["coverage_branch"] - 0.8) < 0.01
 
 
-# ── 부정 케이스 (PRD §5.4) ─────────────────────────────────────────────────
+# ── negative cases (PRD §5.4) ──────────────────────────────────────────────
 
 def test_no_coverage_json_returns_empty(tmp_path):
-    """coverage.json 없음 → ([], None) — 정직성 원칙."""
+    """No coverage.json → ([], None) — honesty principle."""
     from test_verification.coverage import measure
     issues, metrics = measure(str(tmp_path))
     assert issues == []
@@ -80,7 +80,7 @@ def test_no_coverage_json_returns_empty(tmp_path):
 
 
 def test_num_statements_zero_returns_none(tmp_path):
-    """num_statements=0 → metrics=None (NaN/ZeroDivision 금지)."""
+    """num_statements=0 → metrics=None (no NaN/ZeroDivision)."""
     cov = {
         "meta": {"format": 3, "branch_coverage": False},
         "files": {},
@@ -98,7 +98,7 @@ def test_num_statements_zero_returns_none(tmp_path):
 
 
 def test_no_branch_data_excludes_coverage_branch_key(tmp_path):
-    """branch 데이터 없으면 'coverage_branch' 키 자체를 제외 (null로 두지 말 것)."""
+    """Without branch data, leaves out the 'coverage_branch' key itself (not null)."""
     cov = {
         "meta": {"format": 3, "branch_coverage": False},
         "files": {},
@@ -115,25 +115,25 @@ def test_no_branch_data_excludes_coverage_branch_key(tmp_path):
     assert "coverage_branch" not in metrics
 
 
-# ── def-line 함정 케이스 ────────────────────────────────────────────────────
+# ── def-line trap cases ─────────────────────────────────────────────────────
 
 def test_func_coverage_def_line_trap():
-    """def-line만 실행이면 func covered로 잘못 계산 금지.
+    """If only the def line ran, the function must not be counted as covered.
 
-    sample_repo/src/posts.py 실행 흔적:
+    Execution trace of sample_repo/src/posts.py:
       executed_lines = [4, 12, 13, 16]
-      - get_posts   def=4  body=5~9  → 본문 미실행 → uncovered
-      - calc_discount def=12 body=13  → 본문 실행   → covered
-      - find_dups   def=16 body=17~22 → 본문 미실행 → uncovered
+      - get_posts   def=4  body=5~9  → body not run → uncovered
+      - calc_discount def=12 body=13  → body run     → covered
+      - find_dups   def=16 body=17~22 → body not run → uncovered
 
-    naive(def-line 체크) 방법이면 3/3=1.0 → 버그.
-    올바른 구현은 1/total ≈ 0.25~0.34 (< 0.5).
+    The naive way (def-line check) gives 3/3=1.0 → bug.
+    The correct implementation gives 1/total ≈ 0.25–0.34 (< 0.5).
     """
     from test_verification.coverage import measure
     _, metrics = measure(str(SAMPLE_REPO))
     assert metrics is not None
     func_cov = metrics.get("coverage_func")
-    assert func_cov is not None, "coverage_func 키가 metrics에 없음"
+    assert func_cov is not None, "no coverage_func key in metrics"
     assert func_cov < 0.5, (
-        f"def-line 함정 미방어: coverage_func={func_cov} (기대값 < 0.5)"
+        f"def-line trap not handled: coverage_func={func_cov} (expected < 0.5)"
     )

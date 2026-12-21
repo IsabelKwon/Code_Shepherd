@@ -1,23 +1,23 @@
-"""Agent Harness — LangSmith + PostgreSQL 통합 실행 추적기.
+"""Agent Harness — unified LangSmith + PostgreSQL execution tracer.
 
-모든 에이전트는 이 Harness를 통해 실행한다.
-- LangSmith에 trace 자동 전송 (LANGCHAIN_* 환경변수 기반)
-- PostgreSQL agent_traces 테이블에 시작/종료 기록 (SQLAlchemy async)
-- timeout 강제 적용 (AGENT_TIMEOUT_SECONDS, 기본 30초)
-- 실패 시 DB 기록 후 예외 상위 전파 (삼키지 않음)
+Every agent runs through this Harness.
+- Sends traces to LangSmith automatically (based on LANGCHAIN_* environment variables)
+- Records start/end in the PostgreSQL agent_traces table (SQLAlchemy async)
+- Enforces a timeout (AGENT_TIMEOUT_SECONDS, default 30 seconds)
+- On failure, records to the DB and propagates the exception (never swallows it)
 
 ==========================================================================
-팀 공통 사용 가이드 (Module 0 ~ 5 전원 적용)
+Team-wide usage guide (applies to all of Module 0 ~ 5)
 ==========================================================================
 
-[필수 환경변수 설정 — .env 파일]
+[Required environment variables — .env file]
 
     LANGCHAIN_TRACING_V2=true
     LANGCHAIN_API_KEY=ls__xxxx
-    LANGCHAIN_PROJECT=module{N}-{yourGitHubId}  # ⚠️ GitHub ID 포함 필수
+    LANGCHAIN_PROJECT=module{N}-{yourGitHubId}  # ⚠️ must include your GitHub ID
     POSTGRES_URL=postgresql+asyncpg://...
 
-[기본 사용 패턴 (단일 에이전트)]
+[Basic usage pattern (single agent)]
 
     from shared.trace import new_sub_trace
     from shared.harness import AgentHarness
@@ -31,9 +31,9 @@
         ) as harness:
             result = await harness.run(my_agent_graph.ainvoke, state)
     except asyncio.TimeoutError:
-        return make_timeout_result("my_agent")  # with 블록 바깥에서 처리
+        return make_timeout_result("my_agent")  # handle outside the with block
 
-[m0 문서 파이프라인 패턴]
+[m0 document pipeline pattern]
 
     from shared.trace import DocPipelineStage, new_pipeline_trace
     from shared.harness import AgentHarness
@@ -51,7 +51,7 @@
     except asyncio.TimeoutError:
         return make_timeout_result("DocumentParserAgent")
 
-[m2/m3 병렬 에이전트 패턴]
+[m2/m3 parallel agent pattern]
 
     from shared.harness import run_parallel_agents
 
@@ -65,10 +65,10 @@
         task_id=state["task_id"],
     )
 
-[주의사항]
-- LANGCHAIN_PROJECT에 GitHub ID를 빼면 팀원 trace가 섞입니다.
-- TimeoutError는 반드시 AgentHarness with 블록 바깥에서 잡아야 합니다.
-  안쪽에서 잡으면 __aexit__이 성공으로 판단해 agent_traces에 'success'로 기록됩니다.
+[Cautions]
+- If you omit the GitHub ID from LANGCHAIN_PROJECT, teammates' traces get mixed together.
+- TimeoutError must be caught outside the AgentHarness with block.
+  If caught inside, __aexit__ treats it as success and records 'success' in agent_traces.
 ==========================================================================
 """
 
@@ -96,11 +96,11 @@ AGENT_TIMEOUT_SECONDS = int(os.getenv("AGENT_TIMEOUT_SECONDS", "30"))
 # ---------------------------------------------------------------------------
 
 class AgentHarness:
-    """단일 에이전트 실행을 감싸는 async context manager.
+    """async context manager that wraps a single agent run.
 
-    with 블록 진입 시 agent_traces에 status='running' UPSERT.
-    with 블록 종료 시 status를 'success' 또는 'fail'로 UPDATE.
-    LangSmith는 LANGCHAIN_TRACING_V2 환경변수로 자동 활성화.
+    On entering the with block, UPSERT status='running' into agent_traces.
+    On leaving the with block, UPDATE status to 'success' or 'fail'.
+    LangSmith is enabled automatically by the LANGCHAIN_TRACING_V2 environment variable.
     """
 
     def __init__(
@@ -159,7 +159,7 @@ class AgentHarness:
                 },
             )
 
-        return False  # 예외를 삼키지 않는다 — 상위로 전파
+        return False  # Do not swallow the exception — propagate it upward
 
     async def run(
         self,
@@ -167,14 +167,14 @@ class AgentHarness:
         *args: Any,
         **kwargs: Any,
     ) -> Any:
-        """에이전트 함수를 LangSmith tracing + 타임아웃으로 실행.
+        """Run an agent function with LangSmith tracing + timeout.
 
-        fn은 LangGraph graph.ainvoke 또는 일반 async 함수 모두 가능.
-        LangGraph의 경우 config["metadata"]에 trace_id가 자동 포함됨.
+        fn may be either LangGraph graph.ainvoke or a regular async function.
+        For LangGraph, trace_id is included automatically in config["metadata"].
 
         Raises:
-            asyncio.TimeoutError: timeout 초과 시 (with 블록 바깥에서 처리할 것)
-            Exception: fn 내부 예외 그대로 전파
+            asyncio.TimeoutError: when the timeout is exceeded (handle outside the with block)
+            Exception: exceptions inside fn propagate as-is
         """
         import inspect as _inspect
         _sig = _inspect.signature(fn)
@@ -219,9 +219,9 @@ class AgentHarness:
         execution_ms: int | None = None,
         error_message: str | None = None,
     ) -> None:
-        """agent_traces 테이블에 UPSERT.
+        """UPSERT into the agent_traces table.
 
-        DB 로그 실패는 경고만 남기고 에이전트 실행을 막지 않는다.
+        A DB logging failure only leaves a warning and does not block the agent run.
         """
         try:
             async with self.db_session_factory() as session:
@@ -254,19 +254,19 @@ class AgentHarness:
                 await session.commit()
         except Exception as e:
             logger.warning(
-                "agent_traces DB 기록 실패 (에이전트 실행은 계속)",
+                "Failed to write agent_traces to the DB (the agent run continues)",
                 extra={"trace_id": self.trace_id, "error": str(e)},
             )
 
 
 # ---------------------------------------------------------------------------
-# 타임아웃 시 빈 결과 생성
+# Build an empty result on timeout
 # ---------------------------------------------------------------------------
 
 def make_timeout_result(agent_name: str) -> dict:
-    """타임아웃 시 반환할 Output Contract 형식의 빈 결과.
+    """Empty result in Output Contract format, returned on timeout.
 
-    Evaluator(m4)가 해당 에이전트 없이도 판정을 계속 진행할 수 있게 함.
+    Lets the Evaluator (m4) continue its verdict even without this agent.
     """
     return {
         "task_id": "",
@@ -279,7 +279,7 @@ def make_timeout_result(agent_name: str) -> dict:
 
 
 # ---------------------------------------------------------------------------
-# m2/m3 병렬 에이전트 실행
+# Run m2/m3 agents in parallel
 # ---------------------------------------------------------------------------
 
 async def run_parallel_agents(
@@ -288,19 +288,19 @@ async def run_parallel_agents(
     pr_trace_id: str,
     task_id: str | None = None,
 ) -> list[dict]:
-    """에이전트 목록을 asyncio.gather로 동시 실행.
+    """Run a list of agents concurrently with asyncio.gather.
 
-    각 에이전트는 독립적으로 추적되며, 타임아웃/실패해도
-    빈 결과로 대체하여 파이프라인이 멈추지 않는다.
+    Each agent is traced independently; on timeout/failure
+    it is replaced with an empty result so the pipeline does not stop.
 
     Args:
         agents: [(agent_name, graph.ainvoke, args_tuple, kwargs_dict), ...]
         db_session_factory: SQLAlchemy async_sessionmaker
-        pr_trace_id: PR 단위 상위 trace_id (sub_trace 생성에 사용)
-        task_id: 작업 단위 연결 키 — agent_traces.task_id
+        pr_trace_id: parent trace_id for the PR (used to create sub_traces)
+        task_id: key linking a unit of work — agent_traces.task_id
 
     Returns:
-        Output Contract dict 목록
+        List of Output Contract dicts
     """
     async def _run_one(
         agent_name: str,
@@ -321,7 +321,7 @@ async def run_parallel_agents(
             return make_timeout_result(agent_name)
         except Exception as e:
             logger.error(
-                f"{agent_name} 실행 실패, 빈 결과로 대체",
+                f"{agent_name} failed, replaced with an empty result",
                 extra={"sub_trace": sub_trace, "error": str(e)},
             )
             return {**make_timeout_result(agent_name), "error": str(e)}

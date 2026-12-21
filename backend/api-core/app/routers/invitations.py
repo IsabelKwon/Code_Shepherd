@@ -1,4 +1,4 @@
-"""팀 초대 라우터 — 수신 목록, 수락/거절."""
+"""Team invitation router — received list, accept/decline."""
 
 from __future__ import annotations
 

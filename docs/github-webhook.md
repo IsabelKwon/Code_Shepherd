@@ -1,31 +1,31 @@
-# GitHub PR Webhook 설정
+# GitHub PR Webhook Setup
 
-팀 생성 시 등록한 `owner/repo`와 **동일한 저장소**에 웹훅을 연결해야 PR이 `pull_requests` 테이블에 적재됩니다.
+The webhook must be connected to **the same repository** as the `owner/repo` registered when the team was created. Otherwise PRs are not stored in the `pull_requests` table.
 
-## 엔드포인트
+## Endpoint
 
 - **URL**: `http(s)://<m1-host>:8001/triggers/pr`
 - **Content type**: `application/json`
-- **Secret**: `.env`의 `GITHUB_WEBHOOK_SECRET` (HMAC SHA-256)
+- **Secret**: `GITHUB_WEBHOOK_SECRET` in `.env` (HMAC SHA-256)
 - **Events**: Pull requests
 
-## 흐름
+## Flow
 
-1. GitHub → m1 `POST /triggers/pr` (서명 검증)
+1. GitHub → m1 `POST /triggers/pr` (signature verification)
 2. m1 → api-core `POST /internal/pr-ingest` (`X-Internal-Token: INTERNAL_SERVICE_TOKEN`)
-3. api-core: `teams.github_repo_full_name` 매칭 → 작성자 `users.github_id` → `pull_requests` upsert
-4. m1: m2/m3/m4 스텁 파이프라인 (기존과 동일)
-5. UI: `GET /teams/{team_id}/prs` — 팀장은 팀 전체, 팀원은 본인 PR만
+3. api-core: match `teams.github_repo_full_name` → author `users.github_id` → `pull_requests` upsert
+4. m1: m2/m3/m4 stub pipeline (same as before)
+5. UI: `GET /teams/{team_id}/prs` — team leads see the whole team, members see only their own PRs
 
-## ingest가 스킵되는 경우 (HTTP 200, `status: "skipped"`)
+## When Ingest Is Skipped (HTTP 200, `status: "skipped"`)
 
-- 등록되지 않은 repository
-- GitHub login이 플랫폼에 없음
-- PR 작성자가 해당 팀 멤버가 아님
+- The repository is not registered
+- The GitHub login does not exist on the platform
+- The PR author is not a member of the team
 
-## 로컬 compose
+## Local Compose
 
-`docker-compose.yml`의 m1·api-core는 동일 `.env`를 사용합니다. 최소값:
+m1 and api-core in `docker-compose.yml` use the same `.env`. Minimum values:
 
 ```env
 GITHUB_WEBHOOK_SECRET=<github-webhook-secret>

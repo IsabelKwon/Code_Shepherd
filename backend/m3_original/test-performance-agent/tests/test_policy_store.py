@@ -1,8 +1,8 @@
 """Policy as Data — config/policy_store.py TDD.
 
-기준 숫자를 GCP convention_policies(jsonb)에서 읽는다. DB 못 읽으면 빈 dict 반환
-→ 호출자가 하드코딩 fallback. 위험3: 숫자는 구조화 데이터로 정확히 읽음(LLM 아님).
-모든 외부 의존(DB)은 monkeypatch로 고립.
+Reads the numeric criteria from GCP convention_policies (jsonb). Returns an empty dict if the DB cannot be read
+→ the caller uses the hardcoded fallback. Risk 3: numbers are read exactly as structured data (not by an LLM).
+Every external dependency (DB) is isolated with monkeypatch.
 """
 import pytest
 
@@ -16,14 +16,14 @@ def _reset_cache():
     policy_store.reset_cache()
 
 
-# ─── 1) DB 없음(POSTGRES_URL 미설정) → 빈 dict (fallback 유도) ─────────────────
+# ─── 1) no DB (POSTGRES_URL not set) → empty dict (leads to the fallback) ─────
 def test_load_policies_empty_when_no_db(monkeypatch):
     monkeypatch.setattr(policy_store, "_connect", lambda: None)
     assert policy_store.load_policies() == {}
     assert policy_store.get_params("coverage") is None
 
 
-# ─── 2) DB 예외 → 빈 dict (환각/장애 방지) ────────────────────────────────────
+# ─── 2) DB exception → empty dict (prevents hallucination/outages) ────────────
 def test_load_policies_empty_on_exception(monkeypatch):
     def boom():
         raise RuntimeError("connection refused")
@@ -31,7 +31,7 @@ def test_load_policies_empty_on_exception(monkeypatch):
     assert policy_store.load_policies() == {}
 
 
-# ─── 3) DB에 정책 있으면 그대로 읽음 (jsonb=dict) ─────────────────────────────
+# ─── 3) reads a policy in the DB unchanged (jsonb=dict) ───────────────────────
 class _FakeCur:
     def __init__(self, rows):
         self._rows = rows
@@ -62,7 +62,7 @@ def test_load_policies_reads_db(monkeypatch):
     assert params == {"default": 0.80, "payment": 0.90}
 
 
-# ─── 4) 캐시: 두 번째 호출은 DB 재조회 안 함 ──────────────────────────────────
+# ─── 4) cache: the second call does not query the DB again ────────────────────
 def test_load_policies_cached(monkeypatch):
     calls = {"n": 0}
 
@@ -72,10 +72,10 @@ def test_load_policies_cached(monkeypatch):
     monkeypatch.setattr(policy_store, "_connect", connect)
     policy_store.load_policies()
     policy_store.load_policies()
-    assert calls["n"] == 1  # 캐시 → 1번만 연결
+    assert calls["n"] == 1  # Cache → connects only once
 
 
-# ─── 5) upsert_policy: INSERT/ON CONFLICT SQL이 호출됨 ────────────────────────
+# ─── 5) upsert_policy: the INSERT/ON CONFLICT SQL is called ───────────────────
 def test_upsert_policy_executes(monkeypatch):
     captured = {}
 

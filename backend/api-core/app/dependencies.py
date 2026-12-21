@@ -1,4 +1,4 @@
-"""api-core 전용 FastAPI 의존성 — 세션 검증 포함 인증."""
+"""FastAPI dependencies for api-core only — authentication including session verification."""
 
 from __future__ import annotations
 
@@ -15,9 +15,9 @@ async def get_current_active_user(
     payload: dict = Depends(get_current_user),
     db: AsyncSession = Depends(get_session),
 ) -> dict:
-    """JWT 검증 + 세션 취소 여부 확인.
+    """Verify the JWT + check whether the session was revoked.
 
-    logout 후 동일 토큰 재사용을 막기 위해 DB 세션도 체크한다.
+    Also checks the DB session to prevent reuse of the same token after logout.
     """
     jti = payload.get("jti")
     if jti:

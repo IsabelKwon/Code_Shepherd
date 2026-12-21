@@ -32,7 +32,7 @@ def build_queries(
     owasp_id: str | None,
     affected_components: list[str],
 ) -> tuple[list[str], dict[int, str]]:
-    """5개 YouTube 검색 쿼리와 랭킹 레이블을 반환한다."""
+    """Returns 5 YouTube search queries and their ranking labels."""
     concept_query = concept_name.replace("_", " ") if concept_name else ""
     components_str = " ".join(c.replace("_", " ").strip() for c in affected_components if c)
     components = components_str if components_str else concept_query
@@ -45,9 +45,9 @@ def build_queries(
         raw = [
             build_query(fw, concept_query, mech, "구현 방어"),
             build_query(lang, concept_query, "실전 예제"),
-            build_query(components, concept_query, "취약점"), # 수정
-            build_query(concept_query, mech, "개념"),        # 수정
-            build_query(concept_query, "취약점 공격 원리 총정리"), # 수정
+            build_query(components, concept_query, "취약점"), # Corrected
+            build_query(concept_query, mech, "개념"),        # Corrected
+            build_query(concept_query, "취약점 공격 원리 총정리"), # Corrected
         ]
         labels = _LABELS_CASE_A
     else:

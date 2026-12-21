@@ -1,7 +1,7 @@
-"""m0 SQLAlchemy ORM 모델 — documents, chunks, chunk_embeddings, agent_traces.
+"""m0 SQLAlchemy ORM models — documents, chunks, chunk_embeddings, agent_traces.
 
-Alembic 마이그레이션의 target_metadata 소스.
-alembic/env.py에서 이 모듈을 import해야 한다.
+Source of target_metadata for Alembic migrations.
+alembic/env.py must import this module.
 """
 
 from __future__ import annotations
@@ -29,7 +29,7 @@ try:
     from pgvector.sqlalchemy import Vector
     _VECTOR_AVAILABLE = True
 except ImportError:
-    # pgvector 미설치 환경(CI 등)에서 모델 import가 깨지지 않도록 폴백
+    # Fallback so importing models does not break where pgvector is not installed (CI etc.)
     Vector = None  # type: ignore[assignment,misc]
     _VECTOR_AVAILABLE = False
 
@@ -64,16 +64,16 @@ class Document(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
-    # RBAC 권한 메타데이터 — 향후 접근 제어 확장용 (현재는 저장만)
+    # RBAC permission metadata — for future access control (currently only stored)
     department_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
     user_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
     permission_level: Mapped[str] = mapped_column(String(20), nullable=False, default="public")
     visibility: Mapped[str] = mapped_column(String(20), nullable=False, default="all")
-    # 중복 감지용 SHA256 해시 (기존 문서는 NULL)
+    # SHA256 hash for duplicate detection (NULL for existing documents)
     file_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    # Stage 5b 메타데이터 검증 품질 점수 (0.0~1.0)
+    # Stage 5b metadata validation quality score (0.0~1.0)
     metadata_score: Mapped[float | None] = mapped_column(Float, nullable=True)
-    # Stage 5 Gemini LLM 호출 소요 시간 (ms) — 파이프라인 성능 분석용
+    # Stage 5 Gemini LLM call duration (ms) — for pipeline performance analysis
     stage5_latency_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
     chunks: Mapped[list["Chunk"]] = relationship(
@@ -109,7 +109,7 @@ class Chunk(Base):
     page_number: Mapped[int | None] = mapped_column(Integer, nullable=True)
     section_header: Mapped[str | None] = mapped_column(Text, nullable=True)
     chunk_index: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    # RBAC 비정규화 — pgVector 필터링 시 documents JOIN 없이 바로 사용
+    # RBAC denormalization — used directly in pgVector filtering without a documents JOIN
     department_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
     permission_level: Mapped[str] = mapped_column(String(20), nullable=False, default="public")
 
@@ -124,10 +124,10 @@ class Chunk(Base):
 # ---------------------------------------------------------------------------
 
 def _embedding_column():
-    """pgvector 설치 여부에 따라 컬럼 타입을 선택한다."""
+    """Choose the column type depending on whether pgvector is installed."""
     if _VECTOR_AVAILABLE:
         return mapped_column(Vector(1024), nullable=True)
-    # pgvector 없는 환경: Float 배열로 폴백 (마이그레이션/실행 불가 — 개발 편의용)
+    # Without pgvector: fall back to a Float array (cannot migrate/run — development convenience only)
     return mapped_column(Text, nullable=True)
 
 

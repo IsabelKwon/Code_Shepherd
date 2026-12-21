@@ -1,4 +1,4 @@
-"""async SQLAlchemy 엔진/세션 팩토리 및 FastAPI 의존성."""
+"""async SQLAlchemy engine/session factory and FastAPI dependencies."""
 
 from collections.abc import AsyncGenerator
 
@@ -25,11 +25,11 @@ _AsyncSessionFactory = async_sessionmaker(
 
 
 class Base(DeclarativeBase):
-    """모든 SQLAlchemy 모델의 베이스 클래스."""
+    """Base class for all SQLAlchemy models."""
 
 
 def create_engine_from_url(url: str):
-    """테스트 등 외부에서 다른 DB URL을 주입할 때 사용."""
+    """Used to inject a different DB URL from outside, e.g. in tests."""
     return create_async_engine(url, echo=False, pool_pre_ping=True)
 
 
@@ -38,6 +38,6 @@ def create_session_factory(engine):
 
 
 async def get_session() -> AsyncGenerator[AsyncSession, None]:
-    """FastAPI 의존성 — 요청마다 새 세션 제공, 요청 완료 후 닫힘."""
+    """FastAPI dependency — provides a new session per request, closed when the request completes."""
     async with _AsyncSessionFactory() as session:
         yield session

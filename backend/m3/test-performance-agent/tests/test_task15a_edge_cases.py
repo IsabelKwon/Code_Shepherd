@@ -1,11 +1,11 @@
-"""Task 15a — edge_cases.py TDD 테스트.
+"""Task 15a — edge_cases.py TDD tests.
 
-두 가지 모드:
-  LLM 모드  : API 키 있을 때 → _llm_detect_missing mock으로 검증
-  휴리스틱 : API 키 없을 때 → 인자명 기반, 메시지에 [heuristic] 접두사
+Two modes:
+  LLM mode  : with an API key → checked with a mocked _llm_detect_missing
+  Heuristic : without an API key → based on argument names, messages get the [heuristic] prefix
 
-긍정 케이스 (잡아야 함) : 4개
-부정 케이스 (잡으면 안 됨) : 5개  ← 긍정 못지않게 많아야 함 (PRD §5.4)
+Positive cases (must be caught): 4
+Negative cases (must not be caught): 5  ← should be as many as the positives (PRD §5.4)
 """
 import textwrap
 from unittest.mock import patch
@@ -28,11 +28,11 @@ def _write_and_detect(tmp_path, code: str):
 
 
 # ════════════════════════════════════════════
-# 긍정 케이스 — 휴리스틱 모드 (API 키 없음, 4개)
+# Positive cases — heuristic mode (no API key, 4)
 # ════════════════════════════════════════════
 
 def test_price_arg_heuristic_issue(tmp_path, monkeypatch):
-    """price 인자 → 0/음수 엣지케이스 누락 탐지, [heuristic] 접두사."""
+    """price argument → detects missing 0/negative edge cases, [heuristic] prefix."""
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
@@ -47,7 +47,7 @@ def test_price_arg_heuristic_issue(tmp_path, monkeypatch):
 
 
 def test_rate_arg_heuristic_issue(tmp_path, monkeypatch):
-    """rate 인자 → 음수/>1 엣지케이스 누락 탐지."""
+    """rate argument → detects missing negative/>1 edge cases."""
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
@@ -60,7 +60,7 @@ def test_rate_arg_heuristic_issue(tmp_path, monkeypatch):
 
 
 def test_ids_arg_heuristic_issue(tmp_path, monkeypatch):
-    """ids 인자 → 빈 리스트/None 엣지케이스 누락 탐지."""
+    """ids argument → detects missing empty list/None edge cases."""
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
@@ -73,7 +73,7 @@ def test_ids_arg_heuristic_issue(tmp_path, monkeypatch):
 
 
 def test_llm_mode_issues_no_heuristic_prefix(tmp_path, monkeypatch):
-    """OPENAI_API_KEY 있으면 LLM 모드 → _llm_detect_missing mock → [heuristic] 없음."""
+    """With OPENAI_API_KEY, LLM mode → mocked _llm_detect_missing → no [heuristic]."""
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test-key")
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
@@ -91,11 +91,11 @@ def test_llm_mode_issues_no_heuristic_prefix(tmp_path, monkeypatch):
 
 
 # ════════════════════════════════════════════
-# 부정 케이스 — 잡으면 안 됨 (5개)
+# Negative cases — must not be caught (5)
 # ════════════════════════════════════════════
 
 def test_no_args_function_zero_issues(tmp_path, monkeypatch):
-    """무인자 함수 → 0 issue (spec §7.3 명시 부정 케이스)."""
+    """Function without arguments → 0 issue (negative case stated in spec §7.3)."""
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
@@ -107,7 +107,7 @@ def test_no_args_function_zero_issues(tmp_path, monkeypatch):
 
 
 def test_unrecognized_args_zero_issues(tmp_path, monkeypatch):
-    """휴리스틱 키워드 없는 인자명 (x, y) → 0 issue."""
+    """Argument names without heuristic keywords (x, y) → 0 issue."""
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
@@ -119,7 +119,7 @@ def test_unrecognized_args_zero_issues(tmp_path, monkeypatch):
 
 
 def test_empty_file_zero_issues(tmp_path, monkeypatch):
-    """빈 파일 → 0 issue."""
+    """Empty file → 0 issue."""
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
@@ -128,7 +128,7 @@ def test_empty_file_zero_issues(tmp_path, monkeypatch):
 
 
 def test_file_not_in_repo_zero_issues(tmp_path, monkeypatch):
-    """changed에 있지만 파일 없음 → 0 issue (graceful)."""
+    """In changed but the file does not exist → 0 issue (graceful)."""
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
@@ -138,7 +138,7 @@ def test_file_not_in_repo_zero_issues(tmp_path, monkeypatch):
 
 
 def test_llm_returns_empty_zero_issues(tmp_path, monkeypatch):
-    """LLM이 빈 목록 반환 → 이슈 없음."""
+    """The LLM returns an empty list → no issues."""
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test-key")
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     monkeypatch.delenv("GOOGLE_API_KEY", raising=False)

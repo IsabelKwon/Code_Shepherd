@@ -1,7 +1,7 @@
-"""T11 — Curator 에이전트: 개발자 프로필 + 이슈를 바탕으로 Builder가 따를 카드 생성 지시(curator_instruction)를 만든다 (D22, Section 7).
+"""T11 — Curator agent: creates the card generation instruction (curator_instruction) the Builder follows, from the developer profile + issue (D22, Section 7).
 
-Phase 1의 고정 규칙 — D15(RAG 검색 필드), D16(card_type 분기), D18(depth 결정) — 을
-대체해 개발자 한 명 한 명에게 맞춘 동적인 카드 설계를 가능하게 한다.
+Replaces the fixed Phase 1 rules — D15 (RAG search fields), D16 (card_type branching), D18 (depth decision) —
+and enables dynamic card design tailored to each developer.
 """
 
 import asyncio
@@ -17,9 +17,9 @@ from app.models.review_issue import ReviewIssue
 CURATOR_MODEL_NAME = "gemini-2.5-flash"
 GEMINI_TIMEOUT_SECONDS = 60
 
-# "보안"/"코딩컨벤션"이 비어 있으면 embed_query("")로 인해 rag_search가 None을 반환해
-# llm_fallback(=docs_concept/docs_example is None)이 오탐으로 True가 된다 — D15 고정
-# 검색어로 채운다. "코드성능검증"은 llm_fallback 판정과 무관해 대상에서 제외한다.
+# If "보안"/"코딩컨벤션" is empty, embed_query("") makes rag_search return None and
+# llm_fallback (=docs_concept/docs_example is None) becomes a false True — so fill it with the fixed D15
+# search text. "코드성능검증" is excluded because it does not affect the llm_fallback decision.
 _QUERY_FIELD_FALLBACKS = {
     "보안": build_search1_text,
     "코딩컨벤션": build_search2_text,
@@ -52,7 +52,7 @@ CURATOR_PROMPT = (
     "설명 초점, 비유, 핵심 포인트, 카드 종류, RAG 검색 필드를 직접 정해줘.\n" + _CURATOR_PROMPT_BODY
 )
 
-# D26 — Curator 재시도 전략: RAGAS 실패 reason에 따라 다른 방향의 재지시 문구를 추가한다.
+# D26 — Curator retry strategy: add a re-instruction in a different direction depending on the RAGAS failure reason.
 _NARROW_QUERY_HINT = (
     "참고: 이전 시도에서 검색 문서의 신뢰도(faithfulness) 평가가 낮았다 — "
     "query_fields를 더 좁고 구체적인 키워드로 다시 정해서 검색 범위를 좁혀줘.\n"
@@ -89,7 +89,7 @@ async def curator_agent(
     issue: ReviewIssue,
     hint: str | None = None,
 ) -> dict:
-    """Curator Agent (gemini-2.5-flash) — 개발자 프로필 + 이슈 → curator_instruction(D22) JSON을 반환한다."""
+    """Curator Agent (gemini-2.5-flash) — developer profile + issue → returns the curator_instruction (D22) JSON."""
     prompt = CURATOR_PROMPT.format(
         weak_categories=_format_list(profile["weak_categories"]),
         past_mistakes=_format_list(profile["past_mistakes"]),
@@ -104,7 +104,7 @@ async def curator_agent(
         retry_hint=_retry_hint(hint),
     )
     model = genai.GenerativeModel(CURATOR_MODEL_NAME)
-    # response_mime_type 미지정 시 Gemini가 JSON을 마크다운 코드펜스로 감싸 반환해 json.loads가 실패함 (build_card와 동일 이슈)
+    # Without response_mime_type, Gemini wraps the JSON in a markdown code fence and json.loads fails (same issue as build_card)
     try:
         response = await asyncio.wait_for(
             model.generate_content_async(

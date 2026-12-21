@@ -1,29 +1,29 @@
-# m5 — GraphDB + YouTube (독립 모듈)
+# m5 — GraphDB + YouTube (Independent Module)
 
-**담당 범위**: 별도 문서 업로드 → 엔티티/관계 추출(`doc_id` 필수) → Neo4j 저장, 키워드 기반 YouTube 학습 자료 추천.
+**Scope**: separate document upload → entity/relation extraction (`doc_id` required) → Neo4j storage, and keyword-based YouTube learning resource recommendations.
 
-Module 1 오케스트레이터와 **분리** — 프론트엔드 또는 업로드 API가 직접 호출.
+**Decoupled** from the Module 1 orchestrator — called directly by the frontend or the upload API.
 
-현재 **스텁** — 계약 엔드포인트만 구현됨.
+Currently a **stub** — only the contract endpoints are implemented.
 
-## 엔드포인트
+## Endpoints
 
-| 메서드 | 경로 | 설명 |
+| Method | Path | Description |
 |--------|------|------|
-| `GET` | `/health` | 헬스체크 |
-| `POST` | `/extract` | LLM 엔티티/관계 추출 → Neo4j |
-| `POST` | `/youtube/recommend` | 키워드 기반 YouTube 추천 (MVP) |
+| `GET` | `/health` | Health check |
+| `POST` | `/extract` | LLM entity/relation extraction → Neo4j |
+| `POST` | `/youtube/recommend` | Keyword-based YouTube recommendations (MVP) |
 
-## 확장 지점
+## Extension Points
 
-- `POST /extract`: 문서 본문/메타에서 엔티티·관계 추출 후 Neo4j Aura(또는 compose `neo4j`) upsert
-- `POST /youtube/recommend`: 추출 키워드 또는 `doc_id` 연관 태그로 학습 영상 검색
-- LangSmith trace: `task_id` / `doc_id` 단위 추적
+- `POST /extract`: extract entities and relations from document body/metadata, then upsert into Neo4j Aura (or the compose `neo4j` service)
+- `POST /youtube/recommend`: search learning videos by extracted keywords or tags related to the `doc_id`
+- LangSmith trace: tracked per `task_id` / `doc_id`
 
-## 로컬 실행
+## Running Locally
 
 ```bash
-# compose 전체 (neo4j + m5 포함)
+# Via compose (including neo4j + m5)
 docker compose up m5 neo4j
 
 curl http://localhost:8006/health

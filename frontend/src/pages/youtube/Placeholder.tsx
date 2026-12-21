@@ -5,9 +5,9 @@ export default function YoutubePlaceholder() {
       data-testid="placeholder-youtube"
     >
       <p className="text-4xl mb-4">▶️</p>
-      <h2 className="text-lg font-semibold text-notion-text mb-2">유튜브 추천</h2>
+      <h2 className="text-lg font-semibold text-notion-text mb-2">YouTube Picks</h2>
       <p className="text-sm text-notion-text-secondary">
-        준비 중입니다 — m5 모듈 구현 후 활성화됩니다.
+        Coming soon — available once the m5 module is implemented.
       </p>
     </div>
   );

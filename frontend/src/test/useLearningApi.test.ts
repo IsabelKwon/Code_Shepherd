@@ -1,5 +1,5 @@
 /**
- * TDD: useLearningApi 훅 — 학습 시작 후 GET /api/pr/{scan_id} 폴링 (T9 Slice 2, FRONTEND_SPEC Section 3).
+ * TDD: useLearningApi hook — polls GET /api/pr/{scan_id} after learning starts (T9 Slice 2, FRONTEND_SPEC Section 3).
  */
 
 import { act, renderHook } from "@testing-library/react";
@@ -29,7 +29,7 @@ function makeIssue(id: string, status: "pending" | "running" | "completed" | "fa
   };
 }
 
-describe("useLearningApi — 진행 상태 폴링 (T9 Slice 2)", () => {
+describe("useLearningApi — progress polling (T9 Slice 2)", () => {
   beforeEach(() => {
     vi.useFakeTimers();
   });
@@ -40,7 +40,7 @@ describe("useLearningApi — 진행 상태 폴링 (T9 Slice 2)", () => {
     vi.mocked(m4Api.get).mockReset();
   });
 
-  it("start() 호출 시 scan_id를 받아 GET /api/pr/{scan_id}를 2초 간격으로 폴링한다", async () => {
+  it("gets a scan_id when start() is called and polls GET /api/pr/{scan_id} every 2 seconds", async () => {
     vi.mocked(m4Api.post).mockResolvedValue({
       data: { scan_id: "scan-1", plan_ids: ["p1", "p2", "p3"] },
       status: 202,
@@ -66,7 +66,7 @@ describe("useLearningApi — 진행 상태 폴링 (T9 Slice 2)", () => {
     expect(vi.mocked(m4Api.get).mock.calls.length).toBeGreaterThan(callsAfterFirstFetch);
   });
 
-  it("3개 이슈의 plan.status가 모두 종료 상태(completed/failed)가 되면 폴링을 멈춘다", async () => {
+  it("stops polling once plan.status of all 3 issues is terminal (completed/failed)", async () => {
     vi.mocked(m4Api.post).mockResolvedValue({
       data: { scan_id: "scan-1", plan_ids: ["p1", "p2", "p3"] },
       status: 202,

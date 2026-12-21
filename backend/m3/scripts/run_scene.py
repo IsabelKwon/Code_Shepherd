@@ -1,7 +1,7 @@
-"""시연 장면 단건 실행 — Streamlit 장애 시 터미널 백업 경로.
+"""Runs a single demo scene — terminal backup path if Streamlit fails.
 
-사용: python scripts/run_scene.py fixtures/demo/scene4_hotswap.txt
-스왑 중 eval 금지 — 이 스크립트는 골든셋을 건드리지 않는 단건 실행이다.
+Usage: python scripts/run_scene.py fixtures/demo/scene4_hotswap.txt
+No eval during a swap — this script is a single run that does not touch the golden set.
 """
 from __future__ import annotations
 
@@ -25,22 +25,22 @@ def main() -> None:
     diff = Path(sys.argv[1]).read_text(encoding="utf-8")
     out, trace, _ragas = run_review_traced(ReviewInput(diff=diff, file_paths=[], repo_meta={}))
 
-    print("=== 실행 흐름 ===")
+    print("=== Execution flow ===")
     for r in trace:
         mark = "OK " if r["ok"] else "FAIL"
         print(f"{mark} {r['label']} | {r['summary']} | {r['ms']}ms")
 
-    print("\n=== 판정 ===")
+    print("\n=== Verdict ===")
     if out.gap_report:
-        print("지침공백 (gap) — 신규 지침 제안 포함")
+        print("guideline gap — includes a proposal for a new guideline")
     elif not out.findings:
-        print("지적 없음 (정상)")
+        print("no findings (normal)")
     for f in out.findings:
         print(f"[{f.rule_id}] {f.verdict} ({f.severity})")
         for line in f.evidence_lines[:2]:
             print(f"  evidence: {line.strip()[:80]}")
 
-    print("\n=== 코멘트 (앞 600자) ===")
+    print("\n=== Comment (first 600 characters) ===")
     print(out.comment_md[:600])
 
 

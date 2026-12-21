@@ -1,4 +1,4 @@
-"""서비스 레이어 직접 테스트 — teams / team_members."""
+"""Direct service-layer tests — teams / team_members."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""3-A: Finding 품질 확인 + 3-B: review_issue 적재 완전성 확인."""
+"""3-A: check Finding quality + 3-B: check that review_issue storage is complete."""
 import asyncio, sys, json
 sys.stdout.reconfigure(encoding="utf-8")
 sys.path.insert(0, ".")
@@ -17,10 +17,10 @@ TOKEN = os.getenv("GITHUB_TOKEN", "")
 # ─── 3-A ──────────────────────────────────────────────────────────────────────
 async def check_3a():
     print("=" * 60)
-    print("3-A: PR #11 Finding 품질 확인")
+    print("3-A: checking PR #11 finding quality")
     print("=" * 60)
 
-    # 1) PR #11 diff 수신
+    # 1) Receive the PR #11 diff
     owner, repo = REPO.split("/", 1)
     headers = {"Accept": "application/vnd.github.v3.diff",
                "User-Agent": "dev3-code-review-agent"}
@@ -34,7 +34,7 @@ async def check_3a():
         diff = r.text
     print(f"diff: {len(diff)} chars")
 
-    # 2) 파이프라인 실행
+    # 2) Run the pipeline
     inp = ReviewInput(diff=diff, file_paths=[],
                       repo_meta={"pr_number": PR11, "repository": REPO})
     output, _, _ragas = await asyncio.to_thread(run_review_traced, inp)
@@ -43,12 +43,12 @@ async def check_3a():
     print(f"findings: total={len(output.findings or [])} violations={len(violations)}")
 
     if not violations:
-        print("[FAIL] violation 없음 — CONV-SQL-008 미발화")
+        print("[FAIL] no violation — CONV-SQL-008 did not fire")
         return False
 
     f = violations[0]
 
-    # Finding 필드
+    # Finding fields
     row = _build_row(f, PR11, REPO, GITHUB_ID, diff)
     keyword, sub_cat = _RULE_MAP.get(f.rule_id, (f.rule_id, f.rule_id))
     db_severity = _SEVERITY_MAP.get(f.severity, f.severity.lower())
@@ -77,14 +77,14 @@ async def check_3a():
 
     print(f"\n  evidence_lines sample: {f.evidence_lines[:2]}")
     print(f"  code_snippet: {repr(row['code_snippet'])}")
-    print(f"\n3-A 판정: {'PASS' if all_pass else 'FAIL'}")
+    print(f"\n3-A verdict: {'PASS' if all_pass else 'FAIL'}")
     return all_pass
 
 # ─── 3-B ──────────────────────────────────────────────────────────────────────
 def check_3b():
     print()
     print("=" * 60)
-    print("3-B: review_issue 적재 완전성 확인")
+    print("3-B: checking review_issue load completeness")
     print("=" * 60)
 
     conn = psycopg2.connect(**_pg_dsn_kwargs())
@@ -98,9 +98,9 @@ def check_3b():
     rows = cur.fetchall()
     conn.close()
 
-    print(f"조회 행: {len(rows)}행")
+    print(f"Rows read: {len(rows)}")
     if len(rows) < 3:
-        print(f"[FAIL] 3행 미만 ({len(rows)}행)")
+        print(f"[FAIL] fewer than 3 rows ({len(rows)})")
         return False
 
     USER_UUID = "c4cdf4aa-9e02-408e-b990-e44c7ad1fb49"
@@ -115,7 +115,7 @@ def check_3b():
             "code_snippet":    (snippet,  lambda v: bool(v and v.strip())),
         }
         row_ok = True
-        print(f"\n  행 [{i+1}] name_of_function={func}")
+        print(f"\n  row [{i+1}] name_of_function={func}")
         for field, (actual, expected) in checks.items():
             if callable(expected):
                 ok = expected(actual)
@@ -130,7 +130,7 @@ def check_3b():
                 row_ok = False
                 all_pass = False
 
-    print(f"\n3-B 판정: {'PASS' if all_pass else 'FAIL'}")
+    print(f"\n3-B verdict: {'PASS' if all_pass else 'FAIL'}")
     return all_pass
 
 async def main():
@@ -138,6 +138,6 @@ async def main():
     ok_b = check_3b()
     print()
     print("=" * 60)
-    print(f"종합: 3-A={'PASS' if ok_a else 'FAIL'}  3-B={'PASS' if ok_b else 'FAIL'}")
+    print(f"Overall: 3-A={'PASS' if ok_a else 'FAIL'}  3-B={'PASS' if ok_b else 'FAIL'}")
 
 asyncio.run(main())

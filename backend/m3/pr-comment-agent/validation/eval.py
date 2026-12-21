@@ -1,13 +1,13 @@
-"""validation/eval.py — fixtures로 pr-comment-agent MVP를 E2E 검증한다.
+"""validation/eval.py — E2E validation of the pr-comment-agent MVP with fixtures.
 
-사용법:
-    py validation/eval.py               # 기본 fixtures 경로 사용
+Usage:
+    py validation/eval.py               # uses the default fixtures path
     py validation/eval.py path/out.json path/expected.json
 
-검증 항목:
-  1. verdict가 expected_verdict.json과 일치
-  2. 이슈 개수(critical/major/minor/total)가 일치
-  3. dry-run 파일 .dry_run_comments/PR-{n}.md 생성 확인
+Checks:
+  1. the verdict matches expected_verdict.json
+  2. the issue counts (critical/major/minor/total) match
+  3. checks that the dry-run file .dry_run_comments/PR-{n}.md is created
 """
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ import json
 import sys
 from pathlib import Path
 
-# pr-comment-agent 루트 디렉토리를 sys.path에 추가 (직접 실행 시)
+# Add the pr-comment-agent root directory to sys.path (when run directly)
 _ROOT = Path(__file__).parent.parent
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
@@ -35,29 +35,29 @@ def main(
     expected_verdict_path: str | None = None,
     pr_url: str = _DEFAULT_PR_URL,
 ) -> ReviewReport:
-    """fixtures를 읽어 run_review를 실행하고 결과를 검증한다.
+    """Reads the fixtures, runs run_review and validates the result.
 
     Args:
-        sample_outputs_path: AgentOutput JSON 경로 (None이면 기본 fixtures 사용).
-        expected_verdict_path: 예상 verdict JSON 경로 (None이면 기본 fixtures 사용).
-        pr_url: GitHub PR URL (토큰 없으면 dry-run으로 처리됨).
+        sample_outputs_path: AgentOutput JSON path (default fixtures if None).
+        expected_verdict_path: expected verdict JSON path (default fixtures if None).
+        pr_url: GitHub PR URL (handled as a dry run without a token).
 
     Returns:
-        실행된 ReviewReport.
+        The ReviewReport that was produced.
 
     Raises:
-        AssertionError: verdict 또는 이슈 개수가 기대값과 다를 때.
+        AssertionError: when the verdict or issue count differs from the expected value.
     """
     sample_path = Path(sample_outputs_path) if sample_outputs_path else _DEFAULT_SAMPLE
     expected_path = Path(expected_verdict_path) if expected_verdict_path else _DEFAULT_EXPECTED
 
-    # 1. fixtures 로드
+    # 1. Load the fixtures
     outputs_data = json.loads(sample_path.read_text(encoding="utf-8"))
     outputs = [AgentOutput(**entry) for entry in outputs_data]
 
     expected = json.loads(expected_path.read_text(encoding="utf-8"))
 
-    # PR 번호를 URL에서 추출해 pr_url 조정
+    # Extract the PR number from the URL and adjust pr_url
     if pr_url == _DEFAULT_PR_URL and outputs:
         pr_id = outputs[0].pr_id  # e.g. "PR-001"
         pr_num = pr_id.lstrip("PR-") or "1"
@@ -65,35 +65,35 @@ def main(
 
     developer = Developer(name="eval-dev", skill_level="mid")
 
-    # 2. 실행
+    # 2. Run
     report = run_review(outputs, developer, pr_url)
 
-    # 3. verdict 검증
+    # 3. Check the verdict
     expected_verdict = expected["verdict"]
     assert report.verdict == expected_verdict, (
-        f"verdict 불일치: got={report.verdict!r}  expected={expected_verdict!r}"
+        f"verdict mismatch: got={report.verdict!r}  expected={expected_verdict!r}"
     )
 
-    # 4. 이슈 개수 검증
+    # 4. Check the issue counts
     counts = expected["issue_count"]
     assert report.summary.critical == counts["critical"], (
-        f"critical 불일치: got={report.summary.critical}  expected={counts['critical']}"
+        f"critical mismatch: got={report.summary.critical}  expected={counts['critical']}"
     )
     assert report.summary.major == counts["major"], (
-        f"major 불일치: got={report.summary.major}  expected={counts['major']}"
+        f"major mismatch: got={report.summary.major}  expected={counts['major']}"
     )
     assert report.summary.minor == counts["minor"], (
-        f"minor 불일치: got={report.summary.minor}  expected={counts['minor']}"
+        f"minor mismatch: got={report.summary.minor}  expected={counts['minor']}"
     )
     total = report.summary.critical + report.summary.major + report.summary.minor
     assert total == counts["total"], (
-        f"total 불일치: got={total}  expected={counts['total']}"
+        f"total mismatch: got={total}  expected={counts['total']}"
     )
 
-    # 5. dry-run 파일 확인 (토큰 없을 때만)
+    # 5. Check the dry-run file (only without a token)
     if report.gh_response and report.gh_response.get("mode") == "dry_run":
         dry_path = Path(report.gh_response["path"])
-        assert dry_path.exists(), f"dry-run 파일이 생성되지 않음: {dry_path}"
+        assert dry_path.exists(), f"dry-run file was not created: {dry_path}"
 
     return report
 

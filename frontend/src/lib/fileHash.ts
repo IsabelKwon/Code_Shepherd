@@ -1,6 +1,6 @@
 /**
- * 브라우저 Web Crypto API를 사용해 File의 SHA256 hex digest를 계산한다.
- * 업로드 전 /kms/check-duplicate 호출에 사용.
+ * Computes the SHA256 hex digest of a File with the browser Web Crypto API.
+ * Used for the /kms/check-duplicate call before upload.
  */
 export async function computeFileHash(file: File): Promise<string> {
   const raw = await file.arrayBuffer();

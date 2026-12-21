@@ -1,13 +1,13 @@
 """
-중복 문서 감지 TDD 테스트 — SHA256 기반 dedup
+Duplicate document detection TDD tests — SHA256-based dedup
 
-커버 범위:
-  BE-1  Document ORM에 file_hash 컬럼 존재
-  BE-2  /kms/check-duplicate 엔드포인트 — identical / modified / new 3케이스
-  BE-3  upload_document()가 file_hash Form 파라미터를 받거나 initial_state에 주입
-  BE-4  _save_document()가 file_hash를 INSERT SQL에 포함
-  BE-5  graph_sync_agent — 4개 저장소(PG/pgVector/Neo4j/GCS) 이전 버전 정리
-  BE-6  /kms/replace-document 엔드포인트 — Graph Sync 후 새 파이프라인 실행
+Coverage:
+  BE-1  The Document ORM has a file_hash column
+  BE-2  /kms/check-duplicate endpoint — 3 cases: identical / modified / new
+  BE-3  upload_document() accepts a file_hash Form parameter or injects it into initial_state
+  BE-4  _save_document() includes file_hash in the INSERT SQL
+  BE-5  graph_sync_agent — cleans the previous version out of 4 stores (PG/pgVector/Neo4j/GCS)
+  BE-6  /kms/replace-document endpoint — runs a new pipeline after Graph Sync
 """
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ from unittest.mock import AsyncMock, MagicMock, patch, call
 
 
 # ---------------------------------------------------------------------------
-# BE-1: Document ORM — file_hash 컬럼
+# BE-1: Document ORM — file_hash column
 # ---------------------------------------------------------------------------
 
 def test_document_model_has_file_hash():
@@ -36,12 +36,12 @@ def test_document_file_hash_is_nullable_varchar64():
 
 
 # ---------------------------------------------------------------------------
-# BE-2: /kms/check-duplicate 엔드포인트 — 3케이스
+# BE-2: /kms/check-duplicate endpoint — 3 cases
 # ---------------------------------------------------------------------------
 
 @pytest.mark.asyncio
 async def test_check_duplicate_identical():
-    """동일 hash가 DB에 있으면 status='identical' + existing_doc 반환."""
+    """If the same hash is in the DB, return status='identical' + existing_doc."""
     from app.routes.kms_routes import check_duplicate
 
     mock_session = MagicMock()
@@ -55,7 +55,7 @@ async def test_check_duplicate_identical():
     mock_session.execute = AsyncMock(return_value=mock_result)
 
     result = await check_duplicate(
-        file_hash="abc123" * 10 + "abcd",  # 64자
+        file_hash="abc123" * 10 + "abcd",  # 64 characters
         original_filename="사내_보안정책.pdf",
         session=mock_session,
     )
@@ -66,7 +66,7 @@ async def test_check_duplicate_identical():
 
 @pytest.mark.asyncio
 async def test_check_duplicate_modified():
-    """같은 파일명, 다른 hash → status='modified'."""
+    """Same file name, different hash → status='modified'."""
     from app.routes.kms_routes import check_duplicate
 
     mock_session = MagicMock()
@@ -75,9 +75,9 @@ async def test_check_duplicate_modified():
         sql = str(query)
         result = MagicMock()
         if "file_hash" in sql and ":file_hash" in sql:
-            result.fetchone.return_value = None  # hash 불일치 → 없음
+            result.fetchone.return_value = None  # hash mismatch → none
         else:
-            # filename 조회
+            # look up filename
             result.fetchone.return_value = (
                 "doc-bbb-222",
                 "기존_문서.pdf",
@@ -89,7 +89,7 @@ async def test_check_duplicate_modified():
     mock_session.execute = AsyncMock(side_effect=side_effect)
 
     result = await check_duplicate(
-        file_hash="deadbeef" * 8,  # 64자
+        file_hash="deadbeef" * 8,  # 64 characters
         original_filename="기존_문서.pdf",
         session=mock_session,
     )
@@ -100,7 +100,7 @@ async def test_check_duplicate_modified():
 
 @pytest.mark.asyncio
 async def test_check_duplicate_new():
-    """hash도 없고 파일명도 없으면 status='new'."""
+    """If neither the hash nor the file name exists, status='new'."""
     from app.routes.kms_routes import check_duplicate
 
     mock_session = MagicMock()
@@ -119,11 +119,11 @@ async def test_check_duplicate_new():
 
 
 # ---------------------------------------------------------------------------
-# BE-3: upload_document() — file_hash Form 파라미터
+# BE-3: upload_document() — file_hash Form parameter
 # ---------------------------------------------------------------------------
 
 def test_upload_endpoint_accepts_file_hash_form_field():
-    """upload_document()는 file_hash를 Optional Form 파라미터로 받아야 한다."""
+    """upload_document() must accept file_hash as an Optional Form parameter."""
     from app.routes.kms_routes import upload_document
 
     sig = inspect.signature(upload_document)
@@ -133,7 +133,7 @@ def test_upload_endpoint_accepts_file_hash_form_field():
 
 
 def test_pipeline_state_has_file_hash_field():
-    """DocPipelineState에 file_hash 필드가 있어야 한다."""
+    """DocPipelineState must have a file_hash field."""
     import typing
     from app.pipeline.models import DocPipelineState
 
@@ -142,12 +142,12 @@ def test_pipeline_state_has_file_hash_field():
 
 
 # ---------------------------------------------------------------------------
-# BE-4: _save_document() — file_hash INSERT 포함
+# BE-4: _save_document() — INSERT includes file_hash
 # ---------------------------------------------------------------------------
 
 @pytest.mark.asyncio
 async def test_save_document_stores_file_hash():
-    """state에 file_hash가 있으면 INSERT SQL에 포함되어야 한다."""
+    """If state has file_hash, it must be included in the INSERT SQL."""
     from app.pipeline.stage6_store import _save_document
 
     session = MagicMock()
@@ -164,7 +164,7 @@ async def test_save_document_stores_file_hash():
         "quality_score": 0.85,
         "metadata": {"title": "Test Doc", "category": "기타"},
         "page_image_paths": None,
-        "file_hash": "abc123def456" * 4 + "abcd",  # 64자
+        "file_hash": "abc123def456" * 4 + "abcd",  # 64 characters
     }
 
     await _save_document(session, state, "/md/test.md", "/files/test.pdf")
@@ -179,7 +179,7 @@ async def test_save_document_stores_file_hash():
 
 @pytest.mark.asyncio
 async def test_save_document_null_file_hash_when_absent():
-    """state에 file_hash 없으면 None으로 저장."""
+    """If state has no file_hash, store None."""
     from app.pipeline.stage6_store import _save_document
 
     session = MagicMock()
@@ -196,7 +196,7 @@ async def test_save_document_null_file_hash_when_absent():
         "quality_score": 0.9,
         "metadata": {"title": "No Hash Doc", "category": "기타"},
         "page_image_paths": None,
-        # file_hash 없음
+        # no file_hash
     }
 
     await _save_document(session, state, "/md/test.md", "/files/test.md")
@@ -206,12 +206,12 @@ async def test_save_document_null_file_hash_when_absent():
 
 
 # ---------------------------------------------------------------------------
-# BE-5: Graph Sync Agent — 4개 저장소 이전 버전 정리
+# BE-5: Graph Sync Agent — clean the previous version out of 4 stores
 # ---------------------------------------------------------------------------
 
 @pytest.mark.asyncio
 async def test_graph_sync_agent_deletes_pg_records():
-    """sync_old_document_version()은 PG에서 doc_id 기준으로 chunks, documents를 삭제한다."""
+    """sync_old_document_version() deletes chunks and documents by doc_id in PG."""
     from app.pipeline.graph_sync import sync_old_document_version
 
     mock_session = MagicMock()
@@ -234,7 +234,7 @@ async def test_graph_sync_agent_deletes_pg_records():
 
 @pytest.mark.asyncio
 async def test_graph_sync_agent_deletes_neo4j_node():
-    """delete_neo4j=True이면 Neo4j Document 노드도 삭제한다."""
+    """With delete_neo4j=True, the Neo4j Document node is also deleted."""
     from app.pipeline.graph_sync import sync_old_document_version
 
     mock_session = MagicMock()
@@ -256,7 +256,7 @@ async def test_graph_sync_agent_deletes_neo4j_node():
 
 @pytest.mark.asyncio
 async def test_graph_sync_agent_deletes_gcs_images():
-    """delete_gcs=True이면 GCS images/{old_doc_id}/ 경로를 삭제한다."""
+    """With delete_gcs=True, the GCS images/{old_doc_id}/ path is deleted."""
     from app.pipeline.graph_sync import sync_old_document_version
 
     mock_session = MagicMock()
@@ -277,11 +277,11 @@ async def test_graph_sync_agent_deletes_gcs_images():
 
 
 # ---------------------------------------------------------------------------
-# BE-6: /kms/replace-document 엔드포인트
+# BE-6: /kms/replace-document endpoint
 # ---------------------------------------------------------------------------
 
 def test_replace_document_endpoint_exists():
-    """replace_document 핸들러가 kms_routes에 정의되어 있어야 한다."""
+    """The replace_document handler must be defined in kms_routes."""
     from app.routes import kms_routes
     assert hasattr(kms_routes, "replace_document"), (
         "kms_routes must define replace_document handler"
@@ -289,7 +289,7 @@ def test_replace_document_endpoint_exists():
 
 
 def test_replace_document_accepts_required_params():
-    """replace_document()는 old_doc_id, file, file_hash를 파라미터로 받아야 한다."""
+    """replace_document() must accept old_doc_id, file and file_hash as parameters."""
     from app.routes.kms_routes import replace_document
 
     sig = inspect.signature(replace_document)

@@ -1,15 +1,15 @@
 """
-TDD: Security Guardrail — KMS 엔드포인트 인증 + 권한 필터링
+TDD: Security Guardrail — KMS endpoint authentication + permission filtering
 
-RED 단계: 아직 구현 없음. 모든 테스트가 실패해야 한다.
+RED stage: not implemented yet. Every test must fail.
 
-검증 항목:
-1. get_current_kms_user() — 유효 토큰 파싱, 401 처리
-2. /kms/upload — 인증 없으면 401, 인증 시 current_user로 owner 주입
-3. /kms/docs — 인증 없으면 401, permission WHERE 적용
-4. /kms/docs/{id}/details — 인증 없으면 401, 접근 불가 문서 403
-5. /kms/search — 인증 없으면 401, permission WHERE 적용
-6. /ingest — 인증 없어도 정상 동작 (M1 내부 호출 유지)
+Checks:
+1. get_current_kms_user() — parses valid tokens, handles 401
+2. /kms/upload — 401 without authentication; injects owner from current_user when authenticated
+3. /kms/docs — 401 without authentication; applies the permission WHERE
+4. /kms/docs/{id}/details — 401 without authentication; 403 for inaccessible documents
+5. /kms/search — 401 without authentication; applies the permission WHERE
+6. /ingest — works without authentication (keeps internal M1 calls)
 """
 from __future__ import annotations
 
@@ -25,15 +25,15 @@ import pytest
 
 class TestGetCurrentKmsUser:
     def test_module_exists(self):
-        """dependencies.py 파일이 존재해야 한다."""
+        """The dependencies.py file must exist."""
         from app import dependencies  # noqa: F401
 
     def test_function_exists(self):
-        """get_current_kms_user 함수가 있어야 한다."""
+        """The get_current_kms_user function must exist."""
         from app.dependencies import get_current_kms_user  # noqa: F401
 
     def test_returns_user_id_role_team(self):
-        """유효 토큰 → user_id, role, team을 포함한 dict 반환."""
+        """Valid token → returns a dict with user_id, role and team."""
         from app.dependencies import get_current_kms_user
         from fastapi.security import HTTPAuthorizationCredentials
 
@@ -56,7 +56,7 @@ class TestGetCurrentKmsUser:
         assert result["team"] == "backend"
 
     def test_no_token_raises_401(self):
-        """토큰 없으면 HTTP 401."""
+        """HTTP 401 without a token."""
         from app.dependencies import get_current_kms_user
         from fastapi import HTTPException
         import asyncio
@@ -68,7 +68,7 @@ class TestGetCurrentKmsUser:
         assert exc_info.value.status_code == 401
 
     def test_invalid_token_raises_401(self):
-        """잘못된 토큰 → HTTP 401."""
+        """Invalid token → HTTP 401."""
         from app.dependencies import get_current_kms_user
         from fastapi import HTTPException
         from fastapi.security import HTTPAuthorizationCredentials
@@ -83,7 +83,7 @@ class TestGetCurrentKmsUser:
         assert exc_info.value.status_code == 401
 
     def test_missing_role_team_returns_none(self):
-        """role/team이 없는 토큰 → None으로 채워서 반환 (하위 호환)."""
+        """Token without role/team → returned filled with None (backward compatible)."""
         from app.dependencies import get_current_kms_user
         from fastapi.security import HTTPAuthorizationCredentials
         import asyncio
@@ -102,12 +102,12 @@ class TestGetCurrentKmsUser:
 
 
 # ---------------------------------------------------------------------------
-# 2. /kms/upload — current_user Depends + owner 자동 주입
+# 2. /kms/upload — current_user Depends + automatic owner injection
 # ---------------------------------------------------------------------------
 
 class TestUploadEndpointAuth:
     def test_upload_has_current_user_param(self):
-        """upload_document 시그니처에 current_user 파라미터가 있어야 한다."""
+        """The upload_document signature must have a current_user parameter."""
         from app.routes.kms_routes import upload_document
         sig = inspect.signature(upload_document)
         assert "current_user" in sig.parameters, (
@@ -115,16 +115,16 @@ class TestUploadEndpointAuth:
         )
 
     def test_upload_no_longer_accepts_user_id_from_form(self):
-        """클라이언트가 user_id를 Form으로 지정 불가 — 파라미터에서 제거."""
+        """Clients cannot set user_id through the Form — removed from the parameters."""
         from app.routes.kms_routes import upload_document
         sig = inspect.signature(upload_document)
-        # user_id는 Form 파라미터로 남으면 안 된다
+        # user_id must not remain as a Form parameter
         assert "user_id" not in sig.parameters, (
             "upload_document must NOT accept user_id as Form param (server injects from token)"
         )
 
     def test_upload_no_longer_accepts_department_id_from_form(self):
-        """클라이언트가 department_id를 Form으로 지정 불가 — 파라미터에서 제거."""
+        """Clients cannot set department_id through the Form — removed from the parameters."""
         from app.routes.kms_routes import upload_document
         sig = inspect.signature(upload_document)
         assert "department_id" not in sig.parameters, (
@@ -133,19 +133,19 @@ class TestUploadEndpointAuth:
 
 
 # ---------------------------------------------------------------------------
-# 3. /kms/docs — permission WHERE 필터
+# 3. /kms/docs — permission WHERE filter
 # ---------------------------------------------------------------------------
 
 class TestListDocumentsPermission:
     def test_list_docs_has_current_user_param(self):
-        """list_documents 시그니처에 current_user 파라미터가 있어야 한다."""
+        """The list_documents signature must have a current_user parameter."""
         from app.routes.kms_routes import list_documents
         sig = inspect.signature(list_documents)
         assert "current_user" in sig.parameters
 
     @pytest.mark.asyncio
     async def test_list_docs_sql_includes_permission_filter(self):
-        """list_documents SQL에 permission 필터 조건이 포함되어야 한다."""
+        """The list_documents SQL must include the permission filter condition."""
         from app.routes.kms_routes import list_documents
 
         # Mock session_factory
@@ -166,7 +166,7 @@ class TestListDocumentsPermission:
         with patch("app.routes.kms_routes._get_session_factory", return_value=mock_factory):
             await list_documents(current_user=current_user)
 
-        # 두 번째 execute 호출(LIST 쿼리)의 SQL에 permission 필터 확인
+        # Check the permission filter in the SQL of the second execute call (LIST query)
         calls = mock_session.execute.call_args_list
         list_sql = str(calls[1][0][0]).lower()
         assert "permission_level" in list_sql or "department_id" in list_sql, (
@@ -175,19 +175,19 @@ class TestListDocumentsPermission:
 
 
 # ---------------------------------------------------------------------------
-# 4. /kms/docs/{doc_id}/details — 접근 불가 문서 403
+# 4. /kms/docs/{doc_id}/details — 403 for inaccessible documents
 # ---------------------------------------------------------------------------
 
 class TestDocDetailsPermission:
     def test_details_has_current_user_param(self):
-        """get_doc_details 시그니처에 current_user 파라미터가 있어야 한다."""
+        """The get_doc_details signature must have a current_user parameter."""
         from app.routes.kms_routes import get_doc_details
         sig = inspect.signature(get_doc_details)
         assert "current_user" in sig.parameters
 
     @pytest.mark.asyncio
     async def test_details_returns_403_for_unauthorized_doc(self):
-        """현재 사용자가 접근 불가한 문서(private, 다른 팀 소유) → 403."""
+        """Document the current user cannot access (private, owned by another team) → 403."""
         from app.routes.kms_routes import get_doc_details
         from fastapi import HTTPException
 
@@ -200,7 +200,7 @@ class TestDocDetailsPermission:
             "quality_score": None,
             "doc_complexity": None,
             "parsing_time_ms": None,
-            # 다른 팀 소유, private
+            # owned by another team, private
             "permission_level": "private",
             "department_id": "other_team",
             "user_id": "other-user-999",
@@ -227,19 +227,19 @@ class TestDocDetailsPermission:
 
 
 # ---------------------------------------------------------------------------
-# 5. /kms/search — permission WHERE 필터
+# 5. /kms/search — permission WHERE filter
 # ---------------------------------------------------------------------------
 
 class TestSearchPermission:
     def test_search_has_current_user_param(self):
-        """search_kms 시그니처에 current_user 파라미터가 있어야 한다."""
+        """The search_kms signature must have a current_user parameter."""
         from app.routes.kms_routes import search_kms
         sig = inspect.signature(search_kms)
         assert "current_user" in sig.parameters
 
     @pytest.mark.asyncio
     async def test_search_sql_includes_permission_filter(self):
-        """search SQL에 permission 필터가 포함되어야 한다."""
+        """The search SQL must include the permission filter."""
         from app.routes.kms_routes import search_kms
 
         mock_result = MagicMock()
@@ -265,12 +265,12 @@ class TestSearchPermission:
 
 
 # ---------------------------------------------------------------------------
-# 6. /ingest — 인증 없이 동작 유지 (M1 내부 호출)
+# 6. /ingest — keeps working without authentication (internal M1 calls)
 # ---------------------------------------------------------------------------
 
 class TestIngestNoAuth:
     def test_ingest_has_no_auth_dependency(self):
-        """/ingest 엔드포인트는 get_current_kms_user Depends 없이 동작해야 한다."""
+        """The /ingest endpoint must work without the get_current_kms_user Depends."""
         from app.main import app
         from fastapi.routing import APIRoute
 
@@ -282,7 +282,7 @@ class TestIngestNoAuth:
 
         assert ingest_route is not None, "/ingest route must exist"
 
-        # dependencies에 get_current_kms_user가 없어야 한다
+        # dependencies must not include get_current_kms_user
         dep_callables = [d.dependency for d in ingest_route.dependencies]
         try:
             from app.dependencies import get_current_kms_user
@@ -290,18 +290,18 @@ class TestIngestNoAuth:
                 "/ingest must NOT require get_current_kms_user (M1 internal call)"
             )
         except ImportError:
-            pass  # dependencies.py 미생성 시 — /ingest는 안전
+            pass  # If dependencies.py has not been created — /ingest is safe
 
 
 # ---------------------------------------------------------------------------
-# 7. JWT Claim — issue_tokens에 role/team 포함
+# 7. JWT Claim — issue_tokens includes role/team
 # ---------------------------------------------------------------------------
 
 class TestJwtClaimExtension:
     def test_issue_tokens_source_includes_role_and_team(self):
-        """api-core/auth_service.py의 issue_tokens()가 role, team을 extra_claims에 포함해야 한다.
+        """issue_tokens() in api-core/auth_service.py must include role and team in extra_claims.
 
-        api-core는 패키지 내부 상대 임포트를 사용하므로 소스 코드 검사로 검증한다.
+        api-core uses package-relative imports internally, so this is verified by inspecting the source code.
         """
         import pathlib
 
@@ -319,7 +319,7 @@ class TestJwtClaimExtension:
         )
 
     def test_create_access_token_accepts_role_team_claims(self):
-        """shared.auth.create_access_token이 role/team 클레임을 토큰에 포함시킨다."""
+        """shared.auth.create_access_token includes the role/team claims in the token."""
         import jwt as pyjwt
         from shared.auth import create_access_token
 

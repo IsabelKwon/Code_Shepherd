@@ -12,8 +12,8 @@ type Tab = "upload" | "pipeline" | "analyzer" | "hitl" | "stored";
 type DetailTab = "status" | "usage";
 
 const STATUS_LABEL: Record<string, string> = {
-  stored:         "저장 완료",
-  stored_partial: "저장 완료 (Neo4j 부분 실패)",
+  stored:         "Stored",
+  stored_partial: "Stored (Neo4j partially failed)",
 };
 const STATUS_COLOR: Record<string, string> = {
   stored:         "#22c55e",
@@ -81,16 +81,16 @@ function DocInfoPanel({ doc, details }: { doc: DocListItem; details: DocDetailsR
     <div>
       <InfoRow label="Doc ID"  value={doc.doc_id}  mono />
       {traceId         && <InfoRow label="Trace ID" value={traceId} mono />}
-      {doc.title       && <InfoRow label="제목"     value={doc.title} />}
-      {doc.file_type   && <InfoRow label="형식"     value={doc.file_type.toUpperCase()} />}
-      {doc.category    && <InfoRow label="카테고리"  value={doc.category} />}
-      {doc.doc_complexity && <InfoRow label="복잡도" value={doc.doc_complexity} />}
-      <InfoRow label="Neo4j" value={doc.neo4j_synced == null ? "—" : doc.neo4j_synced ? "✓ 완료" : "✗ 미완료"} />
-      <InfoRow label="상태"  value={STATUS_LABEL[doc.status] ?? doc.status} />
-      {doc.created_at && <InfoRow label="생성일" value={new Date(doc.created_at).toLocaleString("ko-KR")} />}
+      {doc.title       && <InfoRow label="Title"     value={doc.title} />}
+      {doc.file_type   && <InfoRow label="Format"     value={doc.file_type.toUpperCase()} />}
+      {doc.category    && <InfoRow label="Category"  value={doc.category} />}
+      {doc.doc_complexity && <InfoRow label="Complexity" value={doc.doc_complexity} />}
+      <InfoRow label="Neo4j" value={doc.neo4j_synced == null ? "—" : doc.neo4j_synced ? "✓ Synced" : "✗ Not synced"} />
+      <InfoRow label="Status"  value={STATUS_LABEL[doc.status] ?? doc.status} />
+      {doc.created_at && <InfoRow label="Created" value={new Date(doc.created_at).toLocaleString("en-CA")} />}
       {details && (
         <div style={{ marginTop: 12, paddingTop: 12, borderTop: "1px solid #f1f5f9" }}>
-          <div style={{ fontSize: 11, fontWeight: 600, color: "#64748b", marginBottom: 6 }}>저장소 경로</div>
+          <div style={{ fontSize: 11, fontWeight: 600, color: "#64748b", marginBottom: 6 }}>Storage path</div>
           <div style={{ fontSize: 11, color: "#94a3b8", fontFamily: "monospace" }}>
             gcs://kms-bucket/{doc.doc_id}/
           </div>
@@ -124,8 +124,8 @@ function StoredDocsList({ highlightDocId }: { highlightDocId?: string | null }) 
     setLoading(true);
     setError(null);
     try {
-      // 전체 로드 후 클라이언트 슬라이싱 — 두 status를 동일 offset으로 각각 20건 페치하면
-      // 한 페이지에 최대 40건이 표시되는 버그가 있어 limit=10000으로 전체 수집 후 slice
+      // Load everything, then slice on the client — fetching 20 of each status with the same offset
+      // showed up to 40 items per page (a bug), so collect all with limit=10000 and then slice
       const [storedRes, partialRes] = await Promise.all([
         listDocuments("stored",         10000, 0),
         listDocuments("stored_partial", 10000, 0),
@@ -145,7 +145,7 @@ function StoredDocsList({ highlightDocId }: { highlightDocId?: string | null }) 
         loading: false,
       });
     } catch (e) {
-      setError(e instanceof Error ? e.message : "조회 실패");
+      setError(e instanceof Error ? e.message : "Failed to load");
       setKpi(k => ({ ...k, loading: false }));
     } finally {
       setLoading(false);
@@ -193,18 +193,18 @@ function StoredDocsList({ highlightDocId }: { highlightDocId?: string | null }) 
   const hasNext = offset + STORED_PAGE < total;
 
   const DETAIL_TABS: { key: DetailTab; label: string }[] = [
-    { key: "status", label: "문서 현황" },
-    { key: "usage",  label: "활용 & 연관" },
+    { key: "status", label: "Documents" },
+    { key: "usage",  label: "Usage & Related" },
   ];
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
       {/* KPI Row */}
       <div style={{ display: "flex", gap: 12 }}>
-        <KpiCard label="전체 문서"     value={kpi.total}   color="#6366f1" loading={kpi.loading} />
-        <KpiCard label="Neo4j 완료"   value={kpi.neo4j}   sub="현재 페이지 기준" color="#22c55e" loading={kpi.loading} />
-        <KpiCard label="pgVector 완료" value={kpi.total}   sub="전체 적재" color="#3b82f6" loading={kpi.loading} />
-        <KpiCard label="부분 적재"     value={kpi.partial} sub="Neo4j 미반영"  color="#f59e0b" loading={kpi.loading} />
+        <KpiCard label="All documents"     value={kpi.total}   color="#6366f1" loading={kpi.loading} />
+        <KpiCard label="Neo4j synced"   value={kpi.neo4j}   sub="Current page" color="#22c55e" loading={kpi.loading} />
+        <KpiCard label="pgVector synced" value={kpi.total}   sub="All stored" color="#3b82f6" loading={kpi.loading} />
+        <KpiCard label="Partially stored"     value={kpi.partial} sub="Not in Neo4j"  color="#f59e0b" loading={kpi.loading} />
       </div>
 
       {error && (
@@ -222,24 +222,24 @@ function StoredDocsList({ highlightDocId }: { highlightDocId?: string | null }) 
         }}>
           {/* Table header */}
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "14px 16px", borderBottom: "1px solid #f1f5f9" }}>
-            <span style={{ fontSize: 14, fontWeight: 700, color: "#1e293b" }}>적재 완료 문서</span>
+            <span style={{ fontSize: 14, fontWeight: 700, color: "#1e293b" }}>Stored Documents</span>
             <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-              <span style={{ fontSize: 12, color: "#94a3b8" }}>총 {total}건</span>
+              <span style={{ fontSize: 12, color: "#94a3b8" }}>{total} total</span>
               <button onClick={() => void load(offset)} style={btnSt.refresh} disabled={loading}>↻</button>
             </div>
           </div>
 
           {/* Table body */}
           {loading && docs.length === 0 ? (
-            <div style={{ padding: 48, textAlign: "center", color: "#94a3b8", fontSize: 13 }}>불러오는 중...</div>
+            <div style={{ padding: 48, textAlign: "center", color: "#94a3b8", fontSize: 13 }}>Loading...</div>
           ) : docs.length === 0 ? (
-            <div style={{ padding: 48, textAlign: "center", color: "#94a3b8", fontSize: 13 }}>적재 완료 문서가 없습니다.</div>
+            <div style={{ padding: 48, textAlign: "center", color: "#94a3b8", fontSize: 13 }}>No stored documents.</div>
           ) : (
             <div style={{ overflowX: "auto" }}>
               <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
                 <thead>
                   <tr style={{ background: "#f8fafc" }}>
-                    {["문서명", "형식", "카테고리", "복잡도", "Neo4j", "상태", "생성일"].map((h) => (
+                    {["Document", "Format", "Category", "Complexity", "Neo4j", "Status", "Created"].map((h) => (
                       <th key={h} style={{ padding: "10px 12px", textAlign: "left", borderBottom: "1px solid #e2e8f0", fontWeight: 600, color: "#475569", fontSize: 12, whiteSpace: "nowrap" }}>{h}</th>
                     ))}
                   </tr>
@@ -300,10 +300,10 @@ function StoredDocsList({ highlightDocId }: { highlightDocId?: string | null }) 
           {/* Pagination */}
           {total > STORED_PAGE && (
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "10px 16px", borderTop: "1px solid #f1f5f9", fontSize: 13, color: "#64748b" }}>
-              <span>총 {total}건</span>
+              <span>{total} total</span>
               <div style={{ display: "flex", gap: 6 }}>
-                <button onClick={() => void load(offset - STORED_PAGE)} disabled={!hasPrev || loading} style={btnSt.page}>이전</button>
-                <button onClick={() => void load(offset + STORED_PAGE)} disabled={!hasNext || loading} style={btnSt.page}>다음</button>
+                <button onClick={() => void load(offset - STORED_PAGE)} disabled={!hasPrev || loading} style={btnSt.page}>Previous</button>
+                <button onClick={() => void load(offset + STORED_PAGE)} disabled={!hasNext || loading} style={btnSt.page}>Next</button>
               </div>
             </div>
           )}
@@ -365,7 +365,7 @@ function StoredDocsList({ highlightDocId }: { highlightDocId?: string | null }) 
   );
 }
 
-// ── PipelineStatusPanel (처리 현황) ───────────────────────────────────────────
+// ── PipelineStatusPanel (processing status) ───────────────────────────────────────────
 const PIPELINE_STATUSES = ["processing", "failed", "hitl_pending"] as const;
 
 function PipelineStatusPanel() {
@@ -410,12 +410,12 @@ function PipelineStatusPanel() {
     <div style={{ display: "flex", gap: 16, alignItems: "flex-start" }}>
       <div style={{ width: 280, flexShrink: 0, background: "#fff", borderRadius: 12, border: "1px solid #e2e8f0", overflow: "hidden" }}>
         <div style={{ padding: "12px 16px", borderBottom: "1px solid #f1f5f9", fontSize: 14, fontWeight: 700 }}>
-          처리 중 / 실패 {!loading && `(${docs.length}건)`}
+          Processing / Failed {!loading && `(${docs.length})`}
         </div>
         {loading ? (
-          <div style={{ padding: 24, textAlign: "center", color: "#94a3b8", fontSize: 13 }}>불러오는 중...</div>
+          <div style={{ padding: 24, textAlign: "center", color: "#94a3b8", fontSize: 13 }}>Loading...</div>
         ) : docs.length === 0 ? (
-          <div style={{ padding: 24, textAlign: "center", color: "#94a3b8", fontSize: 13 }}>처리 중인 문서가 없습니다.</div>
+          <div style={{ padding: 24, textAlign: "center", color: "#94a3b8", fontSize: 13 }}>No documents are being processed.</div>
         ) : docs.map(doc => (
           <div
             key={doc.doc_id}
@@ -436,15 +436,15 @@ function PipelineStatusPanel() {
       <div style={{ flex: 1, minWidth: 0 }}>
         {selected ? (
           detailLoading ? (
-            <div style={{ padding: 48, textAlign: "center", color: "#94a3b8" }}>불러오는 중...</div>
+            <div style={{ padding: 48, textAlign: "center", color: "#94a3b8" }}>Loading...</div>
           ) : details ? (
             <PipelineFlow traces={details.agent_traces} isProcessing={selected.status === "processing"} />
           ) : (
-            <div style={{ padding: 48, textAlign: "center", color: "#94a3b8" }}>조회 실패</div>
+            <div style={{ padding: 48, textAlign: "center", color: "#94a3b8" }}>Failed to load</div>
           )
         ) : (
           <div style={{ padding: 48, textAlign: "center", color: "#94a3b8", fontSize: 13 }}>
-            왼쪽에서 문서를 선택하면 파이프라인 현황이 표시됩니다.
+            Select a document on the left to see its pipeline status.
           </div>
         )}
       </div>
@@ -452,7 +452,7 @@ function PipelineStatusPanel() {
   );
 }
 
-// ── ParsePreviewPanel (파싱 미리보기) ─────────────────────────────────────────
+// ── ParsePreviewPanel (parsing preview) ─────────────────────────────────────────
 function ParsePreviewPanel() {
   const [docs, setDocs]         = useState<DocListItem[]>([]);
   const [loading, setLoading]   = useState(true);
@@ -495,12 +495,12 @@ function ParsePreviewPanel() {
     <div style={{ display: "flex", gap: 16, alignItems: "flex-start" }}>
       <div style={{ width: 260, flexShrink: 0, background: "#fff", borderRadius: 12, border: "1px solid #e2e8f0", overflow: "hidden" }}>
         <div style={{ padding: "12px 16px", borderBottom: "1px solid #f1f5f9", fontSize: 14, fontWeight: 700 }}>
-          문서 선택 {!loading && `(${docs.length}건)`}
+          Select a document {!loading && `(${docs.length})`}
         </div>
         {loading ? (
-          <div style={{ padding: 24, textAlign: "center", color: "#94a3b8", fontSize: 13 }}>불러오는 중...</div>
+          <div style={{ padding: 24, textAlign: "center", color: "#94a3b8", fontSize: 13 }}>Loading...</div>
         ) : docs.length === 0 ? (
-          <div style={{ padding: 24, textAlign: "center", color: "#94a3b8", fontSize: 13 }}>적재 완료 문서가 없습니다.</div>
+          <div style={{ padding: 24, textAlign: "center", color: "#94a3b8", fontSize: 13 }}>No stored documents.</div>
         ) : (
           <div style={{ maxHeight: "70vh", overflowY: "auto" }}>
             {docs.map(doc => (
@@ -527,17 +527,17 @@ function ParsePreviewPanel() {
       <div style={{ flex: 1, minWidth: 0 }}>
         {selected ? (
           detailLoading ? (
-            <div style={{ padding: 48, textAlign: "center", color: "#94a3b8" }}>청크 로딩 중...</div>
+            <div style={{ padding: 48, textAlign: "center", color: "#94a3b8" }}>Loading chunks...</div>
           ) : details && details.chunks.length > 0 ? (
             <DocumentAnalyzer chunks={details.chunks} docId={selected.doc_id} />
           ) : details ? (
-            <div style={{ padding: 48, textAlign: "center", color: "#94a3b8", fontSize: 13 }}>청크 데이터가 없습니다.</div>
+            <div style={{ padding: 48, textAlign: "center", color: "#94a3b8", fontSize: 13 }}>No chunk data.</div>
           ) : (
-            <div style={{ padding: 48, textAlign: "center", color: "#94a3b8" }}>조회 실패</div>
+            <div style={{ padding: 48, textAlign: "center", color: "#94a3b8" }}>Failed to load</div>
           )
         ) : (
           <div style={{ padding: 48, textAlign: "center", color: "#94a3b8", fontSize: 13 }}>
-            왼쪽에서 문서를 선택하면 청크 분석이 표시됩니다.
+            Select a document on the left to see its chunk analysis.
           </div>
         )}
       </div>
@@ -575,11 +575,11 @@ export default function KmsManagePage() {
         position: "sticky", top: 0, zIndex: 10,
         overflowX: "auto",
       }}>
-        <TabBtn active={tab === "upload"}   onClick={() => setTab("upload")}>📄 문서 업로드</TabBtn>
-        <TabBtn active={tab === "pipeline"} onClick={() => setTab("pipeline")}>⚙️ 처리 현황</TabBtn>
-        <TabBtn active={tab === "analyzer"} onClick={() => setTab("analyzer")}>🔬 파싱 미리보기</TabBtn>
-        <TabBtn active={tab === "hitl"}     onClick={() => setTab("hitl")}>🔍 HITL 검토</TabBtn>
-        <TabBtn active={tab === "stored"}   onClick={() => setTab("stored")}>✅ 적재 완료 문서</TabBtn>
+        <TabBtn active={tab === "upload"}   onClick={() => setTab("upload")}>📄 Upload</TabBtn>
+        <TabBtn active={tab === "pipeline"} onClick={() => setTab("pipeline")}>⚙️ Processing Status</TabBtn>
+        <TabBtn active={tab === "analyzer"} onClick={() => setTab("analyzer")}>🔬 Parsing Preview</TabBtn>
+        <TabBtn active={tab === "hitl"}     onClick={() => setTab("hitl")}>🔍 HITL Review</TabBtn>
+        <TabBtn active={tab === "stored"}   onClick={() => setTab("stored")}>✅ Stored Documents</TabBtn>
       </div>
 
       {/* Content */}

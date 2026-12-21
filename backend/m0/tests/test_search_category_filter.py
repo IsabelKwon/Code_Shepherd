@@ -1,15 +1,15 @@
-"""TDD (RED): search_kms category 필터 — asyncpg AmbiguousParameterError 재현 및 수정 검증.
+"""TDD (RED): search_kms category filter — reproduce asyncpg AmbiguousParameterError and verify the fix.
 
-버그: category=None 시 asyncpg가 untyped NULL 전송 → PostgreSQL 파싱 단계 실패
+Bug: with category=None, asyncpg sends an untyped NULL → PostgreSQL fails at the parsing stage
     asyncpg.exceptions.AmbiguousParameterError: could not determine data type of parameter $2
 
-수정 방향:
-    1. category 입력 정규화: None / "" / 공백 → None
-    2. sqlalchemy bindparam(type_=String) 으로 타입 명시
+Fix:
+    1. Normalize the category input: None / "" / whitespace → None
+    2. Make the type explicit with sqlalchemy bindparam(type_=String)
 
-테스트 대상:
-    app.routes.kms_routes._normalize_category   (순수 함수, DB 불필요)
-    app.routes.kms_routes.build_search_params    (SQL 파라미터 딕셔너리 생성)
+Under test:
+    app.routes.kms_routes._normalize_category   (pure function, no DB needed)
+    app.routes.kms_routes.build_search_params    (creates the SQL parameter dictionary)
 """
 
 from __future__ import annotations
@@ -21,65 +21,65 @@ from sqlalchemy import bindparam as sa_bindparam
 
 
 # ---------------------------------------------------------------------------
-# User Journey 1: category 정규화
+# User Journey 1: category normalization
 # ---------------------------------------------------------------------------
 
 class TestNormalizeCategory:
 
     def test_none_returns_none(self):
-        """category=None 은 None을 반환해야 한다."""
+        """category=None must return None."""
         from app.routes.kms_routes import _normalize_category
 
         assert _normalize_category(None) is None
 
     def test_empty_string_returns_none(self):
-        """category='' 은 None으로 정규화되어야 한다."""
+        """category='' must be normalized to None."""
         from app.routes.kms_routes import _normalize_category
 
         assert _normalize_category("") is None
 
     def test_whitespace_only_returns_none(self):
-        """category='   ' 는 None으로 정규화되어야 한다."""
+        """category='   ' must be normalized to None."""
         from app.routes.kms_routes import _normalize_category
 
         assert _normalize_category("   ") is None
 
     def test_valid_category_returned_as_is(self):
-        """유효한 카테고리 문자열은 그대로 반환되어야 한다."""
+        """A valid category string must be returned as-is."""
         from app.routes.kms_routes import _normalize_category
 
         assert _normalize_category("보안") == "보안"
 
     def test_category_with_whitespace_preserved(self):
-        """앞뒤 공백이 있는 유효 카테고리는 strip 후 반환되어야 한다."""
+        """A valid category with leading/trailing whitespace must be returned stripped."""
         from app.routes.kms_routes import _normalize_category
 
         assert _normalize_category("  보안  ") == "보안"
 
 
 # ---------------------------------------------------------------------------
-# User Journey 2: SQL 파라미터에 category bindparam 타입이 명시되어야 한다
+# User Journey 2: the category bindparam type must be explicit in the SQL parameters
 # ---------------------------------------------------------------------------
 
 class TestSearchQueryBindparam:
 
     def test_search_sql_text_has_category_bindparam_with_type(self):
-        """search SQL TextClause에 category bindparam이 String 타입으로 등록되어야 한다."""
+        """The search SQL TextClause must register the category bindparam as a String type."""
         from app.routes.kms_routes import _build_search_sql
 
         sql_clause = _build_search_sql()
-        # bindparams에 'category'가 String 타입으로 설정되어 있어야 함
+        # bindparams must have 'category' set as a String type
         bound = {p.key: p for p in sql_clause._bindparams.values()}
         assert "category" in bound, (
-            "_build_search_sql()가 반환하는 TextClause에 'category' bindparam이 없습니다."
+            "the TextClause returned by _build_search_sql() has no 'category' bindparam."
         )
         assert isinstance(bound["category"].type, String), (
-            "category bindparam의 type이 String이 아닙니다. "
-            "asyncpg가 untyped NULL을 전송하면 PostgreSQL이 타입 추론에 실패합니다."
+            "the type of the category bindparam is not String. "
+            "if asyncpg sends an untyped NULL, PostgreSQL fails to infer the type."
         )
 
     def test_search_sql_text_contains_category_is_null_pattern(self):
-        """SQL에 category IS NULL OR = :category 패턴이 있어야 한다."""
+        """The SQL must contain the category IS NULL OR = :category pattern."""
         from app.routes.kms_routes import _build_search_sql
 
         sql_str = _build_search_sql().text
@@ -88,15 +88,15 @@ class TestSearchQueryBindparam:
 
 
 # ---------------------------------------------------------------------------
-# User Journey 3: category=None 시 500 에러 없이 정상 동작
+# User Journey 3: works without a 500 error when category=None
 # ---------------------------------------------------------------------------
 
 class TestSearchKmsCategoryNone:
 
     @pytest.mark.asyncio
     async def test_search_without_category_does_not_raise(self):
-        """category=None 으로 검색 시 AmbiguousParameterError가 발생하지 않아야 한다."""
-        # 실제 DB 없이, session.execute가 호출되는지만 확인
+        """Searching with category=None must not raise AmbiguousParameterError."""
+        # Without a real DB, only check that session.execute is called
         mock_rows = MagicMock()
         mock_rows.mappings.return_value.fetchall.return_value = []
 
@@ -123,13 +123,13 @@ class TestSearchKmsCategoryNone:
                 current_user=current_user,
             )
 
-        # session.execute가 호출되었어야 함 (파싱 단계 에러 없이)
+        # session.execute must have been called (no error at the parsing stage)
         mock_session.execute.assert_called_once()
         assert result is not None
 
     @pytest.mark.asyncio
     async def test_search_with_empty_string_category_treated_as_none(self):
-        """category='' 은 None으로 정규화되어 정상 동작해야 한다."""
+        """category='' must be normalized to None and work."""
         mock_rows = MagicMock()
         mock_rows.mappings.return_value.fetchall.return_value = []
 
@@ -157,16 +157,16 @@ class TestSearchKmsCategoryNone:
             )
 
         mock_session.execute.assert_called_once()
-        # 호출 시 전달된 파라미터에서 category 확인
+        # Check category in the parameters passed to the call
         call_args = mock_session.execute.call_args
         params = call_args[0][1] if call_args[0] else call_args[1].get("parameters", {})
         assert params.get("category") is None, (
-            f"category='' 이 None으로 정규화되지 않았습니다. 실제값: {params.get('category')}"
+            f"category='' was not normalized to None. Actual value: {params.get('category')}"
         )
 
     @pytest.mark.asyncio
     async def test_search_with_valid_category_passes_through(self):
-        """category='보안' 은 그대로 SQL에 전달되어야 한다."""
+        """category='보안' must be passed to the SQL as-is."""
         mock_rows = MagicMock()
         mock_rows.mappings.return_value.fetchall.return_value = []
 

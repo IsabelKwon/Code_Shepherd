@@ -1,9 +1,9 @@
-"""Task 14 — tracing.py TDD 테스트.
+"""Task 14 — tracing.py TDD tests.
 
-단위 테스트: SQLite (임시 DB), 상태 매핑 로직, uuid 핸들링
-통합 테스트: GCP Postgres 트랜잭션 + 롤백 (POSTGRES_URL 필요, psycopg2 필요)
+Unit tests: SQLite (temporary DB), status mapping logic, uuid handling
+Integration tests: GCP Postgres transaction + rollback (requires POSTGRES_URL and psycopg2)
 
-GCP agent_traces 실제 스키마:
+Actual GCP agent_traces schema:
   trace_id text PK, task_id uuid(nullable), agent_name text, doc_id uuid(nullable),
   status text CHECK(running/success/fail/review), started_at, ended_at,
   execution_ms int CHECK(>=0), error_message text, created_at, input_summary text, output_summary text
@@ -22,10 +22,10 @@ import pytest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
-# ─── 단위 테스트 (SQLite) ────────────────────────────────────────────────────────
+# ─── unit tests (SQLite) ─────────────────────────────────────────────────────────
 
 class TestLogTraceSQLite:
-    """log_trace() — 임시 SQLite DB로 격리."""
+    """log_trace() — isolated in a temporary SQLite DB."""
 
     def setup_method(self):
         self._tf = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
@@ -61,7 +61,7 @@ class TestLogTraceSQLite:
         return rows
 
     def test_log_trace_creates_row(self):
-        """log_trace() 호출 시 agent_traces에 1행이 생성된다."""
+        """Calling log_trace() creates 1 row in agent_traces."""
         self._log("trc-001", "test_verification", "task-abc", 42, "success", 1500)
         rows = self._readback()
         assert len(rows) == 1
@@ -74,7 +74,7 @@ class TestLogTraceSQLite:
         assert r[5] == 1500
 
     def test_log_trace_upsert_same_trace_id(self):
-        """같은 trace_id로 두 번 호출하면 status가 업데이트되고 행은 1개."""
+        """Calling it twice with the same trace_id updates status and keeps 1 row."""
         self._log("trc-dup", "performance", "task-x", 10, "running", 0)
         self._log("trc-dup", "performance", "task-x", 10, "success", 2000,
                   error_message=None)
@@ -84,14 +84,14 @@ class TestLogTraceSQLite:
         assert rows[0][5] == 2000
 
     def test_log_trace_error_message_stored(self):
-        """error_message가 저장된다."""
+        """error_message is saved."""
         self._log("trc-err", "test_verification", "t1", 5, "partial_fail", 500,
                   error_message="memory_leak 타임아웃")
         rows = self._readback()
         assert rows[0][6] == "memory_leak 타임아웃"
 
     def test_log_trace_multiple_agents(self):
-        """에이전트별로 별도 행이 생성된다."""
+        """A separate row is created per agent."""
         self._log("trc-tv", "test_verification", "t1", 1, "success", 100)
         self._log("trc-pf", "performance", "t1", 1, "success", 200)
         rows = self._readback()
@@ -100,10 +100,10 @@ class TestLogTraceSQLite:
         assert agents == {"test_verification", "performance"}
 
 
-# ─── GCP 매핑 로직 단위 테스트 ────────────────────────────────────────────────────
+# ─── GCP mapping logic unit tests ─────────────────────────────────────────────────
 
 class TestGCPStatusMapping:
-    """_GCP_STATUS 매핑 테이블 직접 검증 (DB 불필요)."""
+    """Checks the _GCP_STATUS mapping table directly (no DB needed)."""
 
     def test_partial_fail_maps_to_success(self):
         from tracing import _GCP_STATUS
@@ -120,10 +120,10 @@ class TestGCPStatusMapping:
 
 
 class TestUUIDHandling:
-    """log_trace_pg에서 task_id uuid 변환 로직 검증."""
+    """Checks the task_id uuid conversion logic in log_trace_pg."""
 
     def test_valid_uuid_string_accepted(self):
-        """정상 uuid 문자열은 그대로 받아들여진다."""
+        """A valid uuid string is accepted as-is."""
         import uuid as _uuid
         valid = str(_uuid.uuid4())
         try:
@@ -133,19 +133,19 @@ class TestUUIDHandling:
             pytest.fail("유효한 uuid가 ValueError를 일으킴")
 
     def test_non_uuid_string_raises(self):
-        """'demo-001' 같은 비-uuid는 UUID() 생성 시 ValueError 발생."""
+        """A non-uuid such as 'demo-001' raises ValueError when creating UUID()."""
         import uuid as _uuid
         with pytest.raises((ValueError, AttributeError)):
             _uuid.UUID("demo-001")
 
     def test_none_task_id_raises(self):
-        """None task_id는 UUID() 생성 시 AttributeError 발생."""
+        """A None task_id raises AttributeError when creating UUID()."""
         import uuid as _uuid
         with pytest.raises((ValueError, AttributeError, TypeError)):
             _uuid.UUID(None)
 
 
-# ─── 통합 테스트 (GCP Postgres, 트랜잭션+롤백) ───────────────────────────────────
+# ─── integration tests (GCP Postgres, transaction+rollback) ──────────────────────
 
 psycopg2 = pytest.importorskip("psycopg2", reason="psycopg2 미설치 — 통합 테스트 스킵")
 
@@ -176,16 +176,16 @@ def pg_conn_trace():
 
 
 class TestLogTracePGIntegration:
-    """GCP Postgres — agent_traces 2행 적재 후 롤백, 공유 DB 변경 0."""
+    """GCP Postgres — loads 2 agent_traces rows, then rolls back; 0 changes to the shared DB."""
 
     def test_log_trace_pg_two_rows_rollback(self, pg_conn_trace):
-        """uuid + non-uuid task_id, partial_fail 매핑, rollback 검증."""
+        """Checks uuid + non-uuid task_id, partial_fail mapping and rollback."""
         from tracing import log_trace_pg
 
         real_uuid = str(uuid.uuid4())
         tid1 = f"trc_{uuid.uuid4().hex[:8]}_tv"
         tid2 = f"trc_{uuid.uuid4().hex[:8]}_pf"
-        scan_marker = 99988  # 고유 마커 — 같은 scan_id 행 필터용
+        scan_marker = 99988  # Unique marker — to filter rows with the same scan_id
 
         # row 1: uuid task_id + success
         log_trace_pg(
@@ -197,7 +197,7 @@ class TestLogTracePGIntegration:
             status="success",
             execution_ms=1500,
         )
-        # row 2: 비-uuid task_id + partial_fail → success 매핑
+        # row 2: non-uuid task_id + partial_fail → success mapping
         log_trace_pg(
             pg_conn_trace,
             trace_id=tid2,
@@ -218,41 +218,41 @@ class TestLogTracePGIntegration:
             )
             rows = cur.fetchall()
 
-        pg_conn_trace.rollback()  # 공유 DB 변경 0
+        pg_conn_trace.rollback()  # 0 changes to the shared DB
 
-        # 검증: 2행 적재됨
-        assert len(rows) == 2, f"agent_traces 2행 기대, 실제 {len(rows)}행"
+        # Check: 2 rows loaded
+        assert len(rows) == 2, f"expected 2 agent_traces rows, actual {len(rows)}"
 
-        # 검증: status 모두 허용값(running/success/fail/review)
+        # Check: every status is an allowed value (running/success/fail/review)
         gcp_allowed = {"running", "success", "fail", "review"}
         for r in rows:
-            assert r[1] in gcp_allowed, f"허용되지 않는 status: {r[1]}"
+            assert r[1] in gcp_allowed, f"status not allowed: {r[1]}"
 
         by_agent = {r[0]: r for r in rows}
 
-        # test_verification: uuid task_id → 컬럼에 저장됨 (None이 아님)
+        # test_verification: uuid task_id → saved in the column (not None)
         tv = by_agent["test_verification"]
-        assert tv[2] is not None, "uuid task_id가 NULL로 저장됨"
+        assert tv[2] is not None, "a uuid task_id was stored as NULL"
 
-        # performance: 비-uuid "demo-001" → task_id=NULL
+        # performance: non-uuid "demo-001" → task_id=NULL
         pf = by_agent["performance"]
-        assert pf[2] is None, f"비-uuid task_id가 NULL이 아님: {pf[2]}"
+        assert pf[2] is None, f"a non-uuid task_id is not NULL: {pf[2]}"
 
-        # performance: output_summary에 dev3_status=partial_fail 보존됨
+        # performance: dev3_status=partial_fail is kept in output_summary
         out_summary = json.loads(pf[5])
         assert out_summary.get("dev3_status") == "partial_fail", \
-            f"dev3_status 보존 안됨: {out_summary}"
+            f"dev3_status not preserved: {out_summary}"
 
-        # performance: scan_id가 output_summary에 동봉됨
+        # performance: scan_id is included in output_summary
         assert out_summary.get("scan_id") == scan_marker, \
-            f"scan_id 동봉 안됨: {out_summary}"
+            f"scan_id not included: {out_summary}"
 
     def test_log_trace_pg_execution_ms_nonnegative(self, pg_conn_trace):
-        """execution_ms가 0 이상이어야 한다 (CHECK 제약 대응)."""
+        """execution_ms must be 0 or more (for the CHECK constraint)."""
         from tracing import log_trace_pg
 
         tid = f"trc_{uuid.uuid4().hex[:8]}_ms_test"
-        # execution_ms=-1 → max(0, ...) 보정으로 0이 INSERT되어야 함
+        # execution_ms=-1 → corrected by max(0, ...), so 0 must be INSERTed
         log_trace_pg(
             pg_conn_trace,
             trace_id=tid,
@@ -260,7 +260,7 @@ class TestLogTracePGIntegration:
             task_id="demo-ms-test",
             scan_id=99999,
             status="success",
-            execution_ms=-1,  # 음수 → 0으로 보정
+            execution_ms=-1,  # Negative → corrected to 0
         )
         with pg_conn_trace.cursor() as cur:
             cur.execute(
@@ -270,4 +270,4 @@ class TestLogTracePGIntegration:
 
         pg_conn_trace.rollback()
         assert row is not None
-        assert row[0] == 0, f"execution_ms 음수 보정 실패: {row[0]}"
+        assert row[0] == 0, f"negative execution_ms not corrected: {row[0]}"

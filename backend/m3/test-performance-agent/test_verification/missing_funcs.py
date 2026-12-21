@@ -1,8 +1,8 @@
-"""누락 함수 탐지 — 본문이 실행되지 않은 함수를 TEST-004 Minor로 보고.
+"""Missing function detection — reports functions whose body never ran as TEST-004 Minor.
 
-핵심 원칙 (PRD §5.4):
-  def 줄은 모듈 import 시 항상 실행됨 → def line만 보면 모든 함수가 covered로 오판.
-  반드시 body[0].lineno ~ end_lineno 범위와 executed_lines 교집합으로 판정.
+Key principle (PRD §5.4):
+  The def line always runs when the module is imported → looking only at the def line would count every function as covered.
+  The decision must use the intersection of the body[0].lineno ~ end_lineno range and executed_lines.
 """
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ from harness import instrument
 
 @instrument("missing_funcs")
 def detect(repo_path: str, changed: dict[str, set[int]]) -> list[Issue]:
-    """changed 파일 내 본문이 실행되지 않은 함수를 탐지한다."""
+    """Detects functions in the changed files whose body never ran."""
     cov_path = Path(repo_path) / "coverage.json"
     if not cov_path.exists():
         return []
@@ -24,7 +24,7 @@ def detect(repo_path: str, changed: dict[str, set[int]]) -> list[Issue]:
     data = json.loads(cov_path.read_text(encoding="utf-8"))
     files_data = data.get("files", {})
 
-    # coverage.json 키를 forward-slash로 정규화해 cross-platform 매칭
+    # Normalize coverage.json keys to forward slashes for cross-platform matching
     normalized = {k.replace("\\", "/"): v for k, v in files_data.items()}
 
     issues: list[Issue] = []
@@ -52,7 +52,7 @@ def detect(repo_path: str, changed: dict[str, set[int]]) -> list[Issue]:
             if not node.body:
                 continue
 
-            # body-line 체크 — def-line 함정 방지
+            # body-line check — avoids the def-line trap
             body_start = node.body[0].lineno
             body_end = node.end_lineno or body_start
             body_lines = set(range(body_start, body_end + 1))

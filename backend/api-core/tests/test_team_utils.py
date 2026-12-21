@@ -1,4 +1,4 @@
-"""TDD: normalize_github_repo — 입력 형식 정규화 & 유효성 검사."""
+"""TDD: normalize_github_repo — input format normalization & validation."""
 
 import pytest
 
@@ -6,7 +6,7 @@ from app.services.team_utils import normalize_github_repo
 
 
 # ---------------------------------------------------------------------------
-# 정상 케이스
+# Normal cases
 # ---------------------------------------------------------------------------
 
 def test_owner_repo_format_passes():
@@ -14,7 +14,7 @@ def test_owner_repo_format_passes():
 
 
 def test_full_https_url_extracted():
-    """오늘 수정된 버그 — 전체 URL 입력 시 owner/repo 추출."""
+    """Bug fixed today — extract owner/repo when a full URL is entered."""
     assert normalize_github_repo("https://github.com/akdlemfla24-dotcom/first_work") == "akdlemfla24-dotcom/first_work"
 
 
@@ -39,7 +39,7 @@ def test_hyphen_dot_underscore_in_names():
 
 
 # ---------------------------------------------------------------------------
-# 오류 케이스
+# Error cases
 # ---------------------------------------------------------------------------
 
 def test_empty_string_raises():
@@ -58,7 +58,7 @@ def test_only_slash_raises():
 
 
 def test_three_segments_raises():
-    """owner/repo/extra 형식은 거부."""
+    """Reject the owner/repo/extra format."""
     with pytest.raises(ValueError):
         normalize_github_repo("owner/repo/extra")
 
@@ -69,6 +69,6 @@ def test_special_chars_raises():
 
 
 def test_non_github_url_raises():
-    """gitlab.com 등 다른 도메인은 거부."""
+    """Reject other domains such as gitlab.com."""
     with pytest.raises(ValueError):
         normalize_github_repo("https://gitlab.com/owner/repo")

@@ -1,11 +1,11 @@
 """
-test_list_documents_limit.py — list_documents 엔드포인트 limit 경계값 테스트
+test_list_documents_limit.py — limit boundary tests for the list_documents endpoint
 
-검증 항목:
+Checks:
   - limit > 10000 → 422
   - limit <= 0    → 422
-  - limit = 10000 → 정상 (422 아님)
-  - approved status 필터 → 정상 (ALLOWED_DOC_STATUSES에 포함)
+  - limit = 10000 → OK (not 422)
+  - approved status filter → OK (included in ALLOWED_DOC_STATUSES)
 """
 
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -18,16 +18,16 @@ import app.routes.kms_routes as kms_routes
 
 
 # ---------------------------------------------------------------------------
-# 픽스처 — 최소한의 앱 + DB 목
+# Fixtures — minimal app + DB mock
 # ---------------------------------------------------------------------------
 
 @pytest.fixture()
 def client():
-    """kms_routes 라우터만 등록한 테스트 앱."""
+    """Test app with only the kms_routes router registered."""
     app = FastAPI()
     app.include_router(kms_routes.router)
 
-    # DB 세션 팩토리 목
+    # DB session factory mock
     mock_session = AsyncMock(spec=AsyncSession)
     mock_result = MagicMock()
     mock_result.mappings.return_value.fetchone.return_value = {"count": 0}
@@ -40,7 +40,7 @@ def client():
     mock_factory.return_value = mock_session
     kms_routes._db_session_factory = mock_factory
 
-    # 인증 의존성 우회
+    # Bypass the auth dependency
     from app.dependencies import get_current_kms_user
     app.dependency_overrides[get_current_kms_user] = lambda: {
         "user_id": "test-user", "role": "lead", "team": "dev"
@@ -54,7 +54,7 @@ def client():
 
 
 # ---------------------------------------------------------------------------
-# limit 경계값 테스트
+# limit boundary tests
 # ---------------------------------------------------------------------------
 
 class TestListDocumentsLimit:

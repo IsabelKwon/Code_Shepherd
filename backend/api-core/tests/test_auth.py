@@ -1,4 +1,4 @@
-"""TDD: OAuth 콜백 — user upsert + JWT 발급, 토큰 거부, logout 무효화."""
+"""TDD: OAuth callback — user upsert + JWT issuing, token rejection, logout invalidation."""
 
 from __future__ import annotations
 

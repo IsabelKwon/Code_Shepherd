@@ -1,4 +1,4 @@
-"""RAG 검색 어댑터 — SearchAdapter 인터페이스(D33) + embed_query + 검색 텍스트 빌더 (Section 5)."""
+"""RAG search adapter — SearchAdapter interface (D33) + embed_query + search text builders (Section 5)."""
 
 import json
 import os
@@ -13,7 +13,7 @@ from app.models.review_issue import ReviewIssue
 
 
 def build_search1_text(issue: ReviewIssue) -> str:
-    """검색1 — keyword + sub_category + code_context → security_guide(개념 설명) 검색용."""
+    """Search 1 — keyword + sub_category + code_context → for searching security_guide (concept explanations)."""
     parts = []
     if issue.keyword:
         parts.append(f"keyword: {issue.keyword}")
@@ -25,7 +25,7 @@ def build_search1_text(issue: ReviewIssue) -> str:
 
 
 def build_search2_text(issue: ReviewIssue) -> str:
-    """검색2 — keyword + sub_category + code_snippet(있으면) + language/framework/version → coding_convention 검색용."""
+    """Search 2 — keyword + sub_category + code_snippet (if any) + language/framework/version → for searching coding_convention."""
     parts = []
     if issue.keyword:
         parts.append(f"keyword: {issue.keyword}")
@@ -43,7 +43,7 @@ def build_search2_text(issue: ReviewIssue) -> str:
 
 
 def build_search3_text(issue: ReviewIssue) -> str:
-    """검색3 — keyword + sub_category + language/framework/version + code_snippet(있으면) → learning_resource 검색용."""
+    """Search 3 — keyword + sub_category + language/framework/version + code_snippet (if any) → for searching learning_resource."""
     parts = []
     if issue.keyword:
         parts.append(f"keyword: {issue.keyword}")
@@ -61,7 +61,7 @@ def build_search3_text(issue: ReviewIssue) -> str:
 
 
 async def embed_query(query_text: str) -> list[float]:
-    """bge-m3(Ollama) 쿼리 임베딩 — 1024차원. KMS 문서 임베딩(scripts/embed_kms_docs.py)과 동일 모델 사용 필수."""
+    """bge-m3 (Ollama) query embedding — 1024 dimensions. Must use the same model as the KMS document embeddings (scripts/embed_kms_docs.py)."""
     base_url = os.environ.get("OLLAMA_BASE_URL", "http://localhost:11434")
     model = os.environ.get("OLLAMA_EMBEDDING_MODEL", "bge-m3")
     async with httpx.AsyncClient(timeout=30.0) as client:
@@ -74,7 +74,7 @@ async def embed_query(query_text: str) -> list[float]:
 
 
 class SearchAdapter(ABC):
-    """RAG 검색 백엔드 인터페이스 (D33). Phase 1: PgvectorAdapter, 추후 FTS/Hybrid로 교체 가능 (pipeline 코드 변경 없음)."""
+    """RAG search backend interface (D33). Phase 1: PgvectorAdapter; can later be replaced with FTS/Hybrid (no pipeline code changes)."""
 
     @abstractmethod
     async def search(self, embedding: list[float], category: str | None = None, limit: int = 3) -> list[dict]:
@@ -82,7 +82,7 @@ class SearchAdapter(ABC):
 
 
 class PgvectorAdapter(SearchAdapter):
-    """chunk_embeddings 테이블 코사인 유사도 검색 + metadata.category JSONB 필터 (D33 Phase 1 구현체)."""
+    """Cosine similarity search on the chunk_embeddings table + metadata.category JSONB filter (Phase 1 implementation of D33)."""
 
     def __init__(self, session: AsyncSession):
         self._session = session
@@ -115,9 +115,9 @@ class PgvectorAdapter(SearchAdapter):
 
 @traceable(run_type="retriever", name="rag_search")
 async def rag_search(adapter: SearchAdapter, embedding: list[float], category: str) -> list[dict] | None:
-    """D15 — category 필터 검색 결과가 2개 미만이면 필터를 제거하고 1회 재시도한다.
+    """D15 — if a search with the category filter returns fewer than 2 results, remove the filter and retry once.
 
-    재시도 후에도 결과가 비어 있으면 None을 반환해 LLM 자체 생성 fallback 신호로 사용한다.
+    If the retry is also empty, return None as the signal for the fallback where the LLM generates the content itself.
     """
     results = await adapter.search(embedding, category=category)
     if len(results) < 2:

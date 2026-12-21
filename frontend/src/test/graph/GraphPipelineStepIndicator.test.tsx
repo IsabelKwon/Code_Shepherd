@@ -4,7 +4,7 @@ import { GraphPipelineStepIndicator } from "@/components/GraphPipelineStepIndica
 import type { StepStatuses } from "@/types/graphPipeline";
 
 describe("GraphPipelineStepIndicator", () => {
-  it("5개 단계 이름 모두 렌더링", () => {
+  it("renders all 5 step names", () => {
     // Arrange
     const statuses: Partial<StepStatuses> = {};
     // Act
@@ -17,7 +17,7 @@ describe("GraphPipelineStepIndicator", () => {
     expect(screen.getByText("Resolver")).toBeInTheDocument();
   });
 
-  it("RUNNING 단계 항목에 파란 하이라이트 배경 적용", () => {
+  it("applies a blue highlight background to the RUNNING step", () => {
     // Arrange
     const statuses: Partial<StepStatuses> = { Crawler: "RUNNING" };
     // Act
@@ -27,7 +27,7 @@ describe("GraphPipelineStepIndicator", () => {
     expect(crawlerItem).toHaveClass("bg-blue-50");
   });
 
-  it("statuses 없는 단계는 PENDING으로 기본 표시", () => {
+  it("shows steps without statuses as PENDING by default", () => {
     // Arrange
     const statuses: Partial<StepStatuses> = { Input: "DONE" };
     // Act
@@ -40,7 +40,7 @@ describe("GraphPipelineStepIndicator", () => {
     expect(dots[1]).toHaveClass("bg-gray-300");
   });
 
-  it("Resolver가 Writer보다 먼저 표시됨 (Resolver는 HITL 승인 전 Extract 단계에서 완료되고, Writer는 HITL 승인 후에만 실행됨)", () => {
+  it("shows Resolver before Writer (Resolver completes in the Extract stage before HITL approval; Writer runs only after HITL approval)", () => {
     // Arrange
     const statuses: Partial<StepStatuses> = {};
     // Act

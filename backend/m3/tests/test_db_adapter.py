@@ -1,4 +1,4 @@
-"""db_adapter 단위테스트 — mock SQLite 경로로 격리."""
+"""db_adapter unit tests — isolated with a mock SQLite path."""
 from __future__ import annotations
 
 import os
@@ -70,7 +70,7 @@ def _make_finding(
 
 @pytest.fixture
 def mock_db(tmp_path):
-    """테스트마다 독립 SQLite DB."""
+    """A separate SQLite DB for each test."""
     return tmp_path / "test_review_issue.db"
 
 
@@ -128,7 +128,7 @@ def test_code_snippet_preserves_context_lines():
 # ── _name_of_function ──────────────────────────────────────────────────────────
 
 def test_name_from_evidence_def_line():
-    """evidence_lines에 def 선언이 포함된 경우 — 함수명 직접 추출."""
+    """evidence_lines contains the def declaration — extracts the function name directly."""
     ev = [
         "+    async def verify_payment(self, payment_id: str) -> dict:",
         "+        response = requests.get(url)",
@@ -137,7 +137,7 @@ def test_name_from_evidence_def_line():
 
 
 def test_name_from_diff_context():
-    """evidence_lines에 def 없지만 diff 컨텍스트로 추출."""
+    """No def in evidence_lines, but extracted from the diff context."""
     ev = [
         "+        response = requests.get(",
         '+            f"https://api.payment.com/v1/payments/{payment_id}",',
@@ -149,7 +149,7 @@ def test_name_from_diff_context():
 
 
 def test_name_from_diff_second_func():
-    """diff 두 번째 함수(refund)의 evidence 라인에서 refund 추출."""
+    """Extracts refund from an evidence line in the second function (refund) of the diff."""
     ev = [
         '+        result = requests.post(',
         '+            "https://api.payment.com/v1/refunds",',
@@ -159,7 +159,7 @@ def test_name_from_diff_second_func():
 
 
 def test_name_returns_none_without_diff():
-    """diff 없고 evidence에 def도 없으면 None."""
+    """None if there is no diff and no def in the evidence."""
     ev = ["+    r = requests.get(url)"]
     assert _name_of_function(ev, "") is None
 
@@ -181,7 +181,7 @@ def test_build_row_field_mapping():
 
 
 def test_build_row_code_snippet_no_prefix():
-    """code_snippet은 +/- 접두 없는 순수 코드."""
+    """code_snippet is plain code without the +/- prefix."""
     f = _make_finding(evidence_lines=["+    r = requests.get(url)"])
     row = _build_row(f, 1, "x/y", None)
     assert row["code_snippet"] == "    r = requests.get(url)"
@@ -189,7 +189,7 @@ def test_build_row_code_snippet_no_prefix():
 
 
 def test_build_row_name_of_function_with_diff():
-    """diff 전달 시 name_of_function 추출."""
+    """Extracts name_of_function when the diff is passed."""
     ev = [
         "+        response = requests.get(",
         '+            f"https://api.payment.com/v1/payments/{payment_id}",',
@@ -213,7 +213,7 @@ def test_build_row_severity_minor():
 
 
 def test_build_row_suggestion_contains_rule_id():
-    """suggestion 문구에 rule_id 출처가 포함되어 있다."""
+    """The suggestion text includes the rule_id source."""
     f = _make_finding("CONV-SQL-008")
     row = _build_row(f, 1, "x/y", None)
     assert "파라미터 바인딩" in row["suggestion"]
@@ -235,7 +235,7 @@ def test_mock_insert_creates_row(mock_db):
 
 
 def test_mock_insert_code_snippet_stored(mock_db):
-    """code_snippet이 DB에 +/- 없이 저장된다."""
+    """code_snippet is saved to the DB without +/-."""
     f = _make_finding(evidence_lines=["+    r = requests.get(url)"])
     row = _build_row(f, 1, "owner/repo", None)
     _mock_insert(row, 1, "owner/repo", mock_db)
@@ -262,7 +262,7 @@ def test_mock_insert_multiple_findings(mock_db):
     assert count == 2
 
 
-# ── insert_review_issues 공개 API ─────────────────────────────────────────────
+# ── insert_review_issues public API ──────────────────────────────────────────
 
 def test_insert_review_issues_disabled_by_default(mock_db, monkeypatch):
     monkeypatch.delenv("ENABLE_DB_WRITE", raising=False)
@@ -286,7 +286,7 @@ def test_insert_review_issues_enabled(mock_db, monkeypatch):
 
 
 def test_insert_review_issues_passes_diff(mock_db, monkeypatch):
-    """diff 파라미터가 _build_row까지 전달되어 name_of_function에 반영된다."""
+    """The diff parameter is passed through to _build_row and reflected in name_of_function."""
     monkeypatch.setenv("ENABLE_DB_WRITE", "true")
     monkeypatch.delenv("DB_HOST", raising=False)
     monkeypatch.setenv("POSTGRES_URL", "postgresql://user:password@host:5432/db")
@@ -333,7 +333,7 @@ def test_insert_does_not_raise_on_db_error(mock_db, monkeypatch):
     insert_review_issues(findings, 4, "owner/repo", _mock_db_path=mock_db)
 
 
-# ── 맵 커버리지 ───────────────────────────────────────────────────────────────
+# ── map coverage ─────────────────────────────────────────────────────────────
 
 def test_all_8_rules_in_keyword_map():
     expected = {
@@ -349,9 +349,9 @@ def test_all_8_rules_in_suggestion_map():
 
 
 def test_rule_map_format():
-    """_RULE_MAP 값이 (keyword, sub_category) 튜플 형식 — 두 필드 모두 비어있지 않음."""
+    """_RULE_MAP values are (keyword, sub_category) tuples — neither field is empty."""
     for rule_id, (keyword, sub_cat) in _RULE_MAP.items():
-        assert keyword, f"{rule_id}: keyword 비어있음"
-        assert sub_cat, f"{rule_id}: sub_category 비어있음"
-        # rule_id가 suggestion에 포함
-        assert rule_id in _SUGGESTION_MAP.get(rule_id, ""), f"{rule_id}: suggestion에 rule_id 없음"
+        assert keyword, f"{rule_id}: keyword is empty"
+        assert sub_cat, f"{rule_id}: sub_category is empty"
+        # rule_id is included in the suggestion
+        assert rule_id in _SUGGESTION_MAP.get(rule_id, ""), f"{rule_id}: no rule_id in suggestion"

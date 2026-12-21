@@ -1,4 +1,4 @@
-"""teams, team_members — 팀·repo·멤버십 (docs/ddl.md additive)
+"""teams, team_members — teams, repos, memberships (docs/ddl.md additive)
 
 Revision ID: 0004
 Revises: 0003

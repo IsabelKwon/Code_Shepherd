@@ -1,7 +1,7 @@
 /**
- * PR 코드 리뷰 페이지.
- * 좌: 팀 PR 목록(api-core /teams/{id}/prs) · 우: 선택 PR 의 리뷰 결과(m3 /review/...).
- * 데이터 없을 때 가짜로 채우지 않고 정직한 빈/처리중 상태를 보여준다.
+ * PR code review page.
+ * Left: team PR list(api-core /teams/{id}/prs) · Right: review result of the selected PR(m3 /review/...).
+ * When there is no data, shows an honest empty/processing state instead of fake content.
  */
 
 import { useEffect, useState } from "react";
@@ -109,15 +109,15 @@ function VerdictBadge({ verdict }: { verdict: Verdict }) {
   );
 }
 
-// ── RAG 파이프라인 trace 타임라인 ─────────────────────────────────────────────
+// ── RAG pipeline trace timeline ─────────────────────────────────────────────
 
 const PIPELINE_SKELETON_LABELS = [
-  "⓪ 입력 수집",
-  "① 개념 추출",
-  "② KMS 검색",
-  "③ 충분성 판단",
-  "④ 규칙 판정",
-  "⑤ 코멘트 생성",
+  "⓪ Collect input",
+  "① Extract concepts",
+  "② KMS search",
+  "③ Sufficiency check",
+  "④ Rule verdict",
+  "⑤ Generate comment",
 ];
 
 function TraceTimeline({
@@ -136,17 +136,17 @@ function TraceTimeline({
 
   return (
     <div className="bg-white border border-notion-border rounded-lg overflow-hidden">
-      {/* 헤더: 클릭으로 토글, 완료 카운터 표시 */}
+      {/* Header: click to toggle, shows the completion counter */}
       <button
         onClick={() => setOpen((o) => !o)}
         className="w-full flex items-center justify-between px-4 py-2.5 border-b border-notion-border hover:bg-notion-bg-secondary transition-colors"
       >
         <h3 className="text-sm font-medium text-notion-text">
-          RAG 파이프라인 실행 흐름
+          RAG Pipeline Execution Flow
         </h3>
         <div className="flex items-center gap-2">
           <span className="text-xs text-notion-text-secondary">
-            {doneCount} / {total} 완료
+            {doneCount} / {total} done
           </span>
           {open ? (
             <ChevronUp size={15} className="text-notion-text-secondary" />
@@ -158,7 +158,7 @@ function TraceTimeline({
 
       {open && (
         <div className="px-4 py-3 space-y-2">
-          {/* waiting 상태: 빈 skeleton 카드 6개 */}
+          {/* waiting state: 6 empty skeleton cards */}
           {showSkeleton && trace.length === 0
             ? PIPELINE_SKELETON_LABELS.map((label, i) => (
                 <div
@@ -191,26 +191,26 @@ function TraceTimeline({
                     key={step.node}
                     className={`flex items-start gap-3 px-4 py-3 rounded-lg border ${cardCls}`}
                   >
-                    {/* 번호 뱃지 */}
+                    {/* Number badge */}
                     <span
                       className={`mt-0.5 flex-shrink-0 w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold ${badgeCls}`}
                     >
                       {i}
                     </span>
 
-                    {/* 라벨 + summary */}
+                    {/* Label + summary */}
                     <div className="flex-1 min-w-0">
                       <span className="text-sm font-medium text-notion-text">
                         {step.label}
                       </span>
-                      {step.summary && step.summary !== "실행 중..." && (
+                      {step.summary && step.summary !== "Running..." && (
                         <p className="text-xs text-notion-text-secondary mt-0.5">
                           {step.summary}
                         </p>
                       )}
                     </div>
 
-                    {/* ms + 상태 아이콘 */}
+                    {/* ms + status icon */}
                     <div className="flex items-center gap-1.5 flex-shrink-0 mt-0.5">
                       {step.ms > 0 && (
                         <span className="text-[10px] text-notion-text-secondary">
@@ -234,7 +234,7 @@ function TraceTimeline({
   );
 }
 
-// ── RAGAS 품질 평가 패널 ──────────────────────────────────────────────────────
+// ── RAGAS quality evaluation panel ──────────────────────────────────────────────────────
 
 function RagasPanel({ scores }: { scores: Record<string, number> }) {
   const metrics: Array<{ key: string; label: string; color: string }> = [
@@ -247,7 +247,7 @@ function RagasPanel({ scores }: { scores: Record<string, number> }) {
   return (
     <div className="bg-white border border-notion-border rounded-lg overflow-hidden">
       <div className="px-4 py-2.5 border-b border-notion-border">
-        <h3 className="text-sm font-medium text-notion-text">RAG 품질 평가 (RAGAS)</h3>
+        <h3 className="text-sm font-medium text-notion-text">RAG Quality Evaluation (RAGAS)</h3>
       </div>
       <div className="px-4 py-3 space-y-3">
         {visible.map(({ key, label, color }) => {
@@ -272,7 +272,7 @@ function RagasPanel({ scores }: { scores: Record<string, number> }) {
   );
 }
 
-// ── issue 행 (펼침 가능) ──────────────────────────────────────────────────────
+// ── issue row (expandable) ──────────────────────────────────────────────────────
 
 function IssueRow({ issue, index }: { issue: ReviewIssue; index: number }) {
   const [expanded, setExpanded] = useState(false);
@@ -294,7 +294,7 @@ function IssueRow({ issue, index }: { issue: ReviewIssue; index: number }) {
           </span>
         </td>
         <td className="px-4 py-2.5 whitespace-nowrap font-mono text-xs text-notion-text-secondary">
-          {issue.file ?? "(전체)"}
+          {issue.file ?? "(all)"}
           {issue.line != null ? `:${issue.line}` : ""}
         </td>
         <td className="px-4 py-2.5 whitespace-nowrap text-xs text-notion-text-secondary">
@@ -312,7 +312,7 @@ function IssueRow({ issue, index }: { issue: ReviewIssue; index: number }) {
         </td>
       </tr>
 
-      {/* 펼침 상세 — rule_quote(rag_context) + 수정 제안 */}
+      {/* Expanded details — rule_quote(rag_context) + suggested fix */}
       {expanded && hasDetail && (
         <tr data-testid={`issue-detail-${index}`}>
           <td colSpan={4} className="px-4 pb-3 bg-notion-bg-secondary">
@@ -320,7 +320,7 @@ function IssueRow({ issue, index }: { issue: ReviewIssue; index: number }) {
               {issue.rag_context && (
                 <div>
                   <p className="text-[10px] font-semibold text-notion-text-secondary uppercase tracking-wide mb-1">
-                    📖 KMS 규칙 인용
+                    📖 KMS rule citation
                   </p>
                   <blockquote className="border-l-2 border-yellow-400 pl-3 text-xs text-notion-text leading-relaxed whitespace-pre-wrap">
                     {issue.rag_context}
@@ -330,7 +330,7 @@ function IssueRow({ issue, index }: { issue: ReviewIssue; index: number }) {
               {issue.suggestion && (
                 <div>
                   <p className="text-[10px] font-semibold text-notion-text-secondary uppercase tracking-wide mb-1">
-                    💡 수정 제안
+                    💡 Suggested fix
                   </p>
                   <p className="text-xs text-notion-text leading-relaxed">
                     {issue.suggestion}
@@ -345,7 +345,7 @@ function IssueRow({ issue, index }: { issue: ReviewIssue; index: number }) {
   );
 }
 
-// ── 우측 패널: 선택된 PR 상세 ─────────────────────────────────────────────────
+// ── Right panel: selected PR details ─────────────────────────────────────────────────
 
 function ReviewDetail({
   pr,
@@ -380,7 +380,7 @@ function ReviewDetail({
         setStreamStatus("streaming");
         setStreamTrace((prev) => [
           ...prev,
-          { node: data.node as string, label: data.label as string, ms: 0, summary: "실행 중...", status: "running" as const },
+          { node: data.node as string, label: data.label as string, ms: 0, summary: "Running...", status: "running" as const },
         ]);
       } else if (data.type === "node_done") {
         setStreamTrace((prev) =>
@@ -478,7 +478,7 @@ function ReviewDetail({
 
   return (
     <div data-testid="review-detail" className="space-y-5">
-      {/* PR 헤더 — 상태에 관계없이 항상 표시 */}
+      {/* PR header — always shown regardless of state */}
       <div className="flex items-center justify-between gap-3">
         <h2 className="text-base font-semibold text-notion-text">
           PR #{pr.github_pr_number}{" "}
@@ -497,24 +497,24 @@ function ReviewDetail({
               className="inline-flex items-center gap-1 text-xs text-notion-text-secondary hover:text-notion-text"
             >
               <ExternalLink size={13} />
-              GitHub에서 보기
+              View on GitHub
             </a>
           )}
         </div>
       </div>
 
-      {/* 에러 배너 */}
+      {/* Error banner */}
       {streamStatus === "error" && (
         <div
           data-testid="review-error"
           className="flex items-center gap-2 text-sm text-red-600 bg-red-50 border border-red-200 rounded-lg px-4 py-3"
         >
           <AlertTriangle size={15} />
-          리뷰 결과를 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.
+          Failed to load the review result. Please try again shortly.
         </div>
       )}
 
-      {/* RAG 파이프라인 타임라인 — waiting: skeleton 6개, streaming/done: 실제 노드 카드 */}
+      {/* RAG pipeline timeline — waiting: 6 skeletons, streaming/done: real node cards */}
       {streamStatus !== "error" && (
         <TraceTimeline
           trace={streamTrace}
@@ -522,7 +522,7 @@ function ReviewDetail({
         />
       )}
 
-      {/* 분석 완료 후: 구분선 + RAGAS + 이슈 테이블 + 코멘트 */}
+      {/* After analysis: divider + RAGAS + issue table + comment */}
       {streamResult && streamResult.found && (
         <>
           <hr className="border-notion-border" />
@@ -532,12 +532,12 @@ function ReviewDetail({
           <div className="bg-white border border-notion-border rounded-lg overflow-hidden">
             <div className="px-4 py-2.5 border-b border-notion-border">
               <h3 className="text-sm font-medium text-notion-text">
-                발견된 이슈 {streamResult.issues.length}건
+                Issues found: {streamResult.issues.length}
               </h3>
             </div>
             {streamResult.issues.length === 0 ? (
               <p className="px-4 py-6 text-center text-sm text-notion-text-secondary">
-                지적된 이슈가 없습니다.
+                No issues were reported.
               </p>
             ) : (
               <div className="overflow-x-auto">
@@ -547,10 +547,10 @@ function ReviewDetail({
                 >
                   <thead className="text-xs text-notion-text-secondary bg-notion-bg-secondary">
                     <tr>
-                      <th className="px-4 py-2 font-medium">심각도</th>
-                      <th className="px-4 py-2 font-medium">위치</th>
-                      <th className="px-4 py-2 font-medium">규칙</th>
-                      <th className="px-4 py-2 font-medium">설명 · 제안</th>
+                      <th className="px-4 py-2 font-medium">Severity</th>
+                      <th className="px-4 py-2 font-medium">Location</th>
+                      <th className="px-4 py-2 font-medium">Rule</th>
+                      <th className="px-4 py-2 font-medium">Description · Suggestion</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-notion-border">
@@ -566,7 +566,7 @@ function ReviewDetail({
           {streamResult.comment && (
             <div className="bg-white border border-notion-border rounded-lg">
               <div className="px-4 py-2.5 border-b border-notion-border">
-                <h3 className="text-sm font-medium text-notion-text">자동 리뷰 코멘트</h3>
+                <h3 className="text-sm font-medium text-notion-text">Automated Review Comment</h3>
               </div>
               <div
                 data-testid="review-comment"
@@ -582,7 +582,7 @@ function ReviewDetail({
   );
 }
 
-// ── 페이지 루트 ───────────────────────────────────────────────────────────────
+// ── Page root ───────────────────────────────────────────────────────────────
 
 export default function ReviewPage() {
   const { currentTeamId, currentTeam, teamsLoading } = useTeamContext();
@@ -601,7 +601,7 @@ export default function ReviewPage() {
 
   const prs: TeamPR[] = prsData?.prs ?? [];
 
-  // 팀/목록이 바뀌면 선택 초기화 (사라진 PR 을 가리키지 않도록)
+  // Reset the selection when the team/list changes (so it never points to a PR that is gone)
   useEffect(() => {
     setSelectedPr(null);
   }, [currentTeamId]);
@@ -611,9 +611,9 @@ export default function ReviewPage() {
   if (!teamsLoading && !currentTeamId) {
     return (
       <div className="max-w-6xl mx-auto px-6 py-8" data-testid="review-page">
-        <h1 className="text-2xl font-semibold text-notion-text mb-2">PR 코드 리뷰</h1>
+        <h1 className="text-2xl font-semibold text-notion-text mb-2">PR Code Review</h1>
         <p className="text-sm text-notion-text-secondary">
-          사이드바에서 팀을 먼저 선택해 주세요.
+          Select a team in the sidebar first.
         </p>
       </div>
     );
@@ -622,7 +622,7 @@ export default function ReviewPage() {
   return (
     <div className="max-w-6xl mx-auto px-6 py-8" data-testid="review-page">
       <div className="mb-6">
-        <h1 className="text-2xl font-semibold text-notion-text">PR 코드 리뷰</h1>
+        <h1 className="text-2xl font-semibold text-notion-text">PR Code Review</h1>
         <p className="text-sm text-notion-text-secondary mt-1">
           {currentTeam?.name ? `${currentTeam.name} · ` : ""}
           {currentTeam?.github_repo ?? ""}
@@ -630,32 +630,32 @@ export default function ReviewPage() {
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-        {/* 좌: PR 목록 */}
+        {/* Left: PR list */}
         <div className="lg:col-span-1 bg-white border border-notion-border rounded-lg overflow-hidden h-fit">
           <div className="flex items-center gap-2 px-4 py-3 border-b border-notion-border">
             <GitPullRequest size={16} className="text-notion-text-secondary" />
-            <h2 className="text-sm font-medium text-notion-text">PR 목록</h2>
+            <h2 className="text-sm font-medium text-notion-text">Pull Requests</h2>
           </div>
 
           {prsLoading ? (
             <p className="px-4 py-8 text-center text-sm text-notion-text-secondary">
-              불러오는 중...
+              Loading...
             </p>
           ) : prsError ? (
             <p
               data-testid="review-pr-error"
               className="px-4 py-8 text-center text-sm text-red-600"
             >
-              PR 목록을 불러오지 못했습니다.
+              Failed to load pull requests.
             </p>
           ) : prs.length === 0 ? (
             <p
               data-testid="review-pr-empty"
               className="px-4 py-8 text-center text-sm text-notion-text-secondary"
             >
-              아직 수집된 PR이 없습니다.
+              No pull requests collected yet.
               <br />
-              GitHub 웹훅을 팀 repo에 연결하세요.
+              Connect the GitHub webhook to your team repo.
             </p>
           ) : (
             <ul className="divide-y divide-notion-border" data-testid="review-pr-list">
@@ -695,7 +695,7 @@ export default function ReviewPage() {
           )}
         </div>
 
-        {/* 우: 선택 PR 상세 */}
+        {/* Right: selected PR details */}
         <div className="lg:col-span-2">
           {selectedPr && owner && repo ? (
             <ReviewDetail pr={selectedPr} owner={owner} repo={repo} />
@@ -704,7 +704,7 @@ export default function ReviewPage() {
               data-testid="review-no-selection"
               className="bg-white border border-dashed border-notion-border rounded-lg px-4 py-16 text-center text-sm text-notion-text-secondary"
             >
-              왼쪽에서 PR을 선택하면 판정·이슈·코멘트가 여기에 표시됩니다.
+              Select a PR on the left to see its verdict, issues and comment here.
             </div>
           )}
         </div>

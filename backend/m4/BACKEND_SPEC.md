@@ -1,128 +1,128 @@
 # CodeSheppard — Backend Specification
-# Phase 1: MVP (단일 RAGAS 루프) → Phase 2: Multi-Agent (3-에이전트 파이프라인)
-# 이 파일은 백엔드 구현에 필요한 모든 사양을 담고 있습니다.
+# Phase 1: MVP (single RAGAS loop) → Phase 2: Multi-Agent (3-agent pipeline)
+# This file contains every specification needed for the backend implementation.
 
 ---
 
-## 전제 조건 — 반드시 읽고 시작할 것
+## Prerequisites — Read Before You Start
 
-> **작업 경로 제한**
-> 백엔드 파일은 아래 경로 안에서만 생성하거나 수정한다.
+> **Working path restriction**
+> Create or modify backend files only inside the path below.
 >
 > ```
 > backend/m4/
 > ```
 >
-> 이 경로 밖의 파일(api-core, _shared, m0~m3, m5 등)은
-> 절대 수정하지 않는다.
-> 단, 공용 모듈(_shared, api-core)을 import해서 읽는 것은 허용한다.
-> 공용 모듈을 수정해야 할 필요가 생기면 사용자에게 먼저 확인 후 진행한다.
+> Never modify files outside this path
+> (api-core, _shared, m0~m3, m5, etc.).
+> Importing and reading shared modules (_shared, api-core) is allowed.
+> If a shared module needs to change, check with the user first.
 
 ---
 
-## 0. AI 모델 설정 (Gemini API)
+## 0. AI Model Settings (Gemini API)
 
-| 역할 | 모델 | 용도 |
+| Role | Model | Used for |
 |------|------|------|
-| 빠르고 저렴한 LLM | `gemini-2.5-flash` | Curator Agent, Builder Agent, 카드 생성 |
-| 고성능 LLM | `gemini-2.5-pro` | Validator Agent (RAGAS 평가) |
-| 임베딩 | `bge-m3` (Ollama 로컬) — Phase 1 | embed_query() — **현재 확인 완료**: `EMBEDDING_PROVIDER=ollama`, `OLLAMA_EMBEDDING_MODEL=bge-m3`, **1024차원** (실제 Cloud SQL `chunk_embeddings.embedding` 컬럼 확인, `.env` 설정됨). KMS 문서 임베딩과 **반드시 동일 모델 사용** (코딩 에이전트 아웃풋을 embed_query()로 벡터화 → chunk_embeddings 유사도 검색). **Google Cloud 전환 시**: `text-multilingual-embedding-002`(768차원)로 변경 예정 → `chunk_embeddings` 재생성 + `PGVECTOR_DIMENSION=768` 변경 필요 |
+| Fast, low-cost LLM | `gemini-2.5-flash` | Curator Agent, Builder Agent, card generation |
+| High-performance LLM | `gemini-2.5-pro` | Validator Agent (RAGAS evaluation) |
+| Embedding | `bge-m3` (local Ollama) — Phase 1 | embed_query() — **confirmed**: `EMBEDDING_PROVIDER=ollama`, `OLLAMA_EMBEDDING_MODEL=bge-m3`, **1024 dimensions** (checked against the real Cloud SQL `chunk_embeddings.embedding` column, set in `.env`). **Must be the same model** as the KMS document embeddings (coding agent output is vectorized with embed_query() → similarity search on chunk_embeddings). **When moving to Google Cloud**: planned change to `text-multilingual-embedding-002` (768 dimensions) → requires rebuilding `chunk_embeddings` + setting `PGVECTOR_DIMENSION=768` |
 
 SDK: `google-generativeai` (Python)
 
 ---
 
-## 1. 핵심 결정 사항 — Phase 1 (MVP)
+## 1. Key Decisions — Phase 1 (MVP)
 
-| 결정 | 내용 |
+| Decision | Details |
 |-----|-----|
-| D1 | LangGraph 제거 → 단순 함수 파이프라인 (learn_pipeline.py) |
-| D2 | 비동기 파이프라인 + status polling (POST /api/learn → 202) |
-| D3 | user_id = **JWT Bearer 토큰**에서 추출 (`shared.auth.get_current_user` 의존성). `pull_requests.user_id` (UUID)는 `users.user_id` 참조 (docs/ddl.md §11). ~~teams.team_id 아님~~ **ASSUMPTION**: JWT `sub` 클레임 → `pull_requests.user_id` 매핑 경로 확인 필요 (cs_users.id → users.user_id 연결 방식) |
+| D1 | Remove LangGraph → simple function pipeline (learn_pipeline.py) |
+| D2 | Async pipeline + status polling (POST /api/learn → 202) |
+| D3 | user_id = extracted from the **JWT Bearer token** (`shared.auth.get_current_user` dependency). `pull_requests.user_id` (UUID) references `users.user_id` (docs/ddl.md §11). ~~not teams.team_id~~ **ASSUMPTION**: the mapping from the JWT `sub` claim → `pull_requests.user_id` needs to be confirmed (how cs_users.id → users.user_id are linked) |
 | D4 | curriculum_plan UNIQUE(issue_id) + ON CONFLICT |
-| D5 | curriculum_plan에 llm_fallback BOOLEAN + status TEXT 추가 |
-| D6 | curriculum_plan에 error_message TEXT 추가 |
-| D7 | pytest 단위테스트 4개 우선 (E2E는 Phase 2) |
-| D8 | FastAPI BackgroundTasks (Celery는 Phase 2) |
-| D9 | `chunk_embeddings` HNSW 인덱스 — 기존 테이블에 이미 존재 (docs/ddl.md §5). 별도 추가 불필요 |
-| D10 | 트리거 = 웹페이지 팝업 모달. scan_id 없음, 서버가 최신 PR 자동 조회 |
-| D11 | 카드 페이지 로드 시 자동 POST /api/complete (별도 완료 버튼 없음) |
-| D12 | github_comment_id 저장 불필요 |
-| D13 | pull_requests 컬럼: id(UUID), user_id(UUID) — **users.user_id 참조** (teams.team_id 아님, 수정됨), week_id, github_pr_url, github_pr_number, status, coverage, is_lgtm, submitted_at, repository_full_name. 실제 모델: `backend/api-core/app/models/pull_request.py` |
-| D14 | ragas_eval() 반환값에 reason 필드 설계 — Phase 1은 None, Phase 2에서 전략 분기에 활용 |
-| D15 | RAG 결과 2개 미만이면 domain 제거 후 1회 재시도 (룰 기반). Phase 2에서 Curator가 교체 |
-| D16 | 카드 타입 분기(개념 설명 / 코드 수정)는 Phase 1에서 조건문. Phase 2에서 Curator 출력으로 교체 |
-| D17 | 아키텍처 문서는 이 파일에 Phase 1 / Phase 2 섹션으로 구분 |
-| D18 | 카드 깊이 개인화 — Phase 1: severity in [critical, high] OR mistake_count >= 3 이면 DEEP, 그 외 QUICK. mistake_count = review_issue 테이블에서 user_id + keyword 기준 집계 (Section 8 참조). Phase 2: Curator 동적 결정 |
-| D19 | 서버가 user_id로 최신 pull_request 조회 → review_issues severity top 3 자동 선택 → 카드 3개 생성 |
-| D20 | 팝업 UX — "학습하기" → "학습을 시작하겠습니까?" → 예 클릭 → POST /api/learn |
-| D21 | KMS 사내문서는 오프라인 사전 임베딩 → `chunk_embeddings` 저장 (doc_chunk 없음). `scripts/embed_kms_docs.py`로 직접 임베딩 완료 (2026-06-06). 이후 변경 없음 |
-| D34 | mock 데이터 없음 — review_issue는 Cloud SQL(PostgreSQL)에 직접 INSERT하여 실제 DB 조회. USE_MOCK_LLM 플래그 사용 안 함 |
-| D35 | Gemini API 실제 호출 — `GEMINI_API_KEY` .env에 필수. 카드 생성(gemini-2.5-flash) + RAGAS judge(gemini-2.5-pro) |
-| D36 | 에이전트 실행 결과·검증 결과·평가 로그 모두 Cloud SQL(PostgreSQL) 저장. Section 20 테이블 목록 참조 |
-| D28 | 코딩 에이전트 인풋 스키마 — github_id, scan_id, agent, severity, keyword, sub_category, code_context, code_snippet, suggestion, programming_language, framework, framework_version, name_of_function, reviewed_date |
-| D29 | RAG 검색 2개 분리 — 검색1(개념): keyword+sub_category+code_context+framework+version / 검색2(코드예제): keyword+sub_category+code_snippet |
-| D30 | 검색1·검색2 모두 결과 없으면 LLM 자체 생성 fallback (llm_fallback=True) |
-| D31 | reviewed_date = 코딩 에이전트가 이슈를 발견한 날짜. pull_requests.submitted_at과 다른 개념 |
-| D32 | code_context = 이 코드가 어떤 기능을 하는지 설명. 검색1 쿼리 + 카드 표시 양쪽 활용 |
-| D33 | rag_search()는 SearchAdapter 추상 인터페이스 뒤에 구현. Phase 1: PgvectorAdapter. TODO-4 결과 후 FTSAdapter/HybridAdapter 교체 가능 |
+| D5 | Add llm_fallback BOOLEAN + status TEXT to curriculum_plan |
+| D6 | Add error_message TEXT to curriculum_plan |
+| D7 | 4 pytest unit tests first (E2E in Phase 2) |
+| D8 | FastAPI BackgroundTasks (Celery in Phase 2) |
+| D9 | `chunk_embeddings` HNSW index — already exists on the existing table (docs/ddl.md §5). Nothing to add |
+| D10 | Trigger = web page popup modal. No scan_id; the server finds the latest PR automatically |
+| D11 | Automatic POST /api/complete when the card page loads (no separate complete button) |
+| D12 | No need to store github_comment_id |
+| D13 | pull_requests columns: id(UUID), user_id(UUID) — **references users.user_id** (not teams.team_id, corrected), week_id, github_pr_url, github_pr_number, status, coverage, is_lgtm, submitted_at, repository_full_name. Actual model: `backend/api-core/app/models/pull_request.py` |
+| D14 | Design a reason field into the ragas_eval() return value — None in Phase 1, used for strategy branching in Phase 2 |
+| D15 | If RAG returns fewer than 2 results, remove domain and retry once (rule-based). Replaced by the Curator in Phase 2 |
+| D16 | Card type branching (concept explanation / code fix) is a conditional in Phase 1. Replaced by Curator output in Phase 2 |
+| D17 | The architecture document is split into Phase 1 / Phase 2 sections in this file |
+| D18 | Card depth personalization — Phase 1: DEEP if severity in [critical, high] OR mistake_count >= 3, otherwise QUICK. mistake_count = count in the review_issue table by user_id + keyword (see Section 8). Phase 2: decided dynamically by the Curator |
+| D19 | The server finds the latest pull_request by user_id → automatically selects the top 3 review_issues by severity → generates 3 cards |
+| D20 | Popup UX — "Learn" → "Would you like to start learning?" → click Yes → POST /api/learn |
+| D21 | KMS internal documents are embedded offline in advance → stored in `chunk_embeddings` (no doc_chunk). Direct embedding with `scripts/embed_kms_docs.py` is done (2026-06-06). No changes after that |
+| D34 | No mock data — review_issue rows are INSERTed directly into Cloud SQL (PostgreSQL) and read from the real DB. The USE_MOCK_LLM flag is not used |
+| D35 | Real Gemini API calls — `GEMINI_API_KEY` is required in .env. Card generation (gemini-2.5-flash) + RAGAS judge (gemini-2.5-pro) |
+| D36 | Agent run results, validation results and evaluation logs are all stored in Cloud SQL (PostgreSQL). See the table list in Section 20 |
+| D28 | Coding agent input schema — github_id, scan_id, agent, severity, keyword, sub_category, code_context, code_snippet, suggestion, programming_language, framework, framework_version, name_of_function, reviewed_date |
+| D29 | Split RAG search in 2 — search 1 (concept): keyword+sub_category+code_context+framework+version / search 2 (code example): keyword+sub_category+code_snippet |
+| D30 | If both search 1 and search 2 return nothing, fall back to LLM generation (llm_fallback=True) |
+| D31 | reviewed_date = the date the coding agent found the issue. Different from pull_requests.submitted_at |
+| D32 | code_context = a description of what the code does. Used both in the search 1 query and on the card |
+| D33 | rag_search() is implemented behind the abstract SearchAdapter interface. Phase 1: PgvectorAdapter. Can be replaced by FTSAdapter/HybridAdapter after the TODO-4 results |
 
 ---
 
-## 2. 핵심 결정 사항 — Phase 2 (Multi-Agent)
+## 2. Key Decisions — Phase 2 (Multi-Agent)
 
-| 결정 | 내용 |
+| Decision | Details |
 |-----|-----|
-| D22 | Curator Agent (gemini-2.5-flash) — 개발자 프로필 + 이슈 → {depth, focus, analogy, key_points, card_type, query_fields} |
-| D23 | Builder Agent (gemini-2.5-flash) — curator_instruction 받아 카드 생성. build_card() 시그니처에 파라미터 추가 (하위 호환) |
-| D24 | Validator Agent (gemini-2.5-pro + RAGAS) — reason 필드 채워서 반환 |
-| D25 | 에이전트 간 통신 — 함수 파이프라인 (message passing). 공유 상태 없음 |
-| D26 | Phase 2 재시도 전략 — reason 기반 Curator 재지시 후 RAG 재검색 포함 |
-| D27 | Curator 비용 — gemini-2.5-flash 추가 1회 ≈ $0.0001/카드 수준. 카드 3개 기준 ~$0.0003 추가 |
-| D37 | RAG 검색 카테고리 동적 라우팅 — query_fields["보안"]이 D15 fallback(build_search1_text)과 동일하면(Gemini가 "보안과 무관"으로 판단해 비워둔 것) docs_concept(개념 설명)을 "코드성능검증"에서 검색. query_fields["코드성능검증"]이 빈 문자열이면(fallback 없음, Gemini가 "성능과 무관"으로 판단) docs_recommend(학습 추천)를 "보안"에서 검색. 이슈 타입별 하드코딩이 아닌 query_fields 값 기반 범용 분기. adapter.search() 호출 순서(concept→example→recommend)는 유지 |
-| D38 | top3 정렬 기준 변경 — `_find_top3_issues`/`_load_issues_with_plans`의 ORDER BY를 `(severity_rank, created_at)`에서 `(created_at DESC, severity_rank)`로 변경. 같은 PR이 재스캔되어 review_issue가 여러 차례 insert된 경우, severity가 낮아도 더 최근에 insert된 이슈를 먼저 보여준다. severity_rank(D19)는 created_at이 동일한 row끼리의 tiebreaker로만 사용 |
+| D22 | Curator Agent (gemini-2.5-flash) — developer profile + issue → {depth, focus, analogy, key_points, card_type, query_fields} |
+| D23 | Builder Agent (gemini-2.5-flash) — generates the card from curator_instruction. Adds a parameter to the build_card() signature (backward compatible) |
+| D24 | Validator Agent (gemini-2.5-pro + RAGAS) — returns with the reason field filled in |
+| D25 | Communication between agents — function pipeline (message passing). No shared state |
+| D26 | Phase 2 retry strategy — the Curator gives new instructions based on reason, then RAG searches again |
+| D27 | Curator cost — 1 extra gemini-2.5-flash call ≈ $0.0001 per card. ~$0.0003 extra for 3 cards |
+| D37 | Dynamic routing of RAG search categories — if query_fields["보안"] (security) equals the D15 fallback (build_search1_text), meaning Gemini judged the issue "unrelated to security" and left it empty, docs_concept (concept explanation) is searched in "코드성능검증" (code performance). If query_fields["코드성능검증"] is an empty string (no fallback; Gemini judged it "unrelated to performance"), docs_recommend (recommended learning) is searched in "보안". A general branch based on query_fields values, not hardcoded per issue type. The adapter.search() call order (concept→example→recommend) is kept |
+| D38 | Changed the top 3 sort order — ORDER BY in `_find_top3_issues`/`_load_issues_with_plans` changed from `(severity_rank, created_at)` to `(created_at DESC, severity_rank)`. If the same PR is rescanned and review_issue rows are inserted several times, more recently inserted issues come first even when their severity is lower. severity_rank (D19) is only a tiebreaker between rows with the same created_at |
 
 ---
 
-## 3. DB 스키마 수정
+## 3. DB Schema Changes
 
 ```sql
--- [신규 테이블] curriculum_plan: 현재 DDL에 없음 → m4 Alembic 마이그레이션으로 생성 필요
--- 기존 curriculums/curriculum_weeks 테이블(docs/ddl.md §8,9)과 별개:
---   curriculums: 전체 커리큘럼 헤더 (M4 /curriculum 엔드포인트 output)
---   curriculum_plan: PR 이슈별 학습 카드 단위 (이 스펙의 학습 카드 생성 파이프라인용)
+-- [New table] curriculum_plan: not in the current DDL → must be created with an m4 Alembic migration
+-- Separate from the existing curriculums/curriculum_weeks tables (docs/ddl.md §8,9):
+--   curriculums: header of the whole curriculum (output of the M4 /curriculum endpoint)
+--   curriculum_plan: one learning card per PR issue (for the card generation pipeline in this spec)
 --
--- Phase 1: curriculum_plan 컬럼 추가
+-- Phase 1: add columns to curriculum_plan
 ALTER TABLE curriculum_plan ADD COLUMN status TEXT DEFAULT 'pending';
   -- 'pending' | 'running' | 'completed' | 'failed'
 ALTER TABLE curriculum_plan ADD COLUMN llm_fallback BOOLEAN DEFAULT FALSE;
 ALTER TABLE curriculum_plan ADD COLUMN error_message TEXT;
 ALTER TABLE curriculum_plan ADD CONSTRAINT curriculum_plan_issue_id_unique UNIQUE (issue_id);
 
--- [수정] doc_chunk 테이블 없음 → 기존 chunk_embeddings 테이블 사용 (docs/ddl.md §5)
--- chunk_embeddings에 HNSW 인덱스 이미 존재:
+-- [Correction] no doc_chunk table → use the existing chunk_embeddings table (docs/ddl.md §5)
+-- chunk_embeddings already has an HNSW index:
 --   CREATE INDEX idx_chunk_embeddings_hnsw ON chunk_embeddings USING hnsw (embedding vector_cosine_ops);
--- 카테고리 필터는 chunk_embeddings.metadata JSONB 필드 사용:
+-- The category filter uses the chunk_embeddings.metadata JSONB field:
 --   metadata @> '{"category": "보안"}'
---   또는 metadata->>'category' = '보안'
--- category 값 정의 (기존 documents.category와 별개, T11에서 실제 데이터 분포 확인 후 확정):
---   '보안'        : 보안/도메인 공식문서 → 검색 1 대상 (9개 청크)
---   '코딩컨벤션'  : 사내 코딩 컨벤션 자료 → 검색 2 대상 (55개 청크)
---   '코드성능검증': 심화 학습 자료        → 검색 3 대상 (1개 청크, placeholder — D15 fallback 상시 발동)
+--   or metadata->>'category' = '보안'
+-- category values (separate from the existing documents.category; finalized in T11 after checking the real data distribution):
+--   '보안'        : official security/domain documents → used by search 1 (9 chunks)
+--   '코딩컨벤션'  : internal coding conventions        → used by search 2 (55 chunks)
+--   '코드성능검증': advanced learning material          → used by search 3 (1 chunk, placeholder — the D15 fallback always fires)
 
--- Phase 2: curriculum_plan에 Curator 결과 저장
+-- Phase 2: store the Curator result in curriculum_plan
 ALTER TABLE curriculum_plan ADD COLUMN curator_instruction JSONB;
   -- {"depth": "deep", "focus": "...", "analogy": "...", "key_points": [...], "card_type": "concept"}
 ALTER TABLE curriculum_plan ADD COLUMN ragas_reason TEXT;
   -- "low_faithfulness" | "low_relevancy" | null
 ALTER TABLE curriculum_plan ADD COLUMN attempt_count INTEGER DEFAULT 0;
 
--- [신규 테이블] review_issue: 코딩 에이전트 인풋 전체 저장 (D28, D31)
--- 현재 DDL에 없음 → m4 Alembic 마이그레이션으로 생성 필요
--- 기존 scan_issues 테이블(docs/ddl.md §13)과 별개: scan_issues는 m2/m3 스캔 결과,
--- review_issue는 코딩 에이전트의 상세 인풋(code_snippet, framework 등) 저장용
--- NOTE: severity 값이 scan_issues(Critical/Major/Minor)와 다름(critical/high/medium/low)
---       → ASSUMPTION: 코딩 에이전트가 m2/m3와 별도로 이 테이블을 직접 채우는 구조
+-- [New table] review_issue: stores the full coding agent input (D28, D31)
+-- Not in the current DDL → must be created with an m4 Alembic migration
+-- Separate from the existing scan_issues table (docs/ddl.md §13): scan_issues holds m2/m3 scan results,
+-- review_issue holds the detailed coding agent input (code_snippet, framework, etc.)
+-- NOTE: severity values differ from scan_issues (Critical/Major/Minor): critical/high/medium/low
+--       → ASSUMPTION: the coding agent fills this table directly, separately from m2/m3
 ALTER TABLE review_issue ADD COLUMN agent TEXT;
 ALTER TABLE review_issue ADD COLUMN code_context TEXT;
 ALTER TABLE review_issue ADD COLUMN code_snippet TEXT;
@@ -134,16 +134,16 @@ ALTER TABLE review_issue ADD COLUMN name_of_function TEXT;
 ALTER TABLE review_issue ADD COLUMN reviewed_date TIMESTAMPTZ;
 ```
 
-**DB 구조 핵심**
+**Key points of the DB structure**
 - `pull_requests.id` (UUID) = `scan_id`
-- `pull_requests.user_id` (UUID) = `users.user_id` (docs/ddl.md §11). **teams.team_id가 아님** (수정됨)
-- 인증: `Authorization: Bearer <JWT>` 헤더 → `shared.auth.get_current_user` → JWT `sub` 클레임
-- **ASSUMPTION**: JWT `sub` → `pull_requests.user_id` 매핑 확인 필요 (api-core auth 흐름 참조)
-- `curriculum_plan`, `review_issue` 테이블: 현재 DDL에 없음 → m4 신규 Alembic 마이그레이션 필요
+- `pull_requests.user_id` (UUID) = `users.user_id` (docs/ddl.md §11). **Not teams.team_id** (corrected)
+- Authentication: `Authorization: Bearer <JWT>` header → `shared.auth.get_current_user` → JWT `sub` claim
+- **ASSUMPTION**: the JWT `sub` → `pull_requests.user_id` mapping needs to be confirmed (see the api-core auth flow)
+- `curriculum_plan`, `review_issue` tables: not in the current DDL → a new m4 Alembic migration is needed
 
 ---
 
-## 4. 코딩 에이전트 인풋 스키마 (POST /api/ingest)
+## 4. Coding Agent Input Schema (POST /api/ingest)
 
 ```json
 {
@@ -166,27 +166,27 @@ ALTER TABLE review_issue ADD COLUMN reviewed_date TIMESTAMPTZ;
 
 ---
 
-## 5. RAG 검색 3개 설계 (D29, D30, D33)
+## 5. Design of the 3 RAG Searches (D29, D30, D33)
 
-### embed_query() 구현 방식
+### How embed_query() Works
 
-review_issue 컬럼 데이터를 `컬럼명: 값` 형식으로 조합 후 bge-m3로 임베딩.
-(단순 공백 concatenate보다 bge-m3가 각 필드의 의미를 더 잘 파악함)
+Combine review_issue column data in `column_name: value` format, then embed it with bge-m3.
+(bge-m3 understands the meaning of each field better than with plain space concatenation)
 
 ```python
 # app/kms/search_adapter.py
 
 def build_search1_text(issue) -> str:
-    # 검색1: keyword + sub_category + code_context
+    # Search 1: keyword + sub_category + code_context
     parts = []
     if issue.keyword:       parts.append(f"keyword: {issue.keyword}")
     if issue.sub_category:  parts.append(f"sub_category: {issue.sub_category}")
     if issue.code_context:  parts.append(f"code_context: {issue.code_context}")
     return " ".join(parts)
-# → "keyword: SQL Injection sub_category: input validation code_context: 상품 검색 기능 — 사용자 입력을 쿼리에 직접 삽입"
+# → "keyword: SQL Injection sub_category: input validation code_context: product search — user input inserted directly into the query"
 
 def build_search2_text(issue) -> str:
-    # 검색2: keyword + sub_category + code_snippet(있으면) + programming_language + framework + framework_version
+    # Search 2: keyword + sub_category + code_snippet (if any) + programming_language + framework + framework_version
     parts = []
     if issue.keyword:              parts.append(f"keyword: {issue.keyword}")
     if issue.sub_category:         parts.append(f"sub_category: {issue.sub_category}")
@@ -198,7 +198,7 @@ def build_search2_text(issue) -> str:
 # → "keyword: SQL Injection sub_category: input validation code_snippet: def search(kw): ... language: Python framework: FastAPI version: 0.104.0"
 
 def build_search3_text(issue) -> str:
-    # 검색3: keyword + sub_category + programming_language + framework + version + code_snippet(있으면)
+    # Search 3: keyword + sub_category + programming_language + framework + version + code_snippet (if any)
     parts = []
     if issue.keyword:              parts.append(f"keyword: {issue.keyword}")
     if issue.sub_category:         parts.append(f"sub_category: {issue.sub_category}")
@@ -210,7 +210,7 @@ def build_search3_text(issue) -> str:
 # → "keyword: SQL Injection sub_category: input validation language: Python framework: FastAPI version: 0.104.0 code_snippet: def search(kw): ..."
 
 async def embed_query(query_text: str) -> list[float]:
-    # bge-m3 (Ollama) → 1024차원 벡터. KMS 문서 임베딩과 반드시 동일 모델 사용
+    # bge-m3 (Ollama) → 1024-dimension vector. Must be the same model as the KMS document embeddings
     response = await httpx.AsyncClient().post(
         f"{OLLAMA_BASE_URL}/api/embeddings",
         json={"model": OLLAMA_EMBEDDING_MODEL, "prompt": query_text}
@@ -219,39 +219,39 @@ async def embed_query(query_text: str) -> list[float]:
 ```
 
 ```python
-# SearchAdapter 인터페이스 (D33) — Phase 1: PgvectorAdapter 사용
-# TODO-4 결과 후 FTSAdapter / HybridAdapter 교체 가능 (pipeline 코드 변경 없음)
+# SearchAdapter interface (D33) — Phase 1 uses PgvectorAdapter
+# Can be replaced by FTSAdapter / HybridAdapter after the TODO-4 results (no change to pipeline code)
 
-# 검색 1 — 개념 설명 문서 (category='보안')
-# category 필터: chunk_embeddings.metadata @> '{"category": "<값>"}' (JSONB 쿼리)
+# Search 1 — concept explanation documents (category='보안')
+# category filter: chunk_embeddings.metadata @> '{"category": "<value>"}' (JSONB query)
 docs_concept = rag_search(await embed_query(build_search1_text(issue)),
     category='보안')
 if len(docs_concept) == 0:
-    docs_concept = None  # → LLM 자체 생성 fallback
+    docs_concept = None  # → fall back to LLM generation
 
-# 검색 2 — 코드 예제 문서 (category='코딩컨벤션')
-# code_snippet 없는 경우: metadata 기반 쿼리로 대체 (before_code = null)
+# Search 2 — code example documents (category='코딩컨벤션')
+# Without a code_snippet: use a metadata-based query instead (before_code = null)
 if issue.code_snippet:
     docs_example = rag_search(embed_query(
         keyword, sub_category, code_snippet
     ), category='코딩컨벤션')
 else:
-    # code_snippet 없음 → name_of_function 등 메타데이터로 검색
+    # no code_snippet → search with metadata such as name_of_function
     docs_example = rag_search(embed_query(
         keyword, sub_category, code_context,
         programming_language, framework, framework_version
     ), category='코딩컨벤션')
 if len(docs_example) == 0:
-    docs_example = None  # → LLM 자체 생성 fallback
+    docs_example = None  # → fall back to LLM generation
 
-# 검색 3 — 학습 추천 문서 (category='코드성능검증')
+# Search 3 — recommended learning documents (category='코드성능검증')
 docs_recommend = rag_search(embed_query(
     keyword, sub_category, code_context,
     suggestion, programming_language,
     framework, framework_version
 ), category='코드성능검증')  # → chunk_embeddings.metadata->>'category' = '코드성능검증'
 if len(docs_recommend) == 0:
-    docs_recommend = None  # → LLM 자체 추천 fallback (섹션 표시는 유지)
+    docs_recommend = None  # → fall back to LLM recommendations (the section is still shown)
 
 card = build_card(
     issue=issue,
@@ -260,90 +260,90 @@ card = build_card(
     docs_recommend=docs_recommend,
     depth=depth
 )
-# before_code: code_snippet 없으면 null (프론트에서 단일 컬럼 렌더링)
+# before_code: null if there is no code_snippet (the frontend renders a single column)
 card["before_code"] = issue.code_snippet or None
 llm_fallback = (docs_concept is None or docs_example is None)
-# llm_fallback=True이면 RAGAS 평가 스킵 → Section 6 참조
+# If llm_fallback=True, RAGAS evaluation is skipped → see Section 6
 ```
 
-| | 검색 1 | 검색 2 | 검색 3 |
+| | Search 1 | Search 2 | Search 3 |
 |--|--------|--------|--------|
-| 임베딩 입력 | keyword + sub_category + code_context | keyword + sub_category + code_snippet(있으면) + programming_language + framework + version | keyword + sub_category + programming_language + framework + version + code_snippet(있으면) |
-| 문서 카테고리 | `보안` (chunk_embeddings.metadata->>'category') | `코딩컨벤션` | `코드성능검증` |
-| 찾는 것 | "왜 이 패턴이 나쁜가" 개념 | 컨벤션에 맞는 올바른 코드 작성 방법 | 코드 성능 검증 관련 자료 |
-| 카드 활용 | 설명 섹션 + 왜 위험한가 + 왜 중요한가 | After 코드 생성 근거 | 학습 추천 섹션 |
-| Before 코드 | — | code_snippet 인풋 그대로 (RAG/LLM 없음) | — |
-| After 코드 | — | RAG → 컨벤션 기반 LLM 수정 | — |
-| fallback | LLM 자체 생성 | LLM 자체 생성 | LLM 일반 추천 (섹션 유지) |
+| Embedding input | keyword + sub_category + code_context | keyword + sub_category + code_snippet (if any) + programming_language + framework + version | keyword + sub_category + programming_language + framework + version + code_snippet (if any) |
+| Document category | `보안` (chunk_embeddings.metadata->>'category') | `코딩컨벤션` | `코드성능검증` |
+| Looks for | The concept: "why is this pattern bad?" | How to write correct code that follows the conventions | Material on code performance verification |
+| Used on the card | Explanation section + why it is dangerous + why it matters | Basis for generating the After code | Recommended learning section |
+| Before code | — | code_snippet input as-is (no RAG/LLM) | — |
+| After code | — | RAG → LLM fix based on the conventions | — |
+| fallback | LLM generation | LLM generation | General LLM recommendations (section kept) |
 
-**chunk_embeddings.metadata 카테고리** (doc_chunk 없음 → chunk_embeddings 사용)
-- `보안` — 보안/도메인 공식문서 → 검색 1
-- `코딩컨벤션` — 사내 코딩 컨벤션 → 검색 2
-- `코드성능검증` — 코드 성능 검증 관련 자료/가이드 → 검색 3
-- Phase 1: `scripts/embed_kms_docs.py`로 직접 삽입 (Section 19-3 참조)
+**chunk_embeddings.metadata categories** (no doc_chunk → chunk_embeddings is used)
+- `보안` (security) — official security/domain documents → search 1
+- `코딩컨벤션` (coding conventions) — internal coding conventions → search 2
+- `코드성능검증` (code performance) — material/guides on code performance verification → search 3
+- Phase 1: inserted directly with `scripts/embed_kms_docs.py` (see Section 19-3)
 
 ---
 
-## 6. Phase 1: RAGAS 평가 루프
+## 6. Phase 1: RAGAS Evaluation Loop
 
-**구현 방식**: RAGAS Python 라이브러리 + Gemini judge
+**Implementation**: RAGAS Python library + Gemini judge
 ```
 pip install ragas
-judge LLM: gemini-2.5-pro (Section 0 참조)
-측정 지표: faithfulness, answer_relevancy
-입력 형식: question(keyword), contexts(docs 청크 리스트), answer(card 본문)
+judge LLM: gemini-2.5-pro (see Section 0)
+metrics: faithfulness, answer_relevancy
+input format: question(keyword), contexts(list of docs chunks), answer(card body)
 ```
 
 ```python
 from ragas.metrics import faithfulness, answer_relevancy
 from ragas.llms import LangchainLLMWrapper
-# Gemini를 RAGAS judge LLM으로 설정 (requirements.txt에 ragas 추가)
+# Set Gemini as the RAGAS judge LLM (add ragas to requirements.txt)
 
 def ragas_eval(card: dict, docs: list[str]) -> dict:
-    # question = keyword (무엇을 물어봤는가)
-    # contexts = docs (3개 검색 결과 합산: docs_concept + docs_example + docs_recommend)
+    # question = keyword (what was asked)
+    # contexts = docs (3 search results combined: docs_concept + docs_example + docs_recommend)
     # answer = card["explanation"] + card["core_summary"]
     score = evaluate_with_ragas(question, contexts, answer)
     passed = (score["faithfulness"] >= 0.7 and score["answer_relevancy"] >= 0.7)
-    return {"passed": passed, "reason": None}  # reason은 Phase 2에서 채움 (D14)
+    return {"passed": passed, "reason": None}  # reason is filled in Phase 2 (D14)
 
-# llm_fallback=True이면 RAGAS 스킵 — docs 없으면 faithfulness 측정 대상 없음
+# If llm_fallback=True, skip RAGAS — without docs there is nothing to measure faithfulness against
 if not llm_fallback:
-    # docs 3개 합산해서 RAGAS contexts로 전달
+    # combine the 3 docs and pass them as RAGAS contexts
     all_docs = [*(docs_concept or []), *(docs_example or []), *(docs_recommend or [])]
     for attempt in range(3):
         card = build_card(query, depth=depth)
         result = ragas_eval(card, all_docs)
         if result["passed"]:
             break
-        # Phase 1: 동일 전략 재시도 (reason=None이므로 전략 변경 없음)
-        # Phase 2: result["reason"] 기반 Curator 재지시
+        # Phase 1: retry with the same strategy (reason=None, so the strategy does not change)
+        # Phase 2: new Curator instructions based on result["reason"]
     else:
-        # 3회 실패 → fallback_card(), llm_fallback=True
+        # 3 failures → fallback_card(), llm_fallback=True
         card = fallback_card(query)
         llm_fallback = True
 ```
 
-**임계값**: faithfulness ≥ 0.7, answer_relevancy ≥ 0.7
+**Thresholds**: faithfulness ≥ 0.7, answer_relevancy ≥ 0.7
 
-> **[m4 자체 추가 / spec 외] `SKIP_RAGAS_EVAL` 플래그** — `.env`의 `SKIP_RAGAS_EVAL=true`로 설정하면
-> `generate_card()`가 RAGAS 평가 루프(gemini-2.5-pro judge 호출, attempt당 2~4초·API 비용 발생)를 건너뛰고
-> `build_card()` 결과를 그대로 사용한다. `llm_fallback=True`일 때(D30, docs 없음)와 동일하게 처리되며,
-> `llm_fallback` 값은 변경하지 않는다(평가를 안 했을 뿐 RAG 자체는 정상 수행됨을 구분).
-> 개발/테스트 단계에서 RAGAS 호출 비용을 줄이기 위한 cost-control 용도 — 기본값은 `false`(spec 기본 동작 유지).
-> 구현: `app/pipeline/learn_pipeline.py`의 `_skip_ragas_eval()`
+> **[Added by m4 / outside the spec] `SKIP_RAGAS_EVAL` flag** — with `SKIP_RAGAS_EVAL=true` in `.env`,
+> `generate_card()` skips the RAGAS evaluation loop (gemini-2.5-pro judge calls, 2~4 seconds and API cost per attempt)
+> and uses the `build_card()` result as-is. It is handled the same way as `llm_fallback=True` (D30, no docs),
+> but the `llm_fallback` value is not changed (this shows that only the evaluation was skipped and RAG itself ran normally).
+> For cost control, to reduce RAGAS call costs during development/testing — the default is `false` (the spec's default behavior is kept).
+> Implementation: `_skip_ragas_eval()` in `app/pipeline/learn_pipeline.py`
 
 ---
 
-## 7. Phase 2: 3-에이전트 파이프라인
+## 7. Phase 2: 3-Agent Pipeline
 
 ```
 issue + developer_profile
     │
     ▼
 Curator Agent (gemini-2.5-flash)
-  입력: profile.weak_categories, issue.severity/keyword, past_mistakes, optional hint
-  출력: { depth, focus, analogy, key_points, card_type, query_fields }
+  input:  profile.weak_categories, issue.severity/keyword, past_mistakes, optional hint
+  output: { depth, focus, analogy, key_points, card_type, query_fields }
     │
     │ curator_instruction
     ▼
@@ -356,24 +356,24 @@ rag_search()
             │
             ▼
         Builder Agent (gemini-2.5-flash)
-          입력: docs + curator_instruction
-          출력: card_content
+          input:  docs + curator_instruction
+          output: card_content
             │
             ▼
         Validator Agent (gemini-2.5-pro + RAGAS)
           faithfulness ≥ 0.7?  answer_relevancy ≥ 0.7?
-          출력: { passed: bool, reason: str | None }
+          output: { passed: bool, reason: str | None }
             │
      ┌──────┴──────────────────────────────┐
      │ passed                               │ failed
      ▼                                      ▼
-curriculum_plan 저장             reason 기반 Curator 재지시
-status='completed'               "low_faithfulness" → hint="narrow_query" → RAG 재검색
-                                 "low_relevancy"    → hint="change_framing" → Builder 재생성
+save curriculum_plan             new Curator instructions based on reason
+status='completed'               "low_faithfulness" → hint="narrow_query" → RAG search again
+                                 "low_relevancy"    → hint="change_framing" → Builder regenerates
                                  attempt 3 → fallback_card()
 ```
 
-**Phase 2 재시도 로직**
+**Phase 2 retry logic**
 ```python
 if result["reason"] == "low_faithfulness":
     curator_instruction = curator_agent(profile, issue, hint="narrow_query")
@@ -384,16 +384,16 @@ elif result["reason"] == "low_relevancy":
 
 ---
 
-## 8. 카드 깊이 결정 (D18)
+## 8. Deciding Card Depth (D18)
 
 ```python
-# Phase 1 (T10): 조건문
-# mistake_count = 이 개발자(user_id)가 같은 keyword로 발생시킨 이슈 총 횟수
-# 별도 테이블 불필요 — review_issue.user_id 기준 집계로 충분
+# Phase 1 (T10): conditional
+# mistake_count = total number of issues this developer (user_id) caused with the same keyword
+# No separate table needed — counting by review_issue.user_id is enough
 mistake_count = (
     db.query(ReviewIssue)
     .filter(
-        ReviewIssue.user_id == user_id,   # 이 개발자만
+        ReviewIssue.user_id == user_id,   # this developer only
         ReviewIssue.keyword == issue.keyword
     )
     .count()
@@ -404,15 +404,15 @@ depth = "deep" if (
     mistake_count >= 3
 ) else "quick"
 
-# Phase 2: 이 조건문을 Curator 에이전트가 대체
+# Phase 2: the Curator agent replaces this conditional
 ```
 
 ---
 
-## 9. top 3 자동 선택 로직 (D19)
+## 9. Automatic Top 3 Selection (D19)
 
 ```python
-user_id = current_user["sub"]  # JWT sub 클레임 → users.user_id (UUID)
+user_id = current_user["sub"]  # JWT sub claim → users.user_id (UUID)
 
 latest_pr = (
     db.query(PullRequest)
@@ -433,32 +433,32 @@ top3 = (
 
 ---
 
-## 10. API 사양
+## 10. API Specification
 
-> **m4 서비스 URL**: docker-compose 내부 `http://m4:8005`, 로컬 개발 `http://localhost:8005`  
-> **인증**: 모든 엔드포인트에 `Authorization: Bearer <JWT>` 헤더 필수 (`shared.auth.get_current_user`)  
-> **기존 엔드포인트 유지**: `POST /evaluate`, `POST /curriculum` (m1 orchestrator 호출용) — 변경 없음
+> **m4 service URL**: `http://m4:8005` inside docker-compose, `http://localhost:8005` for local development  
+> **Authentication**: every endpoint requires the `Authorization: Bearer <JWT>` header (`shared.auth.get_current_user`)  
+> **Existing endpoints kept**: `POST /evaluate`, `POST /curriculum` (called by the m1 orchestrator) — no changes
 
 ### POST /api/ingest
 ```
-review_issue 저장 (코딩 에이전트 → 서버)
-현재 상태: 코딩 에이전트 미연동 → Phase 1은 Cloud SQL review_issue 테이블에 직접 INSERT하여 테스트 (D34)
+Store review_issue (coding agent → server)
+Current state: coding agent not connected → in Phase 1, test by INSERTing directly into the Cloud SQL review_issue table (D34)
 ```
 
 ### POST /api/learn
 ```
-Request:  {}   (body 없음 — user_id는 JWT에서 추출)
+Request:  {}   (no body — user_id is extracted from the JWT)
 Response: 202 { scan_id: uuid, plan_ids: [uuid1, uuid2, uuid3] }
-  -- scan_id = pull_requests.id (프론트가 GET /api/pr/{scan_id} polling에 사용)
-중복:     200 + 기존 { scan_id, plan_ids } (D4 ON CONFLICT)
-PR 없음:  404 { detail: "제출된 PR이 없습니다. PR을 먼저 제출해 주세요." }
-  -- 프론트는 404 수신 시 에러 대신 안내 화면 렌더링 (FRONTEND_SPEC Section 8 참조)
+  -- scan_id = pull_requests.id (the frontend uses it to poll GET /api/pr/{scan_id})
+Duplicate: 200 + existing { scan_id, plan_ids } (D4 ON CONFLICT)
+No PR:    404 { detail: "제출된 PR이 없습니다. PR을 먼저 제출해 주세요." }   ("No PR has been submitted. Please submit a PR first.")
+  -- on 404 the frontend renders a guidance screen instead of an error (see FRONTEND_SPEC Section 8)
 
-서버 내부:
-  JWT Bearer → user_id (users.user_id UUID) → 최신 PR (pull_requests 테이블 직접 조회)
-  → severity top 3 이슈 (review_issue 테이블 — Cloud SQL 직접 조회)
-  → asyncio.gather(*[generate_card(issue) for issue in top3])  # 카드 3개 병렬
-  → 202 즉시 반환 (BackgroundTask 내부에서 gather 실행)
+Inside the server:
+  JWT Bearer → user_id (users.user_id UUID) → latest PR (read directly from the pull_requests table)
+  → top 3 issues by severity (review_issue table — read directly from Cloud SQL)
+  → asyncio.gather(*[generate_card(issue) for issue in top3])  # 3 cards in parallel
+  → return 202 immediately (gather runs inside the BackgroundTask)
 ```
 
 ### GET /api/pr/{scan_id}
@@ -481,520 +481,520 @@ PR 없음:  404 { detail: "제출된 PR이 없습니다. PR을 먼저 제출해 
   }]
 }
 ```
-  -- card_content: status=completed일 때만 존재 (그 외 null)
+  -- card_content: present only when status=completed (otherwise null)
 
 ### POST /api/complete
 ```
 Request:  { plan_id }
 Response: 200 { id, completed_at }
-중복 완료: idempotent
+Duplicate completion: idempotent
 ```
 
 ---
 
-## 11. 디렉토리 구조
+## 11. Directory Structure
 
 ```
 backend/m4/
 ├── app/
 │   ├── __init__.py
-│   ├── main.py                    ← 기존 /evaluate, /curriculum + 신규 /api/* 라우터 등록
+│   ├── main.py                    ← existing /evaluate, /curriculum + registers the new /api/* router
 │   ├── api/
-│   │   └── routes.py              ← /api/learn, /api/pr/{scan_id}, /api/complete (top 3 선택 포함)
+│   │   └── routes.py              ← /api/learn, /api/pr/{scan_id}, /api/complete (includes top 3 selection)
 │   ├── pipeline/
-│   │   ├── learn_pipeline.py      ← Phase 1: 카드 타입 분기 + RAG + RAGAS 루프
-│   │   ├── learn_pipeline_v2.py   ← Phase 2: 3-에이전트 파이프라인
-│   │   ├── card_router.py         ← Phase 1: concept / code_fix 필드 정의
+│   │   ├── learn_pipeline.py      ← Phase 1: card type branching + RAG + RAGAS loop
+│   │   ├── learn_pipeline_v2.py   ← Phase 2: 3-agent pipeline
+│   │   ├── card_router.py         ← Phase 1: defines concept / code_fix fields
 │   │   ├── curator_agent.py       ← Phase 2: T11
-│   │   └── prompts.py             ← DEEP/QUICK 프롬프트 + curator 기반 동적 프롬프트
+│   │   └── prompts.py             ← DEEP/QUICK prompts + dynamic prompts based on the curator
 │   ├── kms/
-│   │   └── search_adapter.py      ← SearchAdapter 인터페이스 + Adapters (D33)
+│   │   └── search_adapter.py      ← SearchAdapter interface + adapters (D33)
 │   ├── models/
-│   │   ├── curriculum_plan.py     ← curriculum_plan SQLAlchemy 모델 (m4 신규)
-│   │   └── review_issue.py        ← review_issue SQLAlchemy 모델 (m4 신규)
+│   │   ├── curriculum_plan.py     ← curriculum_plan SQLAlchemy model (new in m4)
+│   │   └── review_issue.py        ← review_issue SQLAlchemy model (new in m4)
 ├── alembic/
-│   ├── env.py                     ← 기존 (shared.db.Base 기준)
+│   ├── env.py                     ← existing (based on shared.db.Base)
 │   └── versions/
-│       ├── 0001_m4_tables.py      ← curriculum_plan + review_issue 신규 생성 (T1)
+│       ├── 0001_m4_tables.py      ← creates curriculum_plan + review_issue (T1)
 │       ├── 0002_curriculum_plan_completed_at.py  ← completed_at (D11)
 │       ├── 0003_curriculum_plan_ragas_reason.py  ← ragas_reason (T12/D14)
 │       └── 0004_curriculum_plan_curator_instruction_attempt_count.py  ← curator_instruction, attempt_count (T16/D22)
 ├── tests/
-│   ├── test_contract.py           ← 기존 /evaluate, /curriculum 계약 테스트 (유지)
-│   ├── test_pipeline.py           ← Phase 1 단위 테스트 (T7)
-│   ├── test_api.py                ← API 테스트 (T7)
-│   └── test_multiagent_pipeline.py ← Phase 2 통합 테스트 (T15)
+│   ├── test_contract.py           ← existing /evaluate, /curriculum contract tests (kept)
+│   ├── test_pipeline.py           ← Phase 1 unit tests (T7)
+│   ├── test_api.py                ← API tests (T7)
+│   └── test_multiagent_pipeline.py ← Phase 2 integration tests (T15)
 ├── scripts/
-│   ├── embed_kms_docs.py          ← KMS 문서 직접 임베딩 스크립트 (Section 19 참조)
-│   ├── create_eval_dataset.py     ← TODO-4: RAGAS ground truth 생성
-│   └── kms_benchmark.py           ← TODO-4: 3개 백엔드 비교
+│   ├── embed_kms_docs.py          ← script that embeds KMS documents directly (see Section 19)
+│   ├── create_eval_dataset.py     ← TODO-4: creates the RAGAS ground truth
+│   └── kms_benchmark.py           ← TODO-4: compares the 3 backends
 ├── BACKEND_SPEC.md
 ├── Dockerfile
-├── pyproject.toml                 ← ragas, asyncpg, pgvector 추가 필요 (현재 없음)
+├── pyproject.toml                 ← ragas, asyncpg, pgvector must be added (missing now)
 └── uv.lock
 ```
 
-> **pyproject.toml 추가 패키지 (현재 없음)**:
+> **Packages to add to pyproject.toml (missing now)**:
 > ```toml
 > dependencies = [
->     # 기존 유지
+>     # keep existing
 >     "fastapi>=0.111.0", "uvicorn[standard]>=0.30.0", "pydantic>=2.7.0",
 >     "structlog>=24.2.0", "shared",
->     # m4 신규 추가 필요
+>     # new, needed by m4
 >     "ragas",
->     "asyncpg",               # PostgreSQL 비동기 드라이버
+>     "asyncpg",               # async PostgreSQL driver
 >     "sqlalchemy[asyncio]",
->     "pgvector",              # pgvector Python 바인딩
->     "google-generativeai",   # Gemini API (또는 langchain-google-genai)
->     "python-jose[cryptography]",  # JWT (shared에서 사용 중)
+>     "pgvector",              # Python bindings for pgvector
+>     "google-generativeai",   # Gemini API (or langchain-google-genai)
+>     "python-jose[cryptography]",  # JWT (already used in shared)
 > ]
 > ```
-> ⚠️ `asyncpg`, `httpx`, `python-dotenv`는 이미 추가됨. `ragas`, `pgvector`, `google-generativeai`는 T2 시작 전 추가 필요.
+> ⚠️ `asyncpg`, `httpx`, `python-dotenv` are already added. `ragas`, `pgvector`, `google-generativeai` must be added before starting T2.
 
 ---
 
-## 12. 구현 태스크 체크리스트
+## 12. Implementation Task Checklist
 
-### Phase 1 — MVP (우선순위 순)
+### Phase 1 — MVP (in priority order)
 
-- [x] **T1 (P1, ~10min)** — DB 스키마 수정
-  - curriculum_plan 신규 생성: status, llm_fallback, error_message, UNIQUE(issue_id)
-  - review_issue 신규 생성: 코딩 에이전트 인풋 저장용
-  - chunk_embeddings HNSW 인덱스: 이미 존재 (추가 불필요)
-  - 확인: `psql \d curriculum_plan`
+- [x] **T1 (P1, ~10min)** — DB schema changes
+  - Create curriculum_plan: status, llm_fallback, error_message, UNIQUE(issue_id)
+  - Create review_issue: stores coding agent input
+  - chunk_embeddings HNSW index: already exists (nothing to add)
+  - Check: `psql \d curriculum_plan`
 
-- [x] **T2 (P1, ~20min)** — 파이프라인 구현
-  - learn_pipeline.py: 카드 타입 라우터 (D16) + RAG 재시도 룰 (D15) + BackgroundTasks
-  - 확인: POST /api/learn → 202, status polling 작동
-  - 구현 확인: `learn_pipeline.generate_card`/`route_card_type`/`build_card` 구현 완료, `test_pipeline.py` 통과 — 체크박스 갱신 누락이었음
+- [x] **T2 (P1, ~20min)** — Build the pipeline
+  - learn_pipeline.py: card type router (D16) + RAG retry rule (D15) + BackgroundTasks
+  - Check: POST /api/learn → 202, status polling works
+  - Implementation confirmed: `learn_pipeline.generate_card`/`route_card_type`/`build_card` are done and `test_pipeline.py` passes — only the checkbox had not been updated
 
-- [x] **T3 (P1, ~15min)** — RAGAS 평가 루프
-  - ragas_eval() 반환값: `{"passed": bool, "reason": None}`
-  - for attempt in range(3): → 3회 실패 → fallback_card(), llm_fallback=True
-  - 확인: 3회 실패 → fallback
-  - 구현 확인: `learn_pipeline.ragas_eval` + `SKIP_RAGAS_EVAL` 플래그까지 구현, `test_ragas_all_3_fail_triggers_llm_fallback`/`test_ragas_passes_after_retry_stops_loop` 통과 — 체크박스 갱신 누락이었음
+- [x] **T3 (P1, ~15min)** — RAGAS evaluation loop
+  - ragas_eval() return value: `{"passed": bool, "reason": None}`
+  - for attempt in range(3): → 3 failures → fallback_card(), llm_fallback=True
+  - Check: 3 failures → fallback
+  - Implementation confirmed: `learn_pipeline.ragas_eval` and the `SKIP_RAGAS_EVAL` flag are done, `test_ragas_all_3_fail_triggers_llm_fallback`/`test_ragas_passes_after_retry_stops_loop` pass — only the checkbox had not been updated
 
-- [x] **T4 (P1, ~10min)** — JWT 인증 의존성 적용
-  - `shared.auth.get_current_user` 의존성 활용 (별도 파일 불필요)
-  - `api/routes.py` 각 엔드포인트에 `Depends(get_current_user)` 추가
-  - JWT `sub` 클레임 → user_id (UUID) 추출
-  - 확인: Bearer 토큰 없이 요청 시 401
-  - 구현 확인: `routes.py`의 각 엔드포인트에 `Depends(get_current_user)` 적용, `test_post_learn_without_token_returns_401` 등 401 테스트 통과 — 체크박스 갱신 누락이었음
+- [x] **T4 (P1, ~10min)** — Apply the JWT authentication dependency
+  - Use the `shared.auth.get_current_user` dependency (no separate file needed)
+  - Add `Depends(get_current_user)` to each endpoint in `api/routes.py`
+  - Extract user_id (UUID) from the JWT `sub` claim
+  - Check: 401 for requests without a Bearer token
+  - Implementation confirmed: `Depends(get_current_user)` is applied to each endpoint in `routes.py`, and 401 tests such as `test_post_learn_without_token_returns_401` pass — only the checkbox had not been updated
 
-- [x] **T5 (P1, ~5min)** — UNIQUE + ON CONFLICT 처리
-  - 동일 issue_id 재POST → 동일 plan_id 반환
-  - 구현 확인: `routes.py`에 ON CONFLICT DO NOTHING 처리 구현, `test_post_learn_duplicate_returns_200_with_existing_plan_ids`/`test_post_learn_race_condition_returns_200_with_winner_plan_ids` 통과 — 체크박스 갱신 누락이었음
+- [x] **T5 (P1, ~5min)** — UNIQUE + ON CONFLICT handling
+  - POSTing the same issue_id again → returns the same plan_id
+  - Implementation confirmed: ON CONFLICT DO NOTHING handling in `routes.py`, `test_post_learn_duplicate_returns_200_with_existing_plan_ids`/`test_post_learn_race_condition_returns_200_with_winner_plan_ids` pass — only the checkbox had not been updated
 
-- [x] **T6 (P1, ~10min)** — 에러 핸들링 + error_message 저장
-  - ⚠️ fallback_card() 실패 + DB write 실패 = SILENT GAP → try/except 필수
-  - 실패 시 status='failed', error_message=str(e)
-  - 구현: `generate_card()`에 build_card()/fallback_card() 호출을 감싸는 try/except 추가(embed_query 타임아웃과 동일 패턴),
-    `_run_card_generation()`에 카드 생성+DB write 전체를 감싸는 catch-all try/except 추가 — 어떤 예외든 plan을 'failed'로 기록
+- [x] **T6 (P1, ~10min)** — Error handling + storing error_message
+  - ⚠️ fallback_card() failure + DB write failure = SILENT GAP → try/except required
+  - On failure: status='failed', error_message=str(e)
+  - Implementation: added a try/except around the build_card()/fallback_card() calls in `generate_card()` (same pattern as the embed_query timeout),
+    and a catch-all try/except around the whole card generation + DB write in `_run_card_generation()` — any exception marks the plan as 'failed'
 
-- [x] **T7 (P1, ~10min)** — 단위 테스트 (Phase 1 P1)
+- [x] **T7 (P1, ~10min)** — Unit tests (Phase 1 P1)
   ```python
   # tests/test_pipeline.py
   test_ragas_all_3_fail_triggers_llm_fallback()
   test_pgvector_empty_result_triggers_fallback()
   test_rag_retries_without_domain_when_results_empty()
   test_embed_query_api_timeout_stores_error_message()
-  test_build_card_success_returns_completed_plan()    # ← 추가: 정상 카드 생성 경로
-  test_no_pull_request_returns_404_with_message()     # ← 추가: PR 없는 신규 개발자 → 404 + detail 메시지 확인
-  test_build_card_without_code_snippet_uses_metadata_rag()  # ← 추가: code_snippet=None → metadata 검색 2 + before_code=null
-  test_docs_none_skips_ragas_and_sets_llm_fallback()  # ← 추가: docs=None이면 RAGAS 스킵 + llm_fallback=True (D4)
-  test_depth_is_deep_when_severity_critical()          # ← 추가: severity=critical → depth="deep" (D18)
-  test_get_pr_scan_id_returns_correct_structure()      # ← 추가: GET /api/pr/{scan_id} 응답 JSON 구조 검증
+  test_build_card_success_returns_completed_plan()    # ← added: normal card generation path
+  test_no_pull_request_returns_404_with_message()     # ← added: new developer without a PR → checks 404 + detail message
+  test_build_card_without_code_snippet_uses_metadata_rag()  # ← added: code_snippet=None → metadata search 2 + before_code=null
+  test_docs_none_skips_ragas_and_sets_llm_fallback()  # ← added: docs=None skips RAGAS + llm_fallback=True (D4)
+  test_depth_is_deep_when_severity_critical()          # ← added: severity=critical → depth="deep" (D18)
+  test_get_pr_scan_id_returns_correct_structure()      # ← added: checks the GET /api/pr/{scan_id} response JSON structure
 
   # tests/test_api.py
   test_duplicate_learn_returns_existing_plan()
   test_complete_duplicate_click_is_idempotent()
   ```
-  - 구현 메모: 위 목록 중 `test_no_pull_request_returns_404_with_message`, `test_get_pr_scan_id_returns_correct_structure`,
-    `test_duplicate_learn_returns_existing_plan`은 이름은 다르지만 `test_routes.py`의
+  - Implementation note: in the list above, `test_no_pull_request_returns_404_with_message`, `test_get_pr_scan_id_returns_correct_structure`,
+    `test_duplicate_learn_returns_existing_plan` have different names but are already covered equivalently in `test_routes.py` by
     `test_post_learn_no_pr_returns_404` / `test_get_pr_returns_issues_with_plans` /
-    `test_post_learn_duplicate_returns_200_with_existing_plan_ids`로 이미 동등하게 커버되어 있음을 확인.
-    실제로 빠져 있던 두 케이스 `test_depth_is_deep_when_severity_critical`(test_pipeline.py)과
-    `test_complete_duplicate_click_is_idempotent`(test_routes.py, `_mark_plan_completed` 직접 호출로 idempotent 분기 검증)를
-    추가해 27→28개 테스트로 보강 완료. 두 함수 모두 이미 올바르게 구현돼 있어 테스트 추가만으로 즉시 GREEN(회귀 방지 테스트 성격).
+    `test_post_learn_duplicate_returns_200_with_existing_plan_ids`.
+    The two cases that were really missing, `test_depth_is_deep_when_severity_critical` (test_pipeline.py) and
+    `test_complete_duplicate_click_is_idempotent` (test_routes.py, calls `_mark_plan_completed` directly to check the idempotent branch),
+    were added, going from 27 to 28 tests. Both functions were already implemented correctly, so the new tests were GREEN right away (regression tests).
 
-<!-- 그래서 "pull_requests 조회 → top3 선택" 파이프라인은 T9에서 따로 만들 일 -->
-- [x] **T9 (P1, ~20min)** — 웹페이지 팝업 모달 + top 3 자동 선택
-  - 서버: latest PR → severity top 3 선택 로직 (위 9번 코드 참조)
-  - 확인: 팝업 예 클릭 → 카드 3개 표시
-  - 진행 상황: 서버(`_find_latest_pr_id`/`_find_top3_issues`)와 프론트 팝업(`LearningModal`/`LearningPage` — 모달 자동 표시 + 예/아니오 닫기)은 완료.
-    프론트 API 연동은 3개 TDD 슬라이스로 분할 진행해 모두 완료 (FRONTEND_SPEC Section 2/3/10):
-    - [x] Slice 1 — "예" 클릭 → `m4Api.post('/api/learn', {})` 호출 + 로딩 상태 표시.
-      `pages/learning/lib/m4Api.ts` 신규 생성(별도 axios 인스턴스, JWT 인터셉터, `VITE_M4_URL` 베이스).
-      `LearningPage.test.tsx`에 `vi.mock`으로 m4Api를 모킹한 RED→GREEN 테스트 추가 (전체 24/24 통과)
-    - [x] Slice 2 — `GET /api/pr/{scan_id}` 폴링 (2초 간격, 이슈별 독립 status, 모두 종료 상태가 되면 중단).
-      `pages/learning/hooks/useLearningApi.ts` 신규 생성 (재귀 `setTimeout` 방식, `renderHook`+`vi.useFakeTimers`로 검증)
-    - [x] Slice 3 — 완료 카드 렌더링 (`LearningCard`/`CodeBlock`) + 자동 `POST /api/complete`.
-      `pages/learning/components/LearningCard.tsx`/`CodeBlock.tsx` 신규 생성, `LearningPage`에서 `useLearningApi().issues`를 구독해 카드 목록 렌더링 (전체 35/35 통과)
-    - [x] Slice 4 — `POST /api/learn` 실패 시 안내 화면 (FRONTEND_SPEC Section 8 "PR 없음 안내"/"그 외 에러" 보강).
-      기존엔 `handleConfirm`에 try/catch가 없어 실패 시 "학습 카드를 생성하고 있어요..."에 멈춰있던 것을 수정 —
-      404(PR 없음)면 "아직 등록된 PR이 없습니다" 안내, 그 외(network/500 등)면 "학습 카드를 불러오는 중 문제가
-      발생했어요 / 잠시 후 다시 시도해주세요" 일반 오류 안내를 표시 (전체 37/37 통과)
-  - [x] CORS — `app/main.py`에 `CORSMiddleware` 추가 (FRONTEND_SPEC Section 0: m4Api가 api-core 프록시를
-    거치지 않고 `localhost:5173` → `localhost:8005`로 직접 cross-origin 호출하는데, 미들웨어가 없어
-    preflight(OPTIONS)가 405로 막혀 브라우저에서 `net::ERR_FAILED` 발생하던 것을 수정.
-    `allow_origins=["http://localhost:5173"]`로 허용 (백엔드 전체 40/40 통과)
+<!-- So the "find pull_requests → select top 3" pipeline has to be built separately in T9 -->
+- [x] **T9 (P1, ~20min)** — Web page popup modal + automatic top 3 selection
+  - Server: latest PR → top 3 by severity selection logic (see the code in Section 9 above)
+  - Check: click Yes in the popup → 3 cards are shown
+  - Progress: the server (`_find_latest_pr_id`/`_find_top3_issues`) and the frontend popup (`LearningModal`/`LearningPage` — the modal opens automatically and closes with Yes/No) are done.
+    The frontend API integration was split into 3 TDD slices, all done (FRONTEND_SPEC Section 2/3/10):
+    - [x] Slice 1 — clicking "Yes" → calls `m4Api.post('/api/learn', {})` + shows a loading state.
+      Created `pages/learning/lib/m4Api.ts` (separate axios instance, JWT interceptor, `VITE_M4_URL` base).
+      Added a RED→GREEN test to `LearningPage.test.tsx` that mocks m4Api with `vi.mock` (24/24 pass in total)
+    - [x] Slice 2 — polling `GET /api/pr/{scan_id}` (every 2 seconds, independent status per issue, stops when all are in a terminal state).
+      Created `pages/learning/hooks/useLearningApi.ts` (recursive `setTimeout`, tested with `renderHook`+`vi.useFakeTimers`)
+    - [x] Slice 3 — rendering completed cards (`LearningCard`/`CodeBlock`) + automatic `POST /api/complete`.
+      Created `pages/learning/components/LearningCard.tsx`/`CodeBlock.tsx`; `LearningPage` subscribes to `useLearningApi().issues` and renders the card list (35/35 pass in total)
+    - [x] Slice 4 — guidance screen when `POST /api/learn` fails (completes the "No PR guidance"/"other errors" part of FRONTEND_SPEC Section 8).
+      `handleConfirm` had no try/catch, so on failure the page was stuck at "Generating your learning cards..." — fixed.
+      404 (no PR) shows the "No PRs submitted yet" guidance; anything else (network/500, etc.) shows the general error
+      "Something went wrong while loading your learning cards / Please try again shortly" (37/37 pass in total)
+  - [x] CORS — added `CORSMiddleware` to `app/main.py` (FRONTEND_SPEC Section 0: m4Api does not go through the api-core proxy
+    and makes direct cross-origin calls from `localhost:5173` → `localhost:8005`; without the middleware the
+    preflight (OPTIONS) was blocked with 405, causing `net::ERR_FAILED` in the browser — fixed.
+    Allowed with `allow_origins=["http://localhost:5173"]` (backend 40/40 pass in total)
 
-- [x] **T10 (P2, ~10min)** — 카드 깊이 개인화 Phase 1
-  - depth 조건문 (D18) + DEEP_CARD_PROMPT / QUICK_CARD_PROMPT 템플릿
-  - 확인: severity=high → DEEP / severity=low + mistake_count<3 → QUICK
-  - 구현 메모: `learn_pipeline.DEEP_CARD_PROMPT`/`QUICK_CARD_PROMPT` 템플릿을 분리해 depth에 따라 Builder Agent 지시문이 달라지도록 구현
-    (DEEP은 "정보량을 늘리는 게 아니라 확실히 이해되도록 기초부터 차근차근 + 비유/예시 위주"로 설계 — 반복 실수 케이스에서 "더 어렵게"가 아니라 "더 쉽게 다시 설명"하는 방향).
-    D18 mistake_count 임계값을 7 → 3으로 조정(논의 후 결정). `test_depth_is_deep_when_severity_high`,
+- [x] **T10 (P2, ~10min)** — Card depth personalization, Phase 1
+  - depth conditional (D18) + DEEP_CARD_PROMPT / QUICK_CARD_PROMPT templates
+  - Check: severity=high → DEEP / severity=low + mistake_count<3 → QUICK
+  - Implementation note: split into `learn_pipeline.DEEP_CARD_PROMPT`/`QUICK_CARD_PROMPT` templates so the Builder Agent instructions change with depth
+    (DEEP is designed "not to add more information, but to build real understanding step by step from the basics, with analogies and examples" — for repeated mistakes it explains "again, more simply" rather than "harder").
+    Lowered the D18 mistake_count threshold from 7 to 3 (decided after discussion). Added `test_depth_is_deep_when_severity_high`,
     `test_depth_is_quick_when_severity_low_and_mistake_count_below_threshold`, `test_depth_is_deep_when_mistake_count_reaches_threshold`,
-    `test_build_card_uses_deep_prompt_template_when_depth_is_deep`, `test_build_card_uses_quick_prompt_template_when_depth_is_quick` 추가, TDD RED→GREEN 확인 (33/33 통과)
+    `test_build_card_uses_deep_prompt_template_when_depth_is_deep`, `test_build_card_uses_quick_prompt_template_when_depth_is_quick`; TDD RED→GREEN confirmed (33/33 pass)
 
-### Phase 2 — Multi-Agent (Phase 1 완성 후)
+### Phase 2 — Multi-Agent (after Phase 1 is complete)
 
-- [x] **T11 (~30min)** — Curator 에이전트 (pipeline/curator_agent.py 신규)
-  - 구현 완료: `curator_agent(profile, issue, hint=None)` — D22 계약대로 `{depth, focus, analogy, key_points, card_type, query_fields}` JSON 반환
-  - `DeveloperProfile` TypedDict(weak_categories, past_mistakes), `CURATOR_PROMPT`/`CURATOR_MODEL_NAME`(gemini-2.5-flash) 정의
-  - D26 재시도 전략 — hint="narrow_query"(low_faithfulness)/"change_framing"(low_relevancy)에 따라 프롬프트에 다른 재지시 문구 추가
-  - `tests/test_curator_agent.py` 6개 테스트 신규 (Mock 기반) — 전체 스위트 39/39 통과
-- [x] **T12 (~15min)** — RAGAS reason 필드 활성화
-  - 구현 완료: `_ragas_reason(faithfulness_score, relevancy_score)` 헬퍼 추가 — faithfulness 미달 시 "low_faithfulness"(우선),
-    relevancy 미달 시 "low_relevancy", 둘 다 통과면 None
-  - `ragas_eval()` 반환에 `reason` 포함, `generate_card()`가 RAGAS 재시도 루프의 마지막 시도 reason을 `curriculum_plan.ragas_reason`에 저장
-  - DB: `curriculum_plan.ragas_reason TEXT` 컬럼 추가 + Alembic migration `0003_curriculum_plan_ragas_reason.py` 작성·적용
-  - `routes.py` `_plan_json`/`_run_card_generation`에서 `ragas_reason` 그대로 노출
-  - `tests/conftest.py` 신규(.env의 SKIP_RAGAS_EVAL 누수를 autouse delenv로 차단), TDD RED→GREEN 확인 (전체 47/47 통과)
-  - 재시도 전략 분기(D26 — reason을 curator_agent `_retry_hint`로 연결)는 curator_agent 통합과 함께 T13에서 진행
-- [x] **T13 (~15min)** — Curator 기반 RAG 필드 선택 (D15 룰 대체) + RAGAS 재시도 전략 분기 (D26 — ragas_reason → curator_agent `_retry_hint` 연결)
-  - 구현 완료: `generate_card(issue, adapter, mistake_count=0, profile: DeveloperProfile | None = None)` —
-    D15의 고정 검색어(`build_search1/2/3_text`) 대신 `curator_agent(profile, issue)`가 정한
-    `query_fields`(보안/코딩컨벤션/코드성능검증)로 RAG 검색어를 결정. `profile`이 없으면 빈 프로필
-    (`weak_categories=[]`, `past_mistakes=[]`)로 호출
-  - `curator_agent.py`: 프롬프트에 `sub_category`/`code_context`/`code_snippet`(300자 제한)/
-    `programming_language`/`framework`/`framework_version` 추가 — D15가 검색 카테고리별로 참고하던
-    issue 필드를 Curator도 동일하게 참고할 수 있도록 함. `query_fields` 스키마를 `"object"`(추상) →
-    `{"보안": str, "코딩컨벤션": str, "코드성능검증": str}`로 구체화
-  - D26 재시도 분기: `_RETRY_HINT_BY_REASON = {"low_faithfulness": "narrow_query", "low_relevancy": "change_framing"}`
-    추가. RAGAS 재시도 루프(최대 3회, T3) 내에서 1·2차 시도 실패 시 `ragas_reason`에 맞는 hint로
-    `curator_agent`를 재호출 → 새 `query_fields`로 임베딩/RAG 재검색 → 다음 시도에 사용. 3차 실패 후에는
-    재호출 없이 바로 `fallback_card()` (총 curator_agent 호출 = 초기 1회 + 재시도 최대 2회)
-  - `routes.py`: `_build_developer_profile(session, user_id)` 추가 — 이 개발자의 review_issue 이력에서
-    최근 keyword 5개를 `past_mistakes`로, 2회 이상 반복된 `sub_category`를 `weak_categories`로 집계.
-    `user_id`가 없으면 빈 프로필. `_run_card_generation`에서 `generate_card(..., profile=profile)`로 전달
-  - `test_curator_agent.py` 1개, `test_pipeline.py` 5개(curator 연동 3개 + D26 재시도 hint 2개),
-    `test_routes.py` 2개 신규. TDD RED→GREEN 확인 (전체 55/55 통과)
-- [x] **T14 (~20min)** — build_card() curator_instruction 파라미터 추가 (additive)
-  - 구현 완료: `build_card(..., curator_instruction: dict | None = None)` — 새 파라미터 추가(D23, 하위 호환).
-    `curator_instruction`이 있으면 `_format_curator_guidance()`가 `focus`/`analogy`/`key_points`를
-    "Curator 지시" 섹션으로 포맷해 `_CARD_PROMPT_BODY`(새 `{curator_guidance}` 자리)에 추가.
-    `None`이면 빈 문자열 — 기존 프롬프트와 동일(하위 호환)
-  - `fallback_card(..., curator_instruction: dict | None = None)`도 동일 파라미터를 받아 `build_card()`로 전달
-  - `generate_card()`의 `build_card`/`fallback_card` 호출 3곳(스킵 경로, RAGAS 루프, 3회 실패 후 fallback)
-    모두에 그 시점의 `curator_instruction`(재시도로 갱신된 값 포함)을 전달
-  - `depth`/`card_type`은 기존과 동일하게 `determine_depth()`/`route_card_type()`로 결정 — D18/D16 그대로 유지(additive 범위)
-  - `test_pipeline.py` 5개 신규(빌더 프롬프트 포함/누락 2개 + generate_card 연동 3개). TDD RED→GREEN 확인 (전체 60/60 통과)
-- [x] **T15 (~20min)** — Phase 2 통합 테스트 (5개)
-  - 구현 완료: `tests/test_multiagent_pipeline.py` 신규 — `genai.GenerativeModel`/`embed_query`만
-    mock하고 나머지는 실제 코드 경로(curator_agent → `_embed_query_fields`/rag_search → build_card →
-    ragas_eval → D26 재시도 → `_run_card_generation`)를 그대로 실행하는 통합 테스트.
-    기존 `test_pipeline.py`/`test_curator_agent.py`/`test_routes.py`가 함수 단위 mock으로 이미
-    커버한 로직은 중복하지 않고, 모듈 간 실제 연결만 검증
-  - happy path e2e(curator/RAG/builder 실제 연결), D26 narrow_query 재시도 e2e(curator_agent
-    재호출 + 새 query_fields로 6회 재검색 확인), Bug B 회귀(빈 query_field → 실제
-    `PgvectorAdapter.search()`가 DataError 없이 `llm_fallback=True`), 라우트 persist e2e
-    (`_run_card_generation`이 실제 생성 결과를 plan에 정확히 기록), Bug A 회귀
-    (curator_agent 타임아웃 → `_generate_one`이 `plan.status="failed"`)
-  - 이미 올바르게 동작하는 기존 구현(T11~T14 + Bug A/B) 위의 회귀 안전망이라 5개 모두 RED 없이
-    즉시 GREEN — 전체 71/71 통과. 프로덕션 코드 변경 없음
-- [x] **T16 (~15min)** — Phase 2 DB 마이그레이션
-  - 구현 완료: `alembic/versions/0004_curriculum_plan_curator_instruction_attempt_count.py` 신규 —
-    `curriculum_plan`에 `curator_instruction JSONB`(nullable), `attempt_count INTEGER NOT NULL
-    DEFAULT 0` 컬럼 추가 (0002/0003은 이미 completed_at/ragas_reason에 사용 중이라 0004로 진행)
-  - `app/models/curriculum_plan.py`에 두 컬럼 매핑 추가 (`Integer` import 추가)
-  - `generate_card()`(`learn_pipeline.py`)가 반환하는 모든 `CurriculumPlan`에 `curator_instruction`
-    (카드 생성에 사용된 마지막 Curator 지시)과 `attempt_count`(build_card 시도 횟수: 1차 성공=1,
-    D26 재시도 후 성공=2/3, fallback_card 대체=3, embed_query 타임아웃=0)를 기록
-  - `_run_card_generation`이 두 필드를 pending plan에 반영, `_plan_json()`의 placeholder(`None`)를
-    실제 값으로 교체 → `GET /api/pr/{scan_id}` 응답에 노출
-  - 신규 테스트 6개(`test_pipeline.py` 4개, `test_routes.py` 2개) 추가, 전체 77/77 통과
+- [x] **T11 (~30min)** — Curator agent (new pipeline/curator_agent.py)
+  - Done: `curator_agent(profile, issue, hint=None)` — returns `{depth, focus, analogy, key_points, card_type, query_fields}` JSON as in the D22 contract
+  - Defined the `DeveloperProfile` TypedDict (weak_categories, past_mistakes), `CURATOR_PROMPT`/`CURATOR_MODEL_NAME` (gemini-2.5-flash)
+  - D26 retry strategy — adds different re-instruction text to the prompt for hint="narrow_query" (low_faithfulness)/"change_framing" (low_relevancy)
+  - 6 new tests in `tests/test_curator_agent.py` (mock-based) — 39/39 pass in the full suite
+- [x] **T12 (~15min)** — Activate the RAGAS reason field
+  - Done: added the `_ragas_reason(faithfulness_score, relevancy_score)` helper — "low_faithfulness" if faithfulness is below the bar (takes priority),
+    "low_relevancy" if relevancy is below the bar, None if both pass
+  - `ragas_eval()` returns `reason`, and `generate_card()` stores the reason of the last attempt in the RAGAS retry loop in `curriculum_plan.ragas_reason`
+  - DB: added the `curriculum_plan.ragas_reason TEXT` column + wrote and applied the Alembic migration `0003_curriculum_plan_ragas_reason.py`
+  - `_plan_json`/`_run_card_generation` in `routes.py` expose `ragas_reason` as-is
+  - New `tests/conftest.py` (blocks the SKIP_RAGAS_EVAL leak from .env with an autouse delenv), TDD RED→GREEN confirmed (47/47 pass in total)
+  - Retry strategy branching (D26 — passing reason to curator_agent `_retry_hint`) is done in T13 together with the curator_agent integration
+- [x] **T13 (~15min)** — Curator-based RAG field selection (replaces the D15 rule) + RAGAS retry strategy branching (D26 — ragas_reason → curator_agent `_retry_hint`)
+  - Done: `generate_card(issue, adapter, mistake_count=0, profile: DeveloperProfile | None = None)` —
+    instead of the fixed D15 search text (`build_search1/2/3_text`), the RAG search text comes from the
+    `query_fields` (보안/코딩컨벤션/코드성능검증) chosen by `curator_agent(profile, issue)`. Without a `profile`, it is called with an empty profile
+    (`weak_categories=[]`, `past_mistakes=[]`)
+  - `curator_agent.py`: added `sub_category`/`code_context`/`code_snippet` (300 character limit)/
+    `programming_language`/`framework`/`framework_version` to the prompt — so the Curator can use the same issue fields
+    that D15 used for each search category. Made the `query_fields` schema concrete: `"object"` (abstract) →
+    `{"보안": str, "코딩컨벤션": str, "코드성능검증": str}`
+  - D26 retry branching: added `_RETRY_HINT_BY_REASON = {"low_faithfulness": "narrow_query", "low_relevancy": "change_framing"}`.
+    Inside the RAGAS retry loop (max 3, T3), when attempts 1 and 2 fail, `curator_agent` is called again with the hint
+    that matches `ragas_reason` → embed the new `query_fields` and search RAG again → use them in the next attempt. After the third failure
+    it goes straight to `fallback_card()` without another call (total curator_agent calls = 1 initial + up to 2 retries)
+  - `routes.py`: added `_build_developer_profile(session, user_id)` — from this developer's review_issue history,
+    the 5 most recent keywords become `past_mistakes`, and every `sub_category` repeated 2 or more times becomes `weak_categories`.
+    Empty profile without a `user_id`. `_run_card_generation` passes it as `generate_card(..., profile=profile)`
+  - New tests: 1 in `test_curator_agent.py`, 5 in `test_pipeline.py` (3 for the curator integration + 2 for D26 retry hints),
+    2 in `test_routes.py`. TDD RED→GREEN confirmed (55/55 pass in total)
+- [x] **T14 (~20min)** — Add the curator_instruction parameter to build_card() (additive)
+  - Done: `build_card(..., curator_instruction: dict | None = None)` — new parameter (D23, backward compatible).
+    With a `curator_instruction`, `_format_curator_guidance()` formats `focus`/`analogy`/`key_points` into
+    a "Curator 지시" (Curator instructions) section and adds it to `_CARD_PROMPT_BODY` (the new `{curator_guidance}` slot).
+    With `None` it is an empty string — identical to the previous prompt (backward compatible)
+  - `fallback_card(..., curator_instruction: dict | None = None)` takes the same parameter and passes it to `build_card()`
+  - All 3 places in `generate_card()` that call `build_card`/`fallback_card` (skip path, RAGAS loop, fallback after 3 failures)
+    receive the `curator_instruction` at that point (including the value updated by retries)
+  - `depth`/`card_type` are still decided by `determine_depth()`/`route_card_type()` — D18/D16 kept as-is (additive scope)
+  - 5 new tests in `test_pipeline.py` (2 for builder prompt included/omitted + 3 for the generate_card integration). TDD RED→GREEN confirmed (60/60 pass in total)
+- [x] **T15 (~20min)** — Phase 2 integration tests (5)
+  - Done: new `tests/test_multiagent_pipeline.py` — integration tests that mock only `genai.GenerativeModel`/`embed_query`
+    and run everything else through the real code path (curator_agent → `_embed_query_fields`/rag_search → build_card →
+    ragas_eval → D26 retry → `_run_card_generation`).
+    Logic already covered by function-level mocks in `test_pipeline.py`/`test_curator_agent.py`/`test_routes.py`
+    is not repeated; only the real connections between modules are checked
+  - happy path e2e (real curator/RAG/builder connection), D26 narrow_query retry e2e (confirms curator_agent is
+    called again + 6 searches with the new query_fields), Bug B regression (empty query_field → the real
+    `PgvectorAdapter.search()` gives `llm_fallback=True` without a DataError), route persist e2e
+    (`_run_card_generation` records the real generation result in the plan correctly), Bug A regression
+    (curator_agent timeout → `_generate_one` sets `plan.status="failed"`)
+  - These are a regression safety net on top of an implementation that already worked (T11~T14 + Bug A/B), so all 5 were
+    GREEN immediately without RED — 71/71 pass in total. No production code changes
+- [x] **T16 (~15min)** — Phase 2 DB migration
+  - Done: new `alembic/versions/0004_curriculum_plan_curator_instruction_attempt_count.py` —
+    adds the `curator_instruction JSONB` (nullable) and `attempt_count INTEGER NOT NULL
+    DEFAULT 0` columns to `curriculum_plan` (0002/0003 were already used for completed_at/ragas_reason, so it became 0004)
+  - Mapped both columns in `app/models/curriculum_plan.py` (added the `Integer` import)
+  - Every `CurriculumPlan` returned by `generate_card()` (`learn_pipeline.py`) records `curator_instruction`
+    (the last Curator instruction used to generate the card) and `attempt_count` (number of build_card attempts: first success=1,
+    success after D26 retries=2/3, replaced by fallback_card=3, embed_query timeout=0)
+  - `_run_card_generation` copies both fields to the pending plan, and the placeholders (`None`) in `_plan_json()` are
+    replaced by real values → exposed in the `GET /api/pr/{scan_id}` response
+  - 6 new tests (4 in `test_pipeline.py`, 2 in `test_routes.py`), 77/77 pass in total
 
-- [x] **T17 (~15min)** — AgentHarness/LangSmith 통합 (Phase 1, generate_card 대상)
-  - T3로 generate_card()가 Agent 분류 기준(GLOBAL_AGENT_RULE.md §1-2: Tool 2개 이상 선택 호출 + 품질평가·재시도 + 조건분기) 3/4 충족 → §7-2에 따라 AgentHarness 래핑 필요
-  - 구현 완료: `_generate_one()`(`routes.py`)에서 `generate_card(...)` 호출을 `shared.harness.AgentHarness`로
-    래핑 — `trace_id=new_sub_trace(f"pr_{issue.pull_request_id}", "generate_card")`,
-    `agent_name="generate_card"`, `task_id=str(plan_id)`, `db_session_factory=session_factory`로
-    `__aenter__`/`__aexit__`이 `agent_traces`에 `status='running'`/`'success'`/`'fail'`을 UPSERT
-  - `GENERATE_CARD_TIMEOUT_SECONDS = GEMINI_TIMEOUT_SECONDS * 2 * 3 = 360`(D26 재시도 최대 3회 ×
-    회차당 Gemini 호출 최대 2회, Bug A의 `GEMINI_TIMEOUT_SECONDS=60` 기준) — `AgentHarness(timeout=...)`
-    로 전달, `harness.run(generate_card, issue, adapter, mistake_count=..., profile=...)`로 실행
-  - TimeoutError는 `async with AgentHarness(...)` 블록 안에서 잡지 않고 `__aexit__`까지 그대로
-    전파시켜 `agent_traces`에 `status='fail'`로 기록되게 한 뒤, 바깥의 기존 `except Exception`이
-    `plan.status="failed"` + `error_message`로 전환 (§7-4)
-  - 신규 테스트 2개(`test_routes.py`) — AgentHarness 호출 kwargs/`harness.run()` 위임 검증 +
-    TimeoutError가 `__aexit__`까지 전파되는지 검증(`_FakeAgentHarness` 더블). 전체 79/79 통과
-  - LangSmith 대시보드 trace 확인은 `USE_MOCK_LLM=false` + 실제 LangSmith 연동 환경에서 별도 확인 필요(범위 외)
-
----
-
-## 13. 병렬 작업 순서
-
-```
-Lane A: DB 마이그레이션 (T1)                          — 단독 먼저
-Lane B: pipeline/ (T2, T3, T6, T10)                  — Lane A 완료 후
-Lane C: api/ + auth (T4, T5, T9)                     — Lane A 완료 후, Lane B와 병렬
-Lane D: tests/ (T7)                                   — Lane B + C 완료 후
-
-실행 순서: Lane A → [Lane B + Lane C 병렬] → Lane D
-```
+- [x] **T17 (~15min)** — AgentHarness/LangSmith integration (Phase 1, for generate_card)
+  - With T3, generate_card() meets 3 of the 4 Agent criteria (GLOBAL_AGENT_RULE.md §1-2: selectively calling 2 or more tools + quality evaluation and retry + conditional branching) → §7-2 requires wrapping it in AgentHarness
+  - Done: in `_generate_one()` (`routes.py`), the `generate_card(...)` call is wrapped in `shared.harness.AgentHarness`
+    — with `trace_id=new_sub_trace(f"pr_{issue.pull_request_id}", "generate_card")`,
+    `agent_name="generate_card"`, `task_id=str(plan_id)`, `db_session_factory=session_factory`,
+    `__aenter__`/`__aexit__` UPSERT `status='running'`/`'success'`/`'fail'` into `agent_traces`
+  - `GENERATE_CARD_TIMEOUT_SECONDS = GEMINI_TIMEOUT_SECONDS * 2 * 3 = 360` (up to 3 D26 attempts ×
+    up to 2 Gemini calls each, based on `GEMINI_TIMEOUT_SECONDS=60` from Bug A) — passed as `AgentHarness(timeout=...)`
+    and run with `harness.run(generate_card, issue, adapter, mistake_count=..., profile=...)`
+  - TimeoutError is not caught inside the `async with AgentHarness(...)` block; it propagates to `__aexit__`
+    so that `agent_traces` records `status='fail'`, and then the existing outer `except Exception`
+    turns it into `plan.status="failed"` + `error_message` (§7-4)
+  - 2 new tests (`test_routes.py`) — check the AgentHarness kwargs and delegation to `harness.run()` +
+    check that TimeoutError propagates to `__aexit__` (`_FakeAgentHarness` double). 79/79 pass in total
+  - Checking traces on the LangSmith dashboard needs a separate check with `USE_MOCK_LLM=false` + a real LangSmith connection (out of scope)
 
 ---
 
-## 14. 실패 케이스 목록
+## 13. Parallel Work Order
 
-| 코드경로 | 실패 시나리오 | 에러핸들링 | 비고 |
+```
+Lane A: DB migration (T1)                            — first, on its own
+Lane B: pipeline/ (T2, T3, T6, T10)                  — after Lane A
+Lane C: api/ + auth (T4, T5, T9)                     — after Lane A, in parallel with Lane B
+Lane D: tests/ (T7)                                   — after Lanes B + C
+
+Order: Lane A → [Lane B + Lane C in parallel] → Lane D
+```
+
+---
+
+## 14. Failure Cases
+
+| Code path | Failure scenario | Error handling | Notes |
 |---------|-------------|------------|------|
-| embed_query() | Gemini API timeout | T6로 처리 | error_message 저장 |
-| rag_search() | pgvector 결과 0개 | fallback | llm_fallback=True |
-| ragas_eval() | 3회 모두 실패 | fallback_card() | llm_fallback=True |
-| build_card() | gemini-2.5-flash API 오류 | T6 처리 완료 | generate_card() try/except → status='failed' + error_message |
-| fallback_card() | gemini-2.5-pro API 오류 | T6 처리 완료 | 동일 try/except로 build_card()와 함께 wrap (마지막 안전망) |
-| DB write | PostgreSQL 연결 끊김 | T6 처리 완료 | _run_card_generation() catch-all try/except → status='failed' + error_message |
-| /api/learn 중복 | 동일 issue_id 재클릭 | D4 ON CONFLICT | 기존 plan 리다이렉트 |
-| curator_agent() (Phase 2) | gemini-2.5-flash timeout | Phase 1 방식 fallback | — |
-| Curator 재지시 루프 (Phase 2) | reason 무한 반복 | max 3 attempt 제한 | — |
+| embed_query() | Gemini API timeout | Handled in T6 | error_message stored |
+| rag_search() | 0 pgvector results | fallback | llm_fallback=True |
+| ragas_eval() | All 3 attempts fail | fallback_card() | llm_fallback=True |
+| build_card() | gemini-2.5-flash API error | Handled in T6 | generate_card() try/except → status='failed' + error_message |
+| fallback_card() | gemini-2.5-pro API error | Handled in T6 | Wrapped together with build_card() in the same try/except (last safety net) |
+| DB write | PostgreSQL connection lost | Handled in T6 | _run_card_generation() catch-all try/except → status='failed' + error_message |
+| /api/learn duplicate | Same issue_id clicked again | D4 ON CONFLICT | Redirects to the existing plan |
+| curator_agent() (Phase 2) | gemini-2.5-flash timeout | Phase 1 style fallback | — |
+| Curator re-instruction loop (Phase 2) | reason repeats forever | Limited to 3 attempts | — |
 
 ---
 
-## 15. 보안 리스크
+## 15. Security Risks
 
-| 리스크 | 심각도 | 해결책 |
+| Risk | Severity | Solution |
 |-------|--------|-------|
-| user_id 평문 전송 | HIGH | GitHub OAuth (TODO-2) |
-| POST /api/learn CSRF | MEDIUM | SameSite 쿠키 + CSRF 토큰 |
-| LLM prompt injection (code_snippet) | MEDIUM | 길이 제한 + 시스템 프롬프트 분리 |
-| Curator 출력 신뢰 (Phase 2) | MEDIUM | curator_instruction 필드별 길이/허용값 검증 |
-| scan_id/plan_id 열거 공격 | LOW | UUID로 충분 |
-| doc_chunk source_url XSS | LOW | 렌더링 시 이스케이프 (프론트 처리) |
+| user_id sent in plain text | HIGH | GitHub OAuth (TODO-2) |
+| POST /api/learn CSRF | MEDIUM | SameSite cookie + CSRF token |
+| LLM prompt injection (code_snippet) | MEDIUM | Length limit + separate system prompt |
+| Trusting Curator output (Phase 2) | MEDIUM | Validate length/allowed values for each curator_instruction field |
+| scan_id/plan_id enumeration attack | LOW | UUIDs are enough |
+| doc_chunk source_url XSS | LOW | Escape when rendering (handled in the frontend) |
 
 ---
 
-## 16. Production 전 필수 TODO
+## 16. TODOs Required Before Production
 
-| 항목 | 의존성 | 내용 |
+| Item | Depends on | Details |
 |-----|--------|------|
-| TODO-1: KMS 임베딩 확인 | T1 완료 후 | 직접 임베딩한 문서가 `chunk_embeddings`에 올바르게 저장됐는지, category 필터가 동작하는지 확인. `SELECT DISTINCT metadata->>'category' FROM chunk_embeddings;` |
-| TODO-2: 코딩 에이전트 연동 | Phase 2 진입 시 | `POST /api/ingest` 실제 코딩 에이전트와 연결. Section 19 연동 경로 참조 |
-| TODO-3: Curator 에이전트 | T10 완료 후 | T11~T16 진입점 |
-| TODO-4: KMS 검색 백엔드 평가 | TODO-1 완료 후 | pgvector vs FTS vs Hybrid — SearchAdapter(D33) 기반 교체 |
-| TODO-5: m0 KMS 시스템 연동 | m0 안정화 후 | 현재 직접 임베딩 → m0 파이프라인으로 교체. Section 19 연동 경로 참조 |
+| TODO-1: Check the KMS embeddings | After T1 | Check that the directly embedded documents are stored correctly in `chunk_embeddings` and that the category filter works. `SELECT DISTINCT metadata->>'category' FROM chunk_embeddings;` |
+| TODO-2: Connect the coding agent | When entering Phase 2 | Connect `POST /api/ingest` to the real coding agent. See the integration path in Section 19 |
+| TODO-3: Curator agent | After T10 | Entry point to T11~T16 |
+| TODO-4: Evaluate KMS search backends | After TODO-1 | pgvector vs FTS vs Hybrid — swapped through SearchAdapter (D33) |
+| TODO-5: Connect the m0 KMS system | After m0 is stable | Replace the current direct embedding with the m0 pipeline. See the integration path in Section 19 |
 
 ---
 
-## 17. Additive 확장 보장 (Phase 1 → Phase 2 재작성 없음)
+## 17. Additive Extension Guarantee (No Rewrite From Phase 1 → Phase 2)
 
-| Phase 1 코드 | Phase 2 변환 | 방식 |
+| Phase 1 code | Phase 2 change | How |
 |-------------|-------------|------|
-| `ragas_eval() → reason=None` | `reason="low_faithfulness"\|"low_relevancy"` | 값 채우기 |
-| `build_card(query, depth)` | `build_card(query, curator_instruction=ci)` | 파라미터 추가 |
-| `issue.category → card_type` | `curator.card_type` | 조건문 제거 + Curator 추가 |
-| `mistake_count >= 7 → depth` | `curator.depth` | 조건문 제거 + Curator 추가 |
-| `rag_search(fixed_fields)` | `rag_search(curator.query_fields)` | 룰 제거 + Curator 추가 |
+| `ragas_eval() → reason=None` | `reason="low_faithfulness"\|"low_relevancy"` | Fill in the value |
+| `build_card(query, depth)` | `build_card(query, curator_instruction=ci)` | Add a parameter |
+| `issue.category → card_type` | `curator.card_type` | Remove the conditional + add the Curator |
+| `mistake_count >= 7 → depth` | `curator.depth` | Remove the conditional + add the Curator |
+| `rag_search(fixed_fields)` | `rag_search(curator.query_fields)` | Remove the rule + add the Curator |
 
 ---
 
-## 18. 성능 병목
+## 18. Performance Bottlenecks
 
 ```
 Phase 1:
-  RAGAS 1회 = gemini-2.5-pro 2-3회 호출 ≈ 2-4초
-  3회 실패 시 최대 12초 + fallback 1초 = 최대 13초
-  → 비동기 + polling으로 해결 (D2)
+  1 RAGAS run = 2-3 gemini-2.5-pro calls ≈ 2-4 seconds
+  3 failures: up to 12 seconds + 1 second fallback = up to 13 seconds
+  → solved with async + polling (D2)
 
-  pgvector 인덱스 없으면 O(n) 스캔
-  → HNSW 인덱스로 해결 (D9, T1)
+  Without a pgvector index: O(n) scan
+  → solved with an HNSW index (D9, T1)
 
-  BackgroundTasks 싱글 워커 병렬 한계
-  → Phase 2에서 Celery 도입 예정
+  BackgroundTasks has limited parallelism with a single worker
+  → Celery planned for Phase 2
 
-Phase 2 추가 비용:
-  Curator (gemini-2.5-flash): 카드당 +$0.0001 수준 (허용 범위)
-  전체 카드 3개: ~$0.0003 추가
+Extra cost in Phase 2:
+  Curator (gemini-2.5-flash): about +$0.0001 per card (acceptable)
+  3 cards in total: ~$0.0003 extra
 ```
 
 ---
 
-## 19. 타 모듈 연동 경로
+## 19. Integration Paths With Other Modules
 
-### 19-1. 현재 상태 (Phase 1 개발 시점)
+### 19-1. Current State (During Phase 1 Development)
 
-| 데이터 | 현재 접근 방법 | 나중에 연결할 방법 |
+| Data | How it is accessed now | How it will be connected later |
 |--------|-------------|----------------|
-| `pull_requests` | **실 DB 직접 조회** — 공유 PostgreSQL, api-core alembic으로 이미 생성됨 | 변경 없음 |
-| `users.user_id` | **JWT sub → users 테이블 조회** — 실 DB 사용 가능 | 변경 없음 |
-| 코딩 에이전트 인풋 (`review_issue`) | **Cloud SQL 직접 INSERT** — Cloud SQL Studio에서 테스트 데이터 직접 삽입 (D34) | `POST /api/ingest` 실제 코딩 에이전트 연결 (TODO-2) |
-| KMS 문서 (`chunk_embeddings`) | **직접 임베딩** — `scripts/embed_kms_docs.py`로 m4가 직접 문서 임베딩 | m0 KMS 파이프라인 안정화 후 교체 (TODO-5) |
+| `pull_requests` | **Read directly from the real DB** — shared PostgreSQL, already created by api-core alembic | No change |
+| `users.user_id` | **JWT sub → users table lookup** — real DB available | No change |
+| Coding agent input (`review_issue`) | **Direct INSERT into Cloud SQL** — test data inserted in Cloud SQL Studio (D34) | `POST /api/ingest` connected to the real coding agent (TODO-2) |
+| KMS documents (`chunk_embeddings`) | **Direct embedding** — m4 embeds documents itself with `scripts/embed_kms_docs.py` | Replaced after the m0 KMS pipeline is stable (TODO-5) |
 
-### 19-2. 테스트 데이터 — 코딩 에이전트 인풋 (Cloud SQL 직접 INSERT)
+### 19-2. Test Data — Coding Agent Input (Direct INSERT Into Cloud SQL)
 
 ```sql
--- Cloud SQL Studio에서 실행
--- pull_request_id, user_id는 실제 값으로 교체 필요
+-- Run in Cloud SQL Studio
+-- Replace pull_request_id and user_id with real values
 INSERT INTO review_issue (
     pull_request_id, user_id, github_id, agent,
     severity, keyword, sub_category, code_context,
     code_snippet, suggestion, programming_language,
     framework, framework_version, name_of_function
 ) VALUES (
-    '04ad1ffc-d3f8-4576-b0aa-5f...',  -- pull_requests 테이블에서 조회
-    'c4cdf4aa-9e02-408e-b990-e...',   -- users 테이블에서 조회
+    '04ad1ffc-d3f8-4576-b0aa-5f...',  -- look up in the pull_requests table
+    'c4cdf4aa-9e02-408e-b990-e...',   -- look up in the users table
     'test-dev', 'security_scan',
     'critical', 'SQL Injection', 'input validation',
-    '상품 검색 기능 — 사용자 입력을 쿼리에 직접 삽입',
+    'product search — user input inserted directly into the query',
     'def search(kw):\n    return db.execute(f''SELECT * FROM products WHERE name={kw}'')',
-    'Parameterized Query 사용',
+    'Use a parameterized query',
     'Python', 'FastAPI', '0.104.0', 'search_products'
 );
 ```
 
 ---
 
-### 19-3. KMS 직접 임베딩 — m0 연동 전 임시 방법
+### 19-3. Direct KMS Embedding — Temporary Method Before Connecting m0
 
-**지금 당장 사용하는 방법 (m0 없이):**
+**What to use right now (without m0):**
 
 ```python
 # scripts/embed_kms_docs.py
-# m0 KMS 시스템을 거치지 않고 직접 chunk_embeddings에 문서 삽입
+# Insert documents directly into chunk_embeddings without going through the m0 KMS system
 
 import asyncpg
 import os
 
-# 사용할 임베딩 모델 (.env EMBEDDING_PROVIDER 기준)
-# Ollama: EMBEDDING_PROVIDER=ollama, OLLAMA_EMBEDDING_MODEL=bge-m3 (1024차원)
+# Embedding model to use (based on EMBEDDING_PROVIDER in .env)
+# Ollama: EMBEDDING_PROVIDER=ollama, OLLAMA_EMBEDDING_MODEL=bge-m3 (1024 dimensions)
 # Gemini: google-generativeai text-multilingual-embedding-002
-# → 반드시 기존 chunk_embeddings.embedding 차원과 동일해야 함
+# → must have the same dimension as the existing chunk_embeddings.embedding
 
 SAMPLE_DOCS = [
     {
-        "content": "SQL Injection 방지를 위해 항상 Parameterized Query를 사용한다.",
+        "content": "Always use parameterized queries to prevent SQL injection.",
         "metadata": {"category": "보안", "source": "m4-direct-embed"},
     },
     {
-        "content": "FastAPI에서 SQLAlchemy를 이용한 안전한 쿼리 작성: session.execute(select(User).where(User.id == user_id))",
+        "content": "Writing safe queries with SQLAlchemy in FastAPI: session.execute(select(User).where(User.id == user_id))",
         "metadata": {"category": "코딩컨벤션", "source": "m4-direct-embed"},
     },
-    # ... 추가 문서
+    # ... more documents
 ]
 
 async def embed_and_insert(docs: list[dict]):
-    """문서 임베딩 후 chunk_embeddings에 직접 삽입."""
+    """Embed documents, then insert them directly into chunk_embeddings."""
     conn = await asyncpg.connect(os.environ["POSTGRES_URL"])
     for doc in docs:
-        vector = await get_embedding(doc["content"])  # 임베딩 함수 (모델에 맞게 구현)
+        vector = await get_embedding(doc["content"])  # embedding function (implement for your model)
         chunk_id = str(uuid.uuid4())
-        # 먼저 chunks 테이블에 삽입 (FK 제약)
+        # insert into the chunks table first (FK constraint)
         await conn.execute("""
             INSERT INTO chunks (chunk_id, doc_id, chunk_type, content, trace_id)
             VALUES ($1, $2, 'child', $3, 'm4-seed')
         """, chunk_id, "00000000-0000-0000-0000-000000000001", doc["content"])
-        # chunk_embeddings에 벡터 + metadata 삽입
+        # insert the vector + metadata into chunk_embeddings
         await conn.execute("""
             INSERT INTO chunk_embeddings (chunk_id, embedding, model_name, content, metadata)
             VALUES ($1, $2::vector, $3, $4, $5)
         """, chunk_id, vector, "bge-m3", doc["content"], json.dumps(doc["metadata"]))
     await conn.close()
 
-# 실행: python scripts/embed_kms_docs.py
+# Run: python scripts/embed_kms_docs.py
 ```
 
-> **주의**: 위 스크립트는 `documents` 테이블 FK를 위해 더미 doc_id가 필요.  
-> 또는 `documents` 테이블에 먼저 더미 행을 삽입한 후 chunks → chunk_embeddings 순서로 진행.
+> **Note**: the script above needs a dummy doc_id for the `documents` table FK.  
+> Or insert a dummy row into the `documents` table first, then go chunks → chunk_embeddings.
 
 ---
 
-### 19-4. m0 KMS 연동 — 나중에 연결하는 방법
+### 19-4. m0 KMS Integration — How to Connect It Later
 
-m0가 안정화되면 `embed_kms_docs.py`의 직접 임베딩을 m0 파이프라인으로 교체한다.
-
-```
-현재 방법 (m0 없이):
-  m4 직접 임베딩 → chunk_embeddings 테이블 직접 삽입
-
-m0 연동 후 방법:
-  1. m0 POST /ingest 또는 문서 업로드 UI → m0가 청킹 + 임베딩 → chunk_embeddings 저장
-  2. m4 rag_search()는 chunk_embeddings만 조회 → 코드 변경 없음
-  3. metadata category 값이 m0가 임베딩할 때 설정한 값과 일치하는지 확인
-
-연동 체크리스트:
-  □ m0가 chunk_embeddings.metadata에 'category' 키를 저장하는지 확인
-  □ category 값이 '보안', '코딩컨벤션', '코드성능검증'와 일치하는지 확인
-  □ 임베딩 차원(vector 컬럼 길이)이 동일한지 확인
-  □ embed_kms_docs.py로 삽입한 더미 데이터 정리
-```
-
----
-
-### 19-5. 코딩 에이전트 연동 — 나중에 연결하는 방법
+When m0 is stable, replace the direct embedding in `embed_kms_docs.py` with the m0 pipeline.
 
 ```
-현재 방법 (Cloud SQL 직접 INSERT):
-  Cloud SQL Studio에서 review_issue 테이블에 테스트 데이터 직접 INSERT
-  → 실제 pull_request_id, user_id 사용 (pull_requests 테이블 조회 후 입력)
+Current method (without m0):
+  m4 embeds directly → inserts directly into the chunk_embeddings table
 
-코딩 에이전트 연동 후 방법:
-  1. 코딩 에이전트가 PR 분석 완료 시 POST /api/ingest 호출
-  2. m4가 review_issue 테이블에 저장
-  3. DB에서 실제 이슈 조회 (기존 코드 그대로)
+After connecting m0:
+  1. m0 POST /ingest or the document upload UI → m0 chunks + embeds → stored in chunk_embeddings
+  2. m4 rag_search() only reads chunk_embeddings → no code changes
+  3. Check that the metadata category values match the ones m0 sets when embedding
 
-POST /api/ingest 연동 체크리스트:
-  □ 코딩 에이전트가 보내는 JSON 스키마와 Section 4 스키마 일치 확인
-  □ review_issue.severity 값 확인 ('critical'/'high'/'medium'/'low')
-  □ JWT Bearer 토큰 또는 내부 서비스 토큰 인증 방식 확인
+Integration checklist:
+  □ m0 stores the 'category' key in chunk_embeddings.metadata
+  □ category values match '보안', '코딩컨벤션', '코드성능검증'
+  □ the embedding dimension (vector column length) is the same
+  □ dummy data inserted by embed_kms_docs.py is cleaned up
 ```
 
 ---
 
-## 20. Cloud SQL 테이블 목록 (전체)
+### 19-5. Coding Agent Integration — How to Connect It Later
 
-### 기존 테이블 (m4에서 읽기만)
-| 테이블 | 관리 모듈 | m4 사용 방식 |
+```
+Current method (direct INSERT into Cloud SQL):
+  INSERT test data directly into the review_issue table in Cloud SQL Studio
+  → with a real pull_request_id and user_id (looked up in the pull_requests table)
+
+After connecting the coding agent:
+  1. The coding agent calls POST /api/ingest when PR analysis finishes
+  2. m4 stores the data in the review_issue table
+  3. Real issues are read from the DB (existing code unchanged)
+
+POST /api/ingest integration checklist:
+  □ the JSON schema sent by the coding agent matches the Section 4 schema
+  □ review_issue.severity values are checked ('critical'/'high'/'medium'/'low')
+  □ the authentication method is confirmed: JWT Bearer token or internal service token
+```
+
+---
+
+## 20. Cloud SQL Table List (All)
+
+### Existing Tables (m4 Only Reads)
+| Table | Owner module | How m4 uses it |
 |--------|----------|-------------|
-| `pull_requests` | api-core | 최신 PR 조회 (read-only) |
-| `users` | api-core | user_id 확인 (read-only) |
-| `chunk_embeddings` | m0/m4-seed | RAG 검색 (read-only) |
+| `pull_requests` | api-core | Finds the latest PR (read-only) |
+| `users` | api-core | Checks user_id (read-only) |
+| `chunk_embeddings` | m0/m4-seed | RAG search (read-only) |
 
-### T1에서 생성한 테이블 (m4 소유)
-| 테이블 | 용도 |
+### Tables Created in T1 (Owned by m4)
+| Table | Purpose |
 |--------|------|
-| `review_issue` | 코딩 에이전트 인풋 저장. 현재는 Cloud SQL Studio에서 직접 INSERT |
-| `curriculum_plan` | 에이전트 실행 결과(학습 카드) 저장. card_content JSONB에 카드 전체 저장 |
+| `review_issue` | Stores coding agent input. For now, INSERTed directly in Cloud SQL Studio |
+| `curriculum_plan` | Stores agent results (learning cards). The whole card is stored in card_content JSONB |
 
-### 추가 생성 필요한 테이블 (Section 12 T1-2로 마이그레이션)
+### Tables That Still Need to Be Created (Migration in Section 12 T1-2)
 
-#### `ragas_eval_log` — RAGAS 평가 결과 로그
+#### `ragas_eval_log` — RAGAS evaluation result log
 ```sql
 CREATE TABLE ragas_eval_log (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     plan_id UUID NOT NULL REFERENCES curriculum_plan(id) ON DELETE CASCADE,
-    attempt_number INTEGER NOT NULL,          -- 1, 2, 3차 시도
-    faithfulness FLOAT,                       -- RAGAS faithfulness 점수
-    answer_relevancy FLOAT,                   -- RAGAS answer_relevancy 점수
-    passed BOOLEAN NOT NULL,                  -- 임계값(0.7) 통과 여부
+    attempt_number INTEGER NOT NULL,          -- attempt 1, 2 or 3
+    faithfulness FLOAT,                       -- RAGAS faithfulness score
+    answer_relevancy FLOAT,                   -- RAGAS answer_relevancy score
+    passed BOOLEAN NOT NULL,                  -- whether it passed the threshold (0.7)
     reason TEXT,                              -- Phase 2: "low_faithfulness" | "low_relevancy"
     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 ```
-> 용도: 추후 RAGAS 성능 비교, 임계값 튜닝, fallback 발생 빈도 분석
+> Purpose: later RAGAS performance comparison, threshold tuning, analysis of how often the fallback happens
 
-#### `kms_search_log` — RAG 검색 쿼리 로그
+#### `kms_search_log` — RAG search query log
 ```sql
 CREATE TABLE kms_search_log (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     plan_id UUID NOT NULL REFERENCES curriculum_plan(id) ON DELETE CASCADE,
-    search_type INTEGER NOT NULL,             -- 1, 2, 3 (검색 종류)
-    query_text TEXT NOT NULL,                 -- embed_query()에 전달된 쿼리 문자열
+    search_type INTEGER NOT NULL,             -- 1, 2, 3 (type of search)
+    query_text TEXT NOT NULL,                 -- query string passed to embed_query()
     category TEXT NOT NULL,                   -- 보안 | 코딩컨벤션 | 코드성능검증
-    result_count INTEGER NOT NULL,            -- 반환된 청크 수
-    top_similarity FLOAT,                     -- 상위 1개 유사도 점수
+    result_count INTEGER NOT NULL,            -- number of chunks returned
+    top_similarity FLOAT,                     -- similarity score of the top result
     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 ```
-> 용도: TODO-4 RAG 백엔드 성능 비교(pgvector vs FTS vs Hybrid), 검색 품질 모니터링
+> Purpose: TODO-4 RAG backend comparison (pgvector vs FTS vs Hybrid), search quality monitoring

@@ -1,6 +1,6 @@
 ﻿/**
- * Phase 3 TDD — StoredDocsList 메타데이터 컬럼
- * RED: neo4j_synced, category, doc_complexity 컬럼 추가 전 실패해야 하는 테스트들
+ * Phase 3 TDD — StoredDocsList metadata columns
+ * RED: tests that must fail before the neo4j_synced, category and doc_complexity columns are added
  */
 
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
@@ -11,7 +11,7 @@ import { listDocuments } from "../lib/kmsApi";
 const MOCK_STORED_DOCS = [
   {
     doc_id: "doc-001",
-    title: "테스트 문서",
+    title: "Test document",
     file_type: "pdf",
     status: "stored",
     created_at: "2026-06-02T00:00:00Z",
@@ -21,7 +21,7 @@ const MOCK_STORED_DOCS = [
   },
   {
     doc_id: "doc-002",
-    title: "두 번째 문서",
+    title: "Second document",
     file_type: "docx",
     status: "stored",
     created_at: "2026-06-01T00:00:00Z",
@@ -42,42 +42,42 @@ vi.mock("../lib/kmsApi", () => ({
 
 async function renderStoredTab() {
   render(<KmsManagePage />);
-  const storedTab = screen.getByText(/적재 완료 문서/);
+  const storedTab = screen.getByText(/Stored Documents/);
   fireEvent.click(storedTab);
-  await screen.findByText("테스트 문서");
+  await screen.findByText("Test document");
 }
 
-describe("StoredDocsList — 메타데이터 컬럼", () => {
+describe("StoredDocsList — metadata columns", () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
-  it("카테고리 컬럼 헤더가 표시된다", async () => {
+  it("shows the Category column header", async () => {
     await renderStoredTab();
-    expect(screen.getByRole("columnheader", { name: "카테고리" })).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "Category" })).toBeInTheDocument();
   });
 
-  it("복잡도 컬럼 헤더가 표시된다", async () => {
+  it("shows the Complexity column header", async () => {
     await renderStoredTab();
-    expect(screen.getByRole("columnheader", { name: "복잡도" })).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "Complexity" })).toBeInTheDocument();
   });
 
-  it("Neo4j 컬럼 헤더가 표시된다", async () => {
+  it("shows the Neo4j column header", async () => {
     await renderStoredTab();
     expect(screen.getByRole("columnheader", { name: "Neo4j" })).toBeInTheDocument();
   });
 
-  it("문서의 카테고리 값이 표시된다", async () => {
+  it("shows the document's category value", async () => {
     await renderStoredTab();
     expect(screen.getByText("온보딩")).toBeInTheDocument();
   });
 
-  it("문서의 복잡도 값이 표시된다", async () => {
+  it("shows the document's complexity value", async () => {
     await renderStoredTab();
     expect(screen.getByText("HIGH")).toBeInTheDocument();
   });
 
-  it("Neo4j 동기화 여부가 표시된다 (true → checkmark, false → dash)", async () => {
+  it("shows the Neo4j sync state (true → checkmark, false → dash)", async () => {
     await renderStoredTab();
     const cells = screen.getAllByTestId("neo4j-sync-cell");
     expect(cells[0]).toHaveTextContent("✓");
@@ -85,10 +85,10 @@ describe("StoredDocsList — 메타데이터 컬럼", () => {
   });
 });
 
-describe("StoredDocsList — 페이지네이션 (stored + stored_partial 통합)", () => {
+describe("StoredDocsList — pagination (stored + stored_partial combined)", () => {
   const makeDoc = (id: string, status: "stored" | "stored_partial") => ({
     doc_id: `doc-page-${id}`,
-    title: `페이지문서 ${id}`,
+    title: `Page document ${id}`,
     file_type: "pdf",
     status,
     created_at: `2026-01-${String((parseInt(id) || 1) % 28 + 1).padStart(2, "0")}T00:00:00Z`,
@@ -112,28 +112,28 @@ describe("StoredDocsList — 페이지네이션 (stored + stored_partial 통합)
     });
   });
 
-  it("총 건수는 stored + stored_partial 합산이다 (23건)", async () => {
+  it("the total count is the sum of stored + stored_partial (23)", async () => {
     render(<KmsManagePage />);
-    fireEvent.click(screen.getByText(/적재 완료 문서/));
-    // 정렬 DESC 기준 가장 최신 문서(id=21)가 첫 페이지 상단에 위치
-    await screen.findByText("페이지문서 21");
-    const totalLabels = screen.getAllByText("총 23건");
+    fireEvent.click(screen.getByText(/Stored Documents/));
+    // Sorted DESC, the newest document (id=21) is at the top of the first page
+    await screen.findByText("Page document 21");
+    const totalLabels = screen.getAllByText("23 total");
     expect(totalLabels.length).toBeGreaterThan(0);
   });
 
-  it("첫 페이지에는 최대 STORED_PAGE(20)건만 표시된다", async () => {
+  it("shows at most STORED_PAGE (20) items on the first page", async () => {
     render(<KmsManagePage />);
-    fireEvent.click(screen.getByText(/적재 완료 문서/));
-    // id=21이 첫 번째, id=2가 마지막 — id=1,p1,p2는 2페이지
-    await screen.findByText("페이지문서 21");
-    // 21 stored + 2 stored_partial = 23건 → 첫 페이지는 최대 20건만 표시해야 함
-    const titleCells = screen.getAllByText(/^페이지문서 /);
+    fireEvent.click(screen.getByText(/Stored Documents/));
+    // id=21 is first, id=2 is last — id=1,p1,p2 are on page 2
+    await screen.findByText("Page document 21");
+    // 21 stored + 2 stored_partial = 23 → the first page must show at most 20
+    const titleCells = screen.getAllByText(/^Page document /);
     expect(titleCells.length).toBeLessThanOrEqual(20);
   });
 });
 
-describe("DocListItem 타입 — 메타데이터 필드", () => {
-  it("DocListItem 타입에 neo4j_synced/category/doc_complexity 필드가 있다", () => {
+describe("DocListItem type — metadata fields", () => {
+  it("the DocListItem type has neo4j_synced/category/doc_complexity fields", () => {
     const item: import("../types/kms").DocListItem = {
       doc_id: "x",
       title: "T",
@@ -150,32 +150,32 @@ describe("DocListItem 타입 — 메타데이터 필드", () => {
   });
 });
 
-describe("StoredDocsList — API 호출 파라미터 검증", () => {
+describe("StoredDocsList — API call parameters", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(listDocuments).mockResolvedValue({ docs: [], total: 0, limit: 20, offset: 0 });
   });
 
-  it("stored 탭 클릭 시 listDocuments를 limit=10000으로 호출한다", async () => {
+  it("calls listDocuments with limit=10000 when the stored tab is clicked", async () => {
     render(<KmsManagePage />);
-    fireEvent.click(screen.getByText(/적재 완료 문서/));
+    fireEvent.click(screen.getByText(/Stored Documents/));
     await waitFor(() => {
       expect(vi.mocked(listDocuments)).toHaveBeenCalledWith("stored", 10000, 0);
     });
   });
 
-  it("stored_partial도 limit=10000으로 호출한다", async () => {
+  it("also calls stored_partial with limit=10000", async () => {
     render(<KmsManagePage />);
-    fireEvent.click(screen.getByText(/적재 완료 문서/));
+    fireEvent.click(screen.getByText(/Stored Documents/));
     await waitFor(() => {
       expect(vi.mocked(listDocuments)).toHaveBeenCalledWith("stored_partial", 10000, 0);
     });
   });
 
-  it("API 에러 시 에러 배너가 표시된다", async () => {
-    vi.mocked(listDocuments).mockRejectedValue(new Error("limit은 1~10000 사이여야 합니다: 99999"));
+  it("shows an error banner on an API error", async () => {
+    vi.mocked(listDocuments).mockRejectedValue(new Error("limit must be between 1~10000: 99999"));
     render(<KmsManagePage />);
-    fireEvent.click(screen.getByText(/적재 완료 문서/));
-    await screen.findByText(/limit은 1~10000/);
+    fireEvent.click(screen.getByText(/Stored Documents/));
+    await screen.findByText(/limit must be between 1~10000/);
   });
 });

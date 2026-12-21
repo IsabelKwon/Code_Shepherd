@@ -1,6 +1,6 @@
-"""progress.py + run-case 실시간 파이프라인 테스트.
+"""progress.py + run-case live pipeline tests.
 
-실제 분석 도구/네트워크 없이 통과해야 한다(analyze·m4 evaluate를 Mock).
+Must pass without real analysis tools/network (analyze and m4 evaluate are mocked).
 """
 
 import pytest
@@ -29,7 +29,7 @@ async def _no_m4(_req):
     return None
 
 
-# ── progress 모듈 단위 ────────────────────────────────────────────────────
+# ── progress module unit ──────────────────────────────────────────────────
 
 def test_start_initializes_pending_stages():
     progress.start("t-prog-1")
@@ -64,7 +64,7 @@ def test_get_unknown_returns_none():
     assert progress.get("does-not-exist") is None
 
 
-# ── 단계 보고 통합 ────────────────────────────────────────────────────────
+# ── stage reporting integration ───────────────────────────────────────────
 
 @pytest.mark.asyncio
 async def test_orchestration_reports_all_stages(monkeypatch):
@@ -112,7 +112,7 @@ async def test_run_case_triggers_and_returns_task_id(monkeypatch, tmp_path):
     monkeypatch.setattr(orchestrator, "analyze", _fake_analyze)
     monkeypatch.setattr(orchestrator.m4_client, "evaluate", _no_m4)
 
-    # 임시 케이스 디렉터리 구성 → M2_CASE_ROOT 치환
+    # Create a temporary case directory → replace M2_CASE_ROOT
     case_dir = tmp_path / "mixed_case_01"
     case_dir.mkdir()
     (case_dir / "vulnerable.py").write_text("def add(a, b):\n    return a + b\n", encoding="utf-8")
@@ -125,5 +125,5 @@ async def test_run_case_triggers_and_returns_task_id(monkeypatch, tmp_path):
     data = resp.json()
     assert "task_id" in data
     assert data["pr_id"] == "101"
-    # 진행상태가 생성돼 있어야 한다 (백그라운드 분석 시작)
+    # The progress entry must exist (background analysis started)
     assert progress.get(data["task_id"]) is not None

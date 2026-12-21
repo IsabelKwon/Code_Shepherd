@@ -1,4 +1,4 @@
-"""Task 2 — config/settings.py: 상수 일원화 테스트."""
+"""Task 2 — config/settings.py: tests that constants live in one place."""
 
 
 def test_coverage_threshold_default():
@@ -7,18 +7,18 @@ def test_coverage_threshold_default():
 
 
 def test_db_call_names_narrow_set():
-    """§18 원칙: DB_CALL_NAMES는 좁게 시작 — 핵심 DB 호출만 포함."""
+    """§18 principle: DB_CALL_NAMES starts narrow — only core DB calls."""
     from config.settings import DB_CALL_NAMES
     required = {"query", "execute", "filter", "fetchone", "fetchall", "scalar"}
     assert required.issubset(DB_CALL_NAMES)
 
 
 def test_db_call_names_excludes_generic_methods():
-    """PRD §5.4 nplus1 부정 케이스: .get/.all/.first/.count는 제외해야 함."""
+    """PRD §5.4 nplus1 negative cases: .get/.all/.first/.count must be excluded."""
     from config.settings import DB_CALL_NAMES
     excluded = {"get", "all", "first", "count"}
     assert excluded.isdisjoint(DB_CALL_NAMES), (
-        f"오탐 유발 메서드가 DB_CALL_NAMES에 포함됨: {excluded & DB_CALL_NAMES}"
+        f"DB_CALL_NAMES contains methods that cause false positives: {excluded & DB_CALL_NAMES}"
     )
 
 

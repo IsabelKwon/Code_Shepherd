@@ -1,4 +1,4 @@
-"""RAG 검색 어댑터 단위 테스트 — PgvectorAdapter 빈 embedding 처리 (Mock 기반, 실 DB 없이)."""
+"""RAG search adapter unit tests — PgvectorAdapter handling of empty embeddings (mock-based, no real DB)."""
 
 from unittest.mock import AsyncMock, MagicMock
 
@@ -9,11 +9,11 @@ from app.kms.search_adapter import PgvectorAdapter
 
 @pytest.mark.asyncio
 async def test_pgvector_adapter_search_with_empty_embedding_returns_empty_list():
-    """curator_agent가 query_fields의 한 카테고리에 빈 문자열을 반환하면 embed_query("")가
-    embedding=[]을 돌려준다 (Ollama 동작). 이 경우 PgvectorAdapter.search()가
-    'CAST([] AS vector)'를 Postgres에 보내면 asyncpg.exceptions.DataError
-    ("vector must have at least 1 dimension")가 발생한다 — 빈 embedding은 DB를 거치지
-    않고 빈 결과로 처리해야 한다 (재생성 중 실제로 발생한 버그)."""
+    """If curator_agent returns an empty string for one category of query_fields, embed_query("") returns
+    embedding=[] (Ollama behavior). If PgvectorAdapter.search() then sends
+    'CAST([] AS vector)' to Postgres, asyncpg.exceptions.DataError
+    ("vector must have at least 1 dimension") is raised — an empty embedding must be treated as an
+    empty result without going to the DB (a bug that actually happened during regeneration)."""
     session = AsyncMock()
     session.execute.side_effect = AssertionError("empty embedding should not reach the DB")
     adapter = PgvectorAdapter(session)
@@ -25,11 +25,11 @@ async def test_pgvector_adapter_search_with_empty_embedding_returns_empty_list()
 
 @pytest.mark.asyncio
 async def test_pgvector_adapter_search_joins_parent_chunk_content():
-    """검색 결과에 부모 chunk의 content를 parent_content로 함께 반환한다 (RAG 검색 갭 백로그 —
-    Child로 정밀 검색 + Parent를 컨텍스트로 보강). chunk_embeddings는 전부 chunk_type='child'이고
-    chunks.parent_chunk_id로 부모 row를 가리킨다. PgvectorAdapter.search()는 chunks를 LEFT JOIN해
-    parent.content를 parent_content로 함께 SELECT해야 build_card/ragas_eval이 더 넓은 맥락을
-    참고할 수 있다."""
+    """Search results also return the parent chunk's content as parent_content (RAG search gap backlog —
+    precise search with the Child + extra context from the Parent). Every row in chunk_embeddings has chunk_type='child'
+    and points to its parent row through chunks.parent_chunk_id. PgvectorAdapter.search() must LEFT JOIN chunks and
+    also SELECT parent.content as parent_content, so that build_card/ragas_eval can use the
+    broader context."""
     mock_row = {
         "content": "child text",
         "metadata": {"category": "보안"},

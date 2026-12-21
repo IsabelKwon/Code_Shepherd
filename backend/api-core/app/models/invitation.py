@@ -1,4 +1,4 @@
-"""팀 초대 모델 — docs/ddl.md 부록 B (additive)."""
+"""Team invitation model — docs/ddl.md appendix B (additive)."""
 
 from __future__ import annotations
 

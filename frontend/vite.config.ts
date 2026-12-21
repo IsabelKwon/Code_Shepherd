@@ -29,7 +29,7 @@ export default defineConfig({
     },
     proxy: {
       "/api": {
-        // 로컬 풀스택은 VITE_PROXY_TARGET=http://localhost:8000 로 덮어쓴다(기본은 compose 호스트).
+        // For a local full stack, override with VITE_PROXY_TARGET=http://localhost:8000 (the default is the compose host).
         target: process.env.VITE_PROXY_TARGET ?? "http://api-core:8000",
         changeOrigin: true,
         rewrite: (path) => path.replace(/^\/api/, ""),
@@ -38,7 +38,7 @@ export default defineConfig({
         target: process.env.VITE_M0_PROXY_TARGET ?? "http://m0:8002",
         changeOrigin: true,
         bypass: (req) => {
-          // text/html 요청(페이지 네비게이션)은 프록시하지 않고 SPA로 서빙
+          // Do not proxy text/html requests (page navigation); serve the SPA instead
           if (req.headers["accept"]?.includes("text/html")) return req.url;
         },
       },
@@ -56,9 +56,9 @@ export default defineConfig({
           if (req.headers["accept"]?.includes("text/html")) return req.url;
         },
       },
-      // m3 리뷰 결과 조회 — GET /review/{owner}/{repo}/{pr}. m3는 8004 포트.
-      // 로컬 풀스택은 VITE_M3_PROXY_TARGET=http://localhost:8004 로 덮어쓴다(기본은 compose 호스트).
-      // TODO(prod): 프로덕션은 게이트웨이/인그레스에서 m3 라우팅을 처리 — 이 프록시는 로컬 dev 전용.
+      // Fetch m3 review results — GET /review/{owner}/{repo}/{pr}. m3 uses port 8004.
+      // For a local full stack, override with VITE_M3_PROXY_TARGET=http://localhost:8004 (the default is the compose host).
+      // TODO(prod): in production the gateway/ingress handles m3 routing — this proxy is for local dev only.
       "/m3-api": {
         target: process.env.VITE_M3_PROXY_TARGET ?? "http://m3:8004",
         changeOrigin: true,

@@ -1,4 +1,4 @@
-"""G3 E2E: 데모 PR scene1 → ENABLE_DB_WRITE=true → review_issue INSERT → row 덤프."""
+"""G3 E2E: demo PR scene1 → ENABLE_DB_WRITE=true → review_issue INSERT → row dump."""
 from __future__ import annotations
 import os
 import sys
@@ -13,11 +13,11 @@ load_dotenv()
 
 from src.adapters.db_adapter import check_pg_connection, _pg_dsn_kwargs
 
-print("=== G3 E2E (컬럼 매핑 검증) ===")
+print("=== G3 E2E (column mapping check) ===")
 ok, msg = check_pg_connection()
-print(f"연결: ok={ok} msg={msg}")
+print(f"Connection: ok={ok} msg={msg}")
 if not ok:
-    print("ERROR: DB 연결 불가")
+    print("ERROR: cannot connect to the DB")
     sys.exit(1)
 
 import psycopg2
@@ -26,7 +26,7 @@ conn = psycopg2.connect(connect_timeout=10, **kwargs)
 cur = conn.cursor()
 cur.execute("SELECT count(*) FROM review_issue")
 before = cur.fetchone()[0]
-print(f"INSERT 전 행 수: {before}")
+print(f"Rows before INSERT: {before}")
 conn.close()
 
 from contracts import ReviewInput
@@ -57,9 +57,9 @@ conn = psycopg2.connect(connect_timeout=10, **kwargs)
 cur = conn.cursor()
 cur.execute("SELECT count(*) FROM review_issue")
 after = cur.fetchone()[0]
-print(f"\nINSERT 후 행 수: {after} (증가: +{after - before})")
+print(f"\nRows after INSERT: {after} (added: +{after - before})")
 
-print("\n=== 최신 삽입 row (dev3 에이전트, 전 컬럼) ===")
+print("\n=== Latest inserted row (dev3 agent, all columns) ===")
 cur.execute("""
     SELECT id, pull_request_id, user_id, github_id, agent, severity,
            keyword, sub_category, code_context, code_snippet,
@@ -78,7 +78,7 @@ for row in rows:
         display = str(val)[:80] if val is not None else "NULL"
         print(f"  {col:25s}: {display}")
 
-print("\n=== 팀 샘플 비교 (performance 에이전트 최신 1행) ===")
+print("\n=== Comparison with a team sample (latest row of the performance agent) ===")
 cur.execute("""
     SELECT agent, severity, keyword, sub_category, code_snippet,
            suggestion, programming_language, name_of_function
@@ -91,9 +91,9 @@ team_row = cur.fetchone()
 if team_row:
     team_cols = [d[0] for d in cur.description]
     for col, val in zip(team_cols, team_row):
-        print(f"  팀   {col:20s}: {str(val)[:80] if val else 'NULL'}")
+        print(f"  team {col:20s}: {str(val)[:80] if val else 'NULL'}")
 else:
-    print("  팀 샘플 없음")
+    print("  no team sample")
 
 conn.close()
-print("\n[완료] ENABLE_DB_WRITE=false로 복귀 필요")
+print("\n[done] set ENABLE_DB_WRITE back to false")

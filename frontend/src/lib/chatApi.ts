@@ -7,6 +7,6 @@ export async function fetchChat(req: ChatRequest): Promise<ChatResponse> {
     return data;
   } catch (error: unknown) {
     const status = (error as { response?: { status?: number } }).response?.status;
-    throw new Error(`Chat API 오류 (${status ?? "unknown"})`);
+    throw new Error(`Chat API error (${status ?? "unknown"})`);
   }
 }

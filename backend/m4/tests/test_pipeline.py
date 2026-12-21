@@ -1,4 +1,4 @@
-"""T2 파이프라인 단위 테스트 — RAG 검색 + 카드 생성 (Mock 기반, 실 DB/LLM 없이)."""
+"""T2 pipeline unit tests — RAG search + card generation (mock-based, no real DB/LLM)."""
 
 import asyncio
 import json
@@ -44,7 +44,7 @@ def make_doc(content: str) -> dict:
 
 
 class FakeAdapter(SearchAdapter):
-    """search() 호출마다 미리 정해둔 결과를 순서대로 반환하는 테스트 더블."""
+    """Test double that returns preset results in order for each search() call."""
 
     def __init__(self, results_by_call: list[list[dict]]):
         self._results = list(results_by_call)
@@ -99,12 +99,12 @@ RETRY_CURATOR_INSTRUCTION = {
     },
 }
 
-# mock_build_card가 모든 테스트에서 learn_pipeline.build_card를 패치하므로(autouse),
-# 패치 전에 원본 함수를 잡아둬야 build_card 자체의 프롬프트 구성 로직을 테스트할 수 있다.
+# mock_build_card patches learn_pipeline.build_card in every test (autouse),
+# so keep the original function from before the patch to test build_card's own prompt-building logic.
 _REAL_BUILD_CARD = learn_pipeline.build_card
 
-# mock_ragas_eval가 모든 테스트에서 learn_pipeline.ragas_eval을 패치하므로(autouse),
-# 패치 전에 원본 함수를 잡아둬야 ragas_eval 자체의 구현(병렬 채점 등)을 테스트할 수 있다.
+# mock_ragas_eval patches learn_pipeline.ragas_eval in every test (autouse),
+# so keep the original function from before the patch to test ragas_eval's own implementation (parallel scoring etc.).
 _REAL_RAGAS_EVAL = learn_pipeline.ragas_eval
 
 
@@ -122,7 +122,7 @@ def mock_build_card():
 
 @pytest.fixture(autouse=True)
 def mock_ragas_eval():
-    """기본은 1차 시도 통과 — 실패 시나리오를 검증하는 테스트에서만 side_effect로 덮어쓴다."""
+    """Passes on the first attempt by default — only tests of failure scenarios override it with side_effect."""
     with patch.object(learn_pipeline, "ragas_eval", new=AsyncMock(return_value=dict(PASSED_RESULT))) as mocked:
         yield mocked
 
@@ -135,8 +135,8 @@ def mock_fallback_card():
 
 @pytest.fixture(autouse=True)
 def mock_curator_agent():
-    """기본은 매 호출마다 동일한 FIXED_CURATOR_INSTRUCTION 반환 — D26 재시도 흐름을 검증하는
-    테스트에서만 side_effect로 1차/재시도 호출의 query_fields를 다르게 덮어쓴다."""
+    """Returns the same FIXED_CURATOR_INSTRUCTION on every call by default — only tests of the D26 retry flow
+    use side_effect to give the first and retry calls different query_fields."""
     with patch.object(learn_pipeline, "curator_agent", new=AsyncMock(return_value=dict(FIXED_CURATOR_INSTRUCTION))) as mocked:
         yield mocked
 
@@ -163,8 +163,8 @@ async def test_build_card_success_returns_completed_plan(mock_build_card):
 
 @pytest.mark.asyncio
 async def test_generate_card_uses_curator_query_fields_for_rag_search(mock_embed_query, mock_curator_agent):
-    """generate_card는 D15의 고정 검색어(build_search1/2/3_text) 대신 curator_agent가 정한
-    query_fields(보안/코딩컨벤션/코드성능검증)를 RAG 검색어로 사용한다 (T13/D22 — D15 룰 대체)."""
+    """generate_card uses the query_fields chosen by curator_agent (보안/코딩컨벤션/코드성능검증) as RAG search text
+    instead of the fixed D15 search text (build_search1/2/3_text) (T13/D22 — replaces the D15 rule)."""
     issue = make_issue()
     adapter = FakeAdapter([
         [make_doc("security_guide doc 1"), make_doc("security_guide doc 2")],
@@ -181,9 +181,9 @@ async def test_generate_card_uses_curator_query_fields_for_rag_search(mock_embed
 
 @pytest.mark.asyncio
 async def test_generate_card_routes_concept_docs_to_performance_category_when_security_is_fallback(mock_curator_agent):
-    """query_fields["보안"]이 D15 fallback(build_search1_text)과 동일하면 — Gemini가 "이 이슈는
-    보안과 무관"이라고 판단해 비워둔 것 — "개념 설명" 참고자료(docs_concept)는 "보안" 대신
-    "코드성능검증" 카테고리에서, query_fields["코드성능검증"]의 임베딩으로 검색한다 (D37)."""
+    """If query_fields["보안"] equals the D15 fallback (build_search1_text) — meaning Gemini judged "this issue
+    is unrelated to security" and left it empty — the "concept explanation" references (docs_concept) are searched in the
+    "코드성능검증" category instead of "보안", with the embedding of query_fields["코드성능검증"] (D37)."""
     issue = make_issue()
     security_embedding = [0.1] * 1024
     performance_embedding = [0.3] * 1024
@@ -195,7 +195,7 @@ async def test_generate_card_routes_concept_docs_to_performance_category_when_se
     instruction = {
         **FIXED_CURATOR_INSTRUCTION,
         "query_fields": {
-            "보안": build_search1_text(issue),  # D15 fallback 적용 = Gemini가 비워뒀다는 신호
+            "보안": build_search1_text(issue),  # D15 fallback applied = a sign that Gemini left it empty
             "코딩컨벤션": "파라미터 바인딩 코딩 컨벤션",
             "코드성능검증": "시간복잡도 최적화 가이드",
         },
@@ -220,10 +220,10 @@ async def test_generate_card_routes_concept_docs_to_performance_category_when_se
 
 @pytest.mark.asyncio
 async def test_generate_card_routes_recommend_docs_to_security_category_when_performance_is_empty(mock_curator_agent):
-    """query_fields["코드성능검증"]이 빈 문자열이면 — Gemini가 "이 이슈는 성능과 무관"이라고
-    판단한 것이며 "코드성능검증"은 D15 fallback 대상이 아니라 빈 채로 남음 — "학습 추천"
-    참고자료(docs_recommend)는 "코드성능검증" 대신 "보안" 카테고리에서, query_fields["보안"]의
-    임베딩으로 검색한다 (D37)."""
+    """If query_fields["코드성능검증"] is an empty string — Gemini judged "this issue is unrelated to
+    performance", and "코드성능검증" is not covered by the D15 fallback so it stays empty — the "recommended
+    learning" references (docs_recommend) are searched in the "보안" category instead of "코드성능검증", with the
+    embedding of query_fields["보안"] (D37)."""
     issue = make_issue()
     security_embedding = [0.1] * 1024
     embeddings_by_text = {
@@ -236,7 +236,7 @@ async def test_generate_card_routes_recommend_docs_to_security_category_when_per
         "query_fields": {
             "보안": "SQL Injection 방지 가이드",
             "코딩컨벤션": "파라미터 바인딩 코딩 컨벤션",
-            "코드성능검증": "",  # Gemini가 비워둠 (fallback 없음)
+            "코드성능검증": "",  # Left empty by Gemini (no fallback)
         },
     }
     mock_curator_agent.return_value = instruction
@@ -259,8 +259,8 @@ async def test_generate_card_routes_recommend_docs_to_security_category_when_per
 
 @pytest.mark.asyncio
 async def test_generate_card_embeds_query_fields_concurrently(mock_curator_agent):
-    """query_fields(보안/코딩컨벤션/코드성능검증) 3개의 embed_query 호출은 asyncio.gather로
-    동시에 실행되어, 지연시간이 합산이 아닌 최대값이 되어야 한다."""
+    """The 3 embed_query calls for query_fields (보안/코딩컨벤션/코드성능검증) run concurrently with
+    asyncio.gather, so the latency must be the maximum rather than the sum."""
     issue = make_issue()
     adapter = FakeAdapter([
         [make_doc("d1"), make_doc("d2")],
@@ -287,7 +287,7 @@ async def test_generate_card_embeds_query_fields_concurrently(mock_curator_agent
 
 @pytest.mark.asyncio
 async def test_generate_card_passes_curator_instruction_to_build_card(mock_build_card, mock_curator_agent):
-    """generate_card는 curator_agent가 만든 curator_instruction(D22)을 build_card에 그대로 전달한다 (T14/D23, additive)."""
+    """generate_card passes the curator_instruction (D22) made by curator_agent to build_card unchanged (T14/D23, additive)."""
     issue = make_issue()
     adapter = FakeAdapter([
         [make_doc("security_guide doc 1"), make_doc("security_guide doc 2")],
@@ -302,7 +302,7 @@ async def test_generate_card_passes_curator_instruction_to_build_card(mock_build
 
 @pytest.mark.asyncio
 async def test_generate_card_calls_curator_agent_with_profile_and_issue(mock_curator_agent):
-    """generate_card는 호출자가 넘긴 profile(D22 DeveloperProfile)을 curator_agent에 그대로 전달한다."""
+    """generate_card passes the profile given by the caller (D22 DeveloperProfile) to curator_agent unchanged."""
     issue = make_issue()
     adapter = FakeAdapter([
         [make_doc("d1"), make_doc("d2")],
@@ -319,7 +319,7 @@ async def test_generate_card_calls_curator_agent_with_profile_and_issue(mock_cur
 
 @pytest.mark.asyncio
 async def test_generate_card_defaults_to_empty_profile_when_not_given(mock_curator_agent):
-    """profile을 안 넘기면 빈 프로필(weak_categories/past_mistakes=[])로 curator_agent를 호출한다."""
+    """Without a profile, curator_agent is called with an empty one (weak_categories/past_mistakes=[])."""
     issue = make_issue()
     adapter = FakeAdapter([
         [make_doc("d1"), make_doc("d2")],
@@ -335,15 +335,15 @@ async def test_generate_card_defaults_to_empty_profile_when_not_given(mock_curat
 @pytest.mark.asyncio
 async def test_rag_retries_without_domain_when_results_empty():
     adapter = FakeAdapter([
-        [],  # 1차: category 필터 적용 → 결과 0개 (2개 미만)
-        [make_doc("fallback doc 1"), make_doc("fallback doc 2")],  # 재시도: category=None → 2개
+        [],  # 1st: with the category filter → 0 results (fewer than 2)
+        [make_doc("fallback doc 1"), make_doc("fallback doc 2")],  # Retry: category=None → 2 results
     ])
 
     docs = await rag_search(adapter, embedding=[0.1] * 1024, category="security_guide")
 
     assert len(adapter.calls) == 2
     assert adapter.calls[0]["category"] == "security_guide"
-    assert adapter.calls[1]["category"] is None  # D15: domain(category) 제거 후 재시도
+    assert adapter.calls[1]["category"] is None  # D15: retry after removing the domain (category)
     assert docs is not None
     assert len(docs) == 2
 
@@ -351,13 +351,13 @@ async def test_rag_retries_without_domain_when_results_empty():
 @pytest.mark.asyncio
 async def test_pgvector_empty_result_triggers_fallback():
     adapter = FakeAdapter([
-        [],  # 1차: category 필터 → 0개
-        [],  # 재시도: category=None → 그래도 0개
+        [],  # 1st: category filter → 0 results
+        [],  # Retry: category=None → still 0 results
     ])
 
     docs = await rag_search(adapter, embedding=[0.1] * 1024, category="coding_convention")
 
-    assert docs is None  # → LLM 자체 생성 fallback 신호
+    assert docs is None  # → signal for the LLM-generated fallback
     assert len(adapter.calls) == 2
 
 
@@ -373,7 +373,7 @@ async def test_embed_query_api_timeout_stores_error_message(mock_embed_query):
     assert plan.error_message is not None
     assert "timeout" in plan.error_message.lower()
     assert plan.card_content is None
-    assert adapter.calls == []  # 임베딩 단계에서 실패 → RAG 검색까지 가지 않음
+    assert adapter.calls == []  # Fails at the embedding stage → never reaches the RAG search
 
 
 @pytest.mark.asyncio
@@ -388,7 +388,7 @@ async def test_build_card_without_code_snippet_uses_metadata_rag():
     plan = await learn_pipeline.generate_card(issue, adapter)
 
     search2_text = build_search2_text(issue)
-    assert "code_snippet" not in search2_text  # code_snippet 없음 → metadata 기반 쿼리로 대체
+    assert "code_snippet" not in search2_text  # No code_snippet → falls back to a metadata-based query
     assert "keyword: SQL Injection" in search2_text
     assert "language: Python" in search2_text
 
@@ -396,27 +396,27 @@ async def test_build_card_without_code_snippet_uses_metadata_rag():
 
 
 def test_depth_is_deep_when_severity_critical():
-    """severity=critical이면 depth가 'deep'으로 결정된다 (D18)."""
+    """With severity=critical, depth is set to 'deep' (D18)."""
     issue = make_issue(severity="critical")
     assert learn_pipeline.determine_depth(issue) == "deep"
 
 
 def test_depth_is_deep_when_severity_high():
-    """severity=high이면 depth가 'deep'으로 결정된다 (D18, T10 확인 기준)."""
+    """With severity=high, depth is set to 'deep' (D18, T10 acceptance criterion)."""
     issue = make_issue(severity="high")
     assert learn_pipeline.determine_depth(issue) == "deep"
 
 
 def test_depth_is_quick_when_severity_low_and_mistake_count_below_threshold():
-    """severity가 낮고 mistake_count가 3 미만이면 depth가 'quick'으로 결정된다 (D18, T10 확인 기준)."""
+    """With a low severity and mistake_count below 3, depth is set to 'quick' (D18, T10 acceptance criterion)."""
     issue = make_issue(severity="low")
     assert learn_pipeline.determine_depth(issue, mistake_count=2) == "quick"
 
 
 @pytest.mark.asyncio
 async def test_generate_card_forwards_mistake_count_to_depth_decision(mock_build_card):
-    """generate_card가 받은 mistake_count를 determine_depth에 그대로 전달해 depth를 결정한다 (D18) —
-    호출부에서 mistake_count를 안 넘기면 항상 0으로 처리되어 반복 실수 조건이 작동하지 않는 누락을 방지."""
+    """generate_card passes the mistake_count it receives to determine_depth unchanged to choose depth (D18) —
+    guards against callers omitting mistake_count, which would always count as 0 and disable the repeated-mistake rule."""
     issue = make_issue(severity="low")
     adapter = FakeAdapter([
         [make_doc("security_guide doc 1"), make_doc("security_guide doc 2")],
@@ -430,13 +430,13 @@ async def test_generate_card_forwards_mistake_count_to_depth_decision(mock_build
 
 
 def test_depth_is_deep_when_mistake_count_reaches_threshold():
-    """severity가 낮아도 mistake_count가 3 이상이면 depth가 'deep'으로 결정된다 (D18)."""
+    """Even with a low severity, depth is set to 'deep' when mistake_count is 3 or more (D18)."""
     issue = make_issue(severity="low")
     assert learn_pipeline.determine_depth(issue, mistake_count=3) == "deep"
 
 
 def _capture_builder_prompt(monkeypatch) -> list[str]:
-    """genai.GenerativeModel을 대체해 build_card가 실제로 구성한 프롬프트 문자열을 캡처한다."""
+    """Replaces genai.GenerativeModel to capture the prompt string that build_card actually builds."""
     captured: list[str] = []
 
     class FakeGenerativeModel:
@@ -453,7 +453,7 @@ def _capture_builder_prompt(monkeypatch) -> list[str]:
 
 @pytest.mark.asyncio
 async def test_build_card_uses_deep_prompt_template_when_depth_is_deep(monkeypatch):
-    """depth='deep'이면 DEEP_CARD_PROMPT(심화 학습 지시) 템플릿으로 프롬프트를 구성한다 (T10)."""
+    """With depth='deep', the prompt is built from the DEEP_CARD_PROMPT template (in-depth learning instructions) (T10)."""
     captured = _capture_builder_prompt(monkeypatch)
     issue = make_issue(severity="critical")
 
@@ -473,7 +473,7 @@ async def test_build_card_uses_deep_prompt_template_when_depth_is_deep(monkeypat
 
 @pytest.mark.asyncio
 async def test_build_card_uses_quick_prompt_template_when_depth_is_quick(monkeypatch):
-    """depth='quick'이면 QUICK_CARD_PROMPT(간결 요약 지시) 템플릿으로 프롬프트를 구성한다 (T10)."""
+    """With depth='quick', the prompt is built from the QUICK_CARD_PROMPT template (concise summary instructions) (T10)."""
     captured = _capture_builder_prompt(monkeypatch)
     issue = make_issue(severity="low")
 
@@ -493,7 +493,7 @@ async def test_build_card_uses_quick_prompt_template_when_depth_is_quick(monkeyp
 
 @pytest.mark.asyncio
 async def test_build_card_includes_curator_guidance_when_provided(monkeypatch):
-    """curator_instruction(D22)이 주어지면 focus/analogy/key_points를 프롬프트에 추가 지시로 포함한다 (T14/D23, additive)."""
+    """When curator_instruction (D22) is given, focus/analogy/key_points are included in the prompt as extra instructions (T14/D23, additive)."""
     captured = _capture_builder_prompt(monkeypatch)
     issue = make_issue()
 
@@ -514,7 +514,7 @@ async def test_build_card_includes_curator_guidance_when_provided(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_build_card_without_curator_instruction_omits_curator_guidance(monkeypatch):
-    """curator_instruction을 안 넘기면(기존 호출 — 하위 호환) Curator 지시 없이 프롬프트를 구성한다 (T14/D23, additive)."""
+    """Without curator_instruction (existing calls — backward compatible), the prompt is built without Curator instructions (T14/D23, additive)."""
     captured = _capture_builder_prompt(monkeypatch)
     issue = make_issue()
 
@@ -533,7 +533,7 @@ async def test_build_card_without_curator_instruction_omits_curator_guidance(mon
 
 @pytest.mark.asyncio
 async def test_build_card_includes_code_context_and_sub_category(monkeypatch):
-    """code_context/sub_category를 Builder 프롬프트에 포함해 after_code 등 생성 시 참고하게 한다 (additive)."""
+    """Includes code_context/sub_category in the Builder prompt so they inform the generation of after_code etc. (additive)."""
     captured = _capture_builder_prompt(monkeypatch)
     issue = make_issue()
 
@@ -552,7 +552,7 @@ async def test_build_card_includes_code_context_and_sub_category(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_build_card_with_null_code_context_and_sub_category_uses_placeholder(monkeypatch):
-    """code_context/sub_category가 null이면 "(없음)" placeholder로 대체한다 (additive)."""
+    """A null code_context/sub_category is replaced with the "(없음)" placeholder (additive)."""
     captured = _capture_builder_prompt(monkeypatch)
     issue = make_issue(code_context=None, sub_category=None)
 
@@ -570,9 +570,9 @@ async def test_build_card_with_null_code_context_and_sub_category_uses_placehold
 
 @pytest.mark.asyncio
 async def test_build_card_prompt_instructs_learning_recommendations_tied_to_code_pattern(monkeypatch):
-    """learning_recommendations 지시문은 리뷰 대상 코드의 구체적인 메서드/패턴과 연결해 추천하도록
-    Builder에게 요구해야 한다 — 동일 keyword/sub_category의 두 이슈가 서로 다른 코드를 가져도
-    학습 추천이 거의 동일하게 생성되는 문제를 줄이기 위함."""
+    """The learning_recommendations instruction must ask the Builder to tie its recommendations to specific
+    methods/patterns in the reviewed code — this reduces the problem of two issues with the same keyword/sub_category
+    but different code getting almost identical learning recommendations."""
     captured = _capture_builder_prompt(monkeypatch)
     issue = make_issue()
 
@@ -590,9 +590,9 @@ async def test_build_card_prompt_instructs_learning_recommendations_tied_to_code
 
 @pytest.mark.asyncio
 async def test_build_card_raises_timeout_error_when_gemini_hangs(monkeypatch):
-    """Gemini 호출이 응답 없이 멈추면 GEMINI_TIMEOUT_SECONDS 후 TimeoutError를 던진다 — curator_agent와
-    동일한 이유로, 그렇지 않으면 background task(_run_card_generation)가 예외 없이 멈춰 plan이
-    error_message=None인 채 status='running'에 영구히 남는다 (재생성 중 실제로 발생한 버그)."""
+    """If the Gemini call hangs without a response, raises TimeoutError after GEMINI_TIMEOUT_SECONDS — for the same
+    reason as curator_agent: otherwise the background task (_run_card_generation) hangs without an exception and the plan
+    stays in status='running' forever with error_message=None (a bug that actually happened during regeneration)."""
     monkeypatch.setattr(learn_pipeline, "GEMINI_TIMEOUT_SECONDS", 0.05)
 
     class HangingGenerativeModel:
@@ -622,22 +622,22 @@ async def test_build_card_raises_timeout_error_when_gemini_hangs(monkeypatch):
         (0.9, 0.9, None),
         (0.5, 0.9, "low_faithfulness"),
         (0.9, 0.5, "low_relevancy"),
-        (0.5, 0.5, "low_faithfulness"),  # faithfulness 미달이 relevancy보다 우선
+        (0.5, 0.5, "low_faithfulness"),  # Low faithfulness takes priority over relevancy
     ],
 )
 def test_ragas_reason_classifies_failure_cause(faithfulness_score, relevancy_score, expected_reason):
-    """_ragas_reason — faithfulness 미달을 relevancy 미달보다 우선 분류한다 (T12/D14, D26 재시도 힌트 분기용)."""
+    """_ragas_reason — classifies low faithfulness ahead of low relevancy (T12/D14, used to branch the D26 retry hint)."""
     assert learn_pipeline._ragas_reason(faithfulness_score, relevancy_score) == expected_reason
 
 
 @pytest.mark.asyncio
 async def test_ragas_eval_scores_faithfulness_and_relevancy_concurrently():
-    """ragas_eval()은 faithfulness/answer_relevancy 채점을 asyncio.gather로 동시 실행해야 한다 (지연시간 최적화).
+    """ragas_eval() must run the faithfulness/answer_relevancy scoring concurrently with asyncio.gather (latency optimization).
 
-    각 채점에 DELAY초가 걸리도록 mock하면, 순차 실행은 ~2*DELAY초, 병렬 실행은 ~DELAY초가 걸린다.
+    With each scoring mocked to take DELAY seconds, sequential execution takes ~2*DELAY seconds and parallel ~DELAY seconds.
     """
-    # ragas_eval()의 local import(ragas/langchain_google_genai 등)는 최초 1회 로딩이 수십 초 걸려서,
-    # 측정 구간 안에 들어가면 DELAY 차이를 가려버린다 — 타이머 시작 전에 미리 import해 캐싱한다.
+    # The local imports in ragas_eval() (ragas/langchain_google_genai etc.) take tens of seconds on first load,
+    # which would hide the DELAY difference if measured — so import them beforehand to cache them before the timer starts.
     import ragas.embeddings  # noqa: F401
     import ragas.llms  # noqa: F401
     import ragas.metrics  # noqa: F401
@@ -665,15 +665,15 @@ async def test_ragas_eval_scores_faithfulness_and_relevancy_concurrently():
         elapsed = asyncio.get_event_loop().time() - start
 
     assert result == {"passed": True, "reason": None}
-    assert elapsed < DELAY * 1.5  # 병렬이면 ~DELAY초, 순차면 ~2*DELAY초라 1.5*DELAY를 넘는다
+    assert elapsed < DELAY * 1.5  # Parallel takes ~DELAY seconds; sequential takes ~2*DELAY seconds and exceeds 1.5*DELAY
 
 
 @pytest.mark.asyncio
 async def test_ragas_eval_raises_timeout_error_when_judge_llm_hangs(monkeypatch):
-    """RAGAS judge LLM(faithfulness/answer_relevancy) 호출이 응답 없이 멈추면 GEMINI_TIMEOUT_SECONDS 후
-    TimeoutError를 던져야 한다 — build_card와 동일한 이유로, 그렇지 않으면 AgentHarness의 360초
-    타임아웃(GEMINI_TIMEOUT_SECONDS*2*3)까지 기다린 뒤 error_message=''인 채 status='failed'로
-    남는다 (재생성 중 실제로 발생한 버그)."""
+    """If the RAGAS judge LLM (faithfulness/answer_relevancy) call hangs without a response, TimeoutError must be raised
+    after GEMINI_TIMEOUT_SECONDS — for the same reason as build_card: otherwise it waits for AgentHarness's 360-second
+    timeout (GEMINI_TIMEOUT_SECONDS*2*3) and is then left in status='failed' with error_message=''
+    (a bug that actually happened during regeneration)."""
     import ragas.embeddings  # noqa: F401
     import ragas.llms  # noqa: F401
     import ragas.metrics  # noqa: F401
@@ -701,8 +701,8 @@ async def test_ragas_eval_raises_timeout_error_when_judge_llm_hangs(monkeypatch)
 
 
 def test_format_docs_includes_parent_content_as_context():
-    """_format_docs는 각 문서의 parent_content(부모 chunk 컨텍스트)를 함께 포함해 Builder에게
-    더 넓은 맥락을 제공한다 (RAG 검색 갭 백로그 — Child 정밀검색 + Parent 컨텍스트 보강)."""
+    """_format_docs also includes each document's parent_content (parent chunk context) to give the Builder
+    broader context (RAG search gap backlog — precise Child search + Parent context)."""
     docs = [{"content": "child text", "metadata": {}, "similarity": 0.9, "parent_content": "parent context"}]
 
     formatted = learn_pipeline._format_docs(docs)
@@ -712,7 +712,7 @@ def test_format_docs_includes_parent_content_as_context():
 
 
 def test_format_docs_without_parent_content_unchanged():
-    """parent_content가 없는 문서(기존 동작)는 child content만 포함된다."""
+    """Documents without parent_content (existing behavior) include only the child content."""
     formatted = learn_pipeline._format_docs([make_doc("child only")])
 
     assert formatted == "- child only"
@@ -720,8 +720,8 @@ def test_format_docs_without_parent_content_unchanged():
 
 @pytest.mark.asyncio
 async def test_ragas_eval_retrieved_contexts_includes_parent_content():
-    """ragas_eval()의 retrieved_contexts에 각 문서의 parent_content도 포함해, build_card에게 전달한
-    맥락과 동일한 근거로 faithfulness를 평가한다 (RAG 검색 갭 백로그)."""
+    """retrieved_contexts in ragas_eval() also includes each document's parent_content, so faithfulness is
+    evaluated on the same context that was given to build_card (RAG search gap backlog)."""
     docs = [
         {"content": "child1", "metadata": {}, "similarity": 0.9, "parent_content": "parent1"},
         {"content": "child2", "metadata": {}, "similarity": 0.8, "parent_content": None},
@@ -751,10 +751,10 @@ async def test_ragas_eval_retrieved_contexts_includes_parent_content():
 async def test_ragas_all_3_fail_triggers_llm_fallback(
     mock_ragas_eval, mock_fallback_card, mock_build_card, mock_curator_agent
 ):
-    """RAGAS 평가가 3회 모두 실패하면 fallback_card()로 대체하고 llm_fallback=True가 된다 (T3).
+    """If the RAGAS evaluation fails all 3 times, the card is replaced by fallback_card() and llm_fallback=True (T3).
 
-    3번째 시도 실패 후에는 더 이상 재시도가 없으므로 curator_agent 재호출도 일어나지 않는다 —
-    초기 1회 + 1·2차 실패 후 재시도 2회 = 총 3회 (T13/D26)."""
+    After the 3rd failure there are no more retries, so curator_agent is not called again —
+    1 initial call + 2 retries after the 1st and 2nd failures = 3 in total (T13/D26)."""
     mock_ragas_eval.side_effect = [
         dict(FAILED_RESULT_LOW_FAITHFULNESS),
         dict(FAILED_RESULT_LOW_FAITHFULNESS),
@@ -777,20 +777,20 @@ async def test_ragas_all_3_fail_triggers_llm_fallback(
 
     assert mock_ragas_eval.await_count == 3
     assert mock_build_card.await_count == 3
-    assert mock_curator_agent.call_count == 3  # 초기 1회 + 1·2차 실패 후 재시도 2회
+    assert mock_curator_agent.call_count == 3  # 1 initial call + 2 retries after the 1st and 2nd failures
     mock_fallback_card.assert_awaited_once()
     assert plan.status == "completed"
     assert plan.llm_fallback is True
     assert plan.card_content["explanation"] == FALLBACK_CARD["explanation"]
     assert plan.card_content["before_code"] == issue.code_snippet
-    assert plan.ragas_reason == "low_faithfulness"  # 마지막 시도의 실패 원인을 기록 (T12)
+    assert plan.ragas_reason == "low_faithfulness"  # Records why the last attempt failed (T12)
 
 
 @pytest.mark.asyncio
 async def test_ragas_passes_after_retry_stops_loop(
     mock_ragas_eval, mock_fallback_card, mock_build_card, mock_curator_agent
 ):
-    """RAGAS 평가가 2번째 시도에 통과하면 즉시 루프를 멈추고 fallback은 호출하지 않는다 (T3)."""
+    """If the RAGAS evaluation passes on the 2nd attempt, the loop stops immediately and fallback is not called (T3)."""
     mock_ragas_eval.side_effect = [dict(FAILED_RESULT_LOW_FAITHFULNESS), dict(PASSED_RESULT)]
     issue = make_issue()
     adapter = FakeAdapter([
@@ -806,22 +806,22 @@ async def test_ragas_passes_after_retry_stops_loop(
 
     assert mock_ragas_eval.await_count == 2
     assert mock_build_card.await_count == 2
-    assert mock_curator_agent.call_count == 2  # 초기 1회 + 1차 실패 후 재시도 1회
+    assert mock_curator_agent.call_count == 2  # 1 initial call + 1 retry after the 1st failure
     mock_fallback_card.assert_not_awaited()
     assert plan.llm_fallback is False
-    assert plan.ragas_reason is None  # 마지막(통과한) 시도의 reason은 None (T12)
+    assert plan.ragas_reason is None  # The reason of the last (passing) attempt is None (T12)
 
 
 @pytest.mark.asyncio
 async def test_ragas_eval_timeout_breaks_immediately_and_uses_rag_grounded_card_without_fallback(
     mock_ragas_eval, mock_fallback_card, mock_build_card, mock_curator_agent
 ):
-    """RAGAS judge LLM이 응답 시간 초과(TimeoutError)면 재시도해도 같은 judge 호출을 다시 기다려야 해
-    타임아웃이 반복될 가능성이 높으므로, low_faithfulness/low_relevancy와 달리 즉시 루프를 멈춘다.
-    이때 card_content는 이미 RAG 문서(docs_concept/docs_example/docs_recommend)로 build_card()가
-    만들어 둔 결과이므로 — RAGAS 검증(타임아웃)만 스킵하고 그 결과를 그대로 사용한다.
-    fallback_card()(RAG 없이 LLM 자체 지식만 사용)는 호출하지 않아 learning_recommendations의
-    RAG 기반 일관성을 유지한다."""
+    """If the RAGAS judge LLM times out (TimeoutError), a retry would wait for the same judge call again and probably
+    time out again, so unlike low_faithfulness/low_relevancy the loop stops immediately.
+    At this point card_content was already built by build_card() from the RAG documents (docs_concept/docs_example/docs_recommend),
+    so only the RAGAS check (timeout) is skipped and that result is used as-is.
+    fallback_card() (LLM knowledge only, no RAG) is not called, which keeps learning_recommendations
+    consistent with the RAG results."""
     mock_ragas_eval.side_effect = [
         TimeoutError("ragas_eval: RAGAS judge LLM 응답 시간 초과 (60s)"),
     ]
@@ -836,7 +836,7 @@ async def test_ragas_eval_timeout_breaks_immediately_and_uses_rag_grounded_card_
 
     assert mock_ragas_eval.await_count == 1
     assert mock_build_card.await_count == 1
-    assert mock_curator_agent.call_count == 1  # 재시도 없음 — curator_agent 추가 호출 없음
+    assert mock_curator_agent.call_count == 1  # No retry — no extra curator_agent call
     mock_fallback_card.assert_not_awaited()
     assert plan.status == "completed"
     assert plan.llm_fallback is False
@@ -849,8 +849,8 @@ async def test_ragas_eval_timeout_breaks_immediately_and_uses_rag_grounded_card_
 async def test_ragas_retry_calls_curator_with_narrow_query_hint_on_low_faithfulness(
     mock_ragas_eval, mock_embed_query, mock_curator_agent, mock_build_card
 ):
-    """RAGAS 평가가 low_faithfulness로 실패하면 curator_agent(hint="narrow_query")를 재호출해
-    새 query_fields로 RAG를 재검색한다 (T13/D26)."""
+    """If the RAGAS evaluation fails with low_faithfulness, curator_agent(hint="narrow_query") is called again
+    and RAG is searched again with the new query_fields (T13/D26)."""
     mock_ragas_eval.side_effect = [dict(FAILED_RESULT_LOW_FAITHFULNESS), dict(PASSED_RESULT)]
     mock_curator_agent.side_effect = [dict(FIXED_CURATOR_INSTRUCTION), dict(RETRY_CURATOR_INSTRUCTION)]
     issue = make_issue()
@@ -865,7 +865,7 @@ async def test_ragas_retry_calls_curator_with_narrow_query_hint_on_low_faithfuln
 
     await learn_pipeline.generate_card(issue, adapter)
 
-    assert mock_curator_agent.call_args_list[0].kwargs.get("hint") is None  # 초기 호출은 hint 없음
+    assert mock_curator_agent.call_args_list[0].kwargs.get("hint") is None  # The initial call has no hint
     assert mock_curator_agent.call_args_list[1].kwargs["hint"] == "narrow_query"
 
     retry_query_fields = RETRY_CURATOR_INSTRUCTION["query_fields"]
@@ -881,8 +881,8 @@ async def test_ragas_retry_calls_curator_with_narrow_query_hint_on_low_faithfuln
 async def test_ragas_retry_calls_curator_with_change_framing_hint_on_low_relevancy(
     mock_ragas_eval, mock_embed_query, mock_curator_agent, mock_build_card
 ):
-    """RAGAS 평가가 low_relevancy로 실패하면 curator_agent(hint="change_framing")를 재호출해
-    새 query_fields로 RAG를 재검색한다 (T13/D26)."""
+    """If the RAGAS evaluation fails with low_relevancy, curator_agent(hint="change_framing") is called again
+    and RAG is searched again with the new query_fields (T13/D26)."""
     mock_ragas_eval.side_effect = [dict(FAILED_RESULT_LOW_RELEVANCY), dict(PASSED_RESULT)]
     mock_curator_agent.side_effect = [dict(FIXED_CURATOR_INSTRUCTION), dict(RETRY_CURATOR_INSTRUCTION)]
     issue = make_issue()
@@ -897,7 +897,7 @@ async def test_ragas_retry_calls_curator_with_change_framing_hint_on_low_relevan
 
     await learn_pipeline.generate_card(issue, adapter)
 
-    assert mock_curator_agent.call_args_list[0].kwargs.get("hint") is None  # 초기 호출은 hint 없음
+    assert mock_curator_agent.call_args_list[0].kwargs.get("hint") is None  # The initial call has no hint
     assert mock_curator_agent.call_args_list[1].kwargs["hint"] == "change_framing"
 
     retry_query_fields = RETRY_CURATOR_INSTRUCTION["query_fields"]
@@ -913,8 +913,8 @@ async def test_ragas_retry_calls_curator_with_change_framing_hint_on_low_relevan
 async def test_generate_card_passes_retried_curator_instruction_to_build_card(
     mock_ragas_eval, mock_embed_query, mock_curator_agent, mock_build_card
 ):
-    """RAGAS 재시도로 curator_instruction이 갱신되면, 다음 build_card 호출에는 갱신된
-    curator_instruction을 전달한다 (T14/D23, additive)."""
+    """When a RAGAS retry updates curator_instruction, the next build_card call receives the updated
+    curator_instruction (T14/D23, additive)."""
     mock_ragas_eval.side_effect = [dict(FAILED_RESULT_LOW_FAITHFULNESS), dict(PASSED_RESULT)]
     mock_curator_agent.side_effect = [dict(FIXED_CURATOR_INSTRUCTION), dict(RETRY_CURATOR_INSTRUCTION)]
     issue = make_issue()
@@ -937,7 +937,7 @@ async def test_generate_card_passes_retried_curator_instruction_to_build_card(
 async def test_generate_card_passes_curator_instruction_to_fallback_card(
     mock_ragas_eval, mock_fallback_card, mock_build_card, mock_curator_agent
 ):
-    """RAGAS 3회 모두 실패해 fallback_card()로 넘어갈 때도 마지막 curator_instruction을 전달한다 (T14/D23, additive)."""
+    """The last curator_instruction is also passed when all 3 RAGAS attempts fail and fallback_card() is used (T14/D23, additive)."""
     mock_ragas_eval.side_effect = [
         dict(FAILED_RESULT_LOW_FAITHFULNESS),
         dict(FAILED_RESULT_LOW_FAITHFULNESS),
@@ -963,7 +963,7 @@ async def test_generate_card_passes_curator_instruction_to_fallback_card(
 
 @pytest.mark.asyncio
 async def test_generate_card_records_attempt_count_1_on_first_try_success(mock_curator_agent):
-    """RAGAS가 1차 시도에 통과하면 attempt_count=1, curator_instruction은 초기 Curator 지시를 기록한다 (T16)."""
+    """If RAGAS passes on the 1st attempt, attempt_count=1 and curator_instruction records the initial Curator instruction (T16)."""
     issue = make_issue()
     adapter = FakeAdapter([
         [make_doc("security_guide doc 1"), make_doc("security_guide doc 2")],
@@ -981,7 +981,7 @@ async def test_generate_card_records_attempt_count_1_on_first_try_success(mock_c
 async def test_generate_card_records_attempt_count_2_after_one_retry(
     mock_ragas_eval, mock_embed_query, mock_curator_agent, mock_build_card
 ):
-    """RAGAS가 2번째 시도에 통과하면 attempt_count=2, curator_instruction은 재시도로 갱신된 지시를 기록한다 (T16)."""
+    """If RAGAS passes on the 2nd attempt, attempt_count=2 and curator_instruction records the instruction updated by the retry (T16)."""
     mock_ragas_eval.side_effect = [dict(FAILED_RESULT_LOW_FAITHFULNESS), dict(PASSED_RESULT)]
     mock_curator_agent.side_effect = [dict(FIXED_CURATOR_INSTRUCTION), dict(RETRY_CURATOR_INSTRUCTION)]
     issue = make_issue()
@@ -1004,7 +1004,7 @@ async def test_generate_card_records_attempt_count_2_after_one_retry(
 async def test_generate_card_records_attempt_count_3_on_fallback_after_3_failures(
     mock_ragas_eval, mock_fallback_card, mock_build_card, mock_curator_agent
 ):
-    """RAGAS가 3회 모두 실패해 fallback_card로 대체되면 attempt_count=3을 기록한다 (T16)."""
+    """If RAGAS fails all 3 times and fallback_card is used instead, attempt_count=3 is recorded (T16)."""
     mock_ragas_eval.side_effect = [
         dict(FAILED_RESULT_LOW_FAITHFULNESS),
         dict(FAILED_RESULT_LOW_FAITHFULNESS),
@@ -1030,8 +1030,8 @@ async def test_generate_card_records_attempt_count_3_on_fallback_after_3_failure
 
 @pytest.mark.asyncio
 async def test_generate_card_records_attempt_count_0_on_embed_query_timeout(mock_embed_query, mock_curator_agent):
-    """embed_query 타임아웃으로 build_card 시도 자체가 없으면 attempt_count=0이고, curator_instruction은
-    timeout 이전에 호출된 초기 Curator 지시를 기록한다 (T16)."""
+    """If an embed_query timeout means build_card is never attempted, attempt_count=0 and curator_instruction
+    records the initial Curator instruction that was made before the timeout (T16)."""
     mock_embed_query.side_effect = httpx.TimeoutException("Ollama embedding request timed out")
     issue = make_issue()
     adapter = FakeAdapter([])
@@ -1044,11 +1044,11 @@ async def test_generate_card_records_attempt_count_0_on_embed_query_timeout(mock
 
 @pytest.mark.asyncio
 async def test_docs_none_skips_ragas_and_sets_llm_fallback(mock_ragas_eval, mock_fallback_card, mock_build_card):
-    """RAG 검색 결과가 없어 llm_fallback=True가 되면 RAGAS 평가 자체를 건너뛴다 (D4/D30)."""
+    """If there are no RAG results and llm_fallback=True, the RAGAS evaluation itself is skipped (D4/D30)."""
     issue = make_issue()
     adapter = FakeAdapter([
-        [],  # security_guide 1차 → 0개
-        [],  # 재시도(category=None) → 그래도 0개 → docs_concept=None
+        [],  # security_guide 1st → 0 results
+        [],  # Retry (category=None) → still 0 results → docs_concept=None
         [make_doc("coding_convention doc 1"), make_doc("coding_convention doc 2")],
         [make_doc("learning_resource doc 1"), make_doc("learning_resource doc 2")],
     ])
@@ -1060,17 +1060,17 @@ async def test_docs_none_skips_ragas_and_sets_llm_fallback(mock_ragas_eval, mock
     mock_build_card.assert_awaited_once()
     assert plan.llm_fallback is True
     assert plan.status == "completed"
-    assert plan.ragas_reason is None  # RAGAS 미실행 (T12)
+    assert plan.ragas_reason is None  # RAGAS not run (T12)
 
 
 @pytest.mark.asyncio
 async def test_build_card_exception_returns_failed_plan_with_error_message(mock_build_card):
-    """build_card() 호출 중 예외(Gemini API 오류, JSON 파싱 실패 등)가 나면 status='failed'로 기록한다 (T6)."""
+    """If build_card() raises an exception (Gemini API error, JSON parsing failure etc.), status='failed' is recorded (T6)."""
     mock_build_card.side_effect = Exception("Gemini API 오류: 429 rate limit exceeded")
     issue = make_issue()
     adapter = FakeAdapter([
-        [],  # security_guide 1차 → 0개
-        [],  # 재시도(category=None) → 0개 → docs_concept=None → llm_fallback=True (build_card 단일 호출 경로)
+        [],  # security_guide 1st → 0 results
+        [],  # Retry (category=None) → 0 results → docs_concept=None → llm_fallback=True (the single build_card call path)
         [make_doc("coding_convention doc 1"), make_doc("coding_convention doc 2")],
         [make_doc("learning_resource doc 1"), make_doc("learning_resource doc 2")],
     ])
@@ -1088,7 +1088,7 @@ async def test_build_card_exception_returns_failed_plan_with_error_message(mock_
 async def test_fallback_card_exception_returns_failed_plan_with_error_message(
     mock_ragas_eval, mock_fallback_card, mock_build_card
 ):
-    """RAGAS 3회 실패 후 마지막 안전망인 fallback_card()마저 예외를 내면 status='failed'로 기록한다 (T6)."""
+    """If even fallback_card(), the last safety net after 3 RAGAS failures, raises an exception, status='failed' is recorded (T6)."""
     mock_ragas_eval.side_effect = [dict(FAILED_RESULT), dict(FAILED_RESULT), dict(FAILED_RESULT)]
     mock_fallback_card.side_effect = Exception("Gemini API 오류: 503 service unavailable")
     issue = make_issue()
@@ -1106,7 +1106,7 @@ async def test_fallback_card_exception_returns_failed_plan_with_error_message(
 
     plan = await learn_pipeline.generate_card(issue, adapter)
 
-    assert mock_build_card.await_count == 3  # RAGAS 3회 시도가 모두 실패한 뒤에 fallback 경로로 진입
+    assert mock_build_card.await_count == 3  # Enters the fallback path only after all 3 RAGAS attempts fail
     assert plan.status == "failed"
     assert plan.llm_fallback is False
     assert plan.error_message is not None
@@ -1116,7 +1116,7 @@ async def test_fallback_card_exception_returns_failed_plan_with_error_message(
 
 @pytest.mark.asyncio
 async def test_skip_ragas_eval_flag_bypasses_loop(monkeypatch, mock_ragas_eval, mock_fallback_card, mock_build_card):
-    """SKIP_RAGAS_EVAL=true면 RAG 결과가 충분해도 RAGAS 루프를 생략한다 (자체 cost-control 플래그)."""
+    """With SKIP_RAGAS_EVAL=true, the RAGAS loop is skipped even when there are enough RAG results (our own cost-control flag)."""
     monkeypatch.setenv("SKIP_RAGAS_EVAL", "true")
     issue = make_issue()
     adapter = FakeAdapter([
@@ -1132,17 +1132,17 @@ async def test_skip_ragas_eval_flag_bypasses_loop(monkeypatch, mock_ragas_eval, 
     mock_build_card.assert_awaited_once()
     assert plan.llm_fallback is False
     assert plan.status == "completed"
-    assert plan.ragas_reason is None  # RAGAS 미실행 (T12)
+    assert plan.ragas_reason is None  # RAGAS not run (T12)
 
 
 @pytest.mark.asyncio
 async def test_generate_card_propagates_trace_id_to_nested_traceable_calls(
     mock_curator_agent, mock_build_card, mock_ragas_eval, mock_embed_query, mock_fallback_card
 ):
-    """generate_card에 config={"metadata": {"trace_id": ...}}를 넘기면(AgentHarness.run()이 주입) —
-    tracing_context로 전파되어 내부에서 호출되는 @traceable 함수(curator_agent 등)의 LangSmith
-    run metadata에도 같은 trace_id가 기록된다. 이를 통해 LangSmith에서 trace_id로 카드 생성
-    전체 과정(Curator 판단/RAG검색/카드생성/RAGAS평가)을 한 그룹으로 필터링할 수 있다."""
+    """When generate_card receives config={"metadata": {"trace_id": ...}} (injected by AgentHarness.run()) —
+    it propagates through tracing_context, so the same trace_id is recorded in the LangSmith run metadata of the
+    @traceable functions called inside (curator_agent etc.). In LangSmith, the whole card generation process
+    (Curator decision/RAG search/card generation/RAGAS evaluation) can then be filtered as one group by trace_id."""
     captured_metadata: dict = {}
 
     @traceable(name="curator_agent")

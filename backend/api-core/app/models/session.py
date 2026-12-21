@@ -1,4 +1,4 @@
-"""JWT 로그아웃 무효화용 세션 (통합 DDL에 없음 — api-core 전용 보조 테이블)."""
+"""Session for JWT logout invalidation (not in the unified DDL — auxiliary table for api-core only)."""
 
 from __future__ import annotations
 

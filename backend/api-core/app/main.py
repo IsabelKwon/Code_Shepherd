@@ -1,4 +1,4 @@
-"""api-core FastAPI 애플리케이션 진입점."""
+"""api-core FastAPI application entry point."""
 
 from contextlib import asynccontextmanager
 

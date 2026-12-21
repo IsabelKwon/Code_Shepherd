@@ -1,4 +1,4 @@
-"""TDD: GET /users 검색 — 민감정보 미노출."""
+"""TDD: GET /users search — no sensitive information exposed."""
 
 from __future__ import annotations
 

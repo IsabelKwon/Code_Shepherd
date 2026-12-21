@@ -4,8 +4,8 @@ Revision ID: 002
 Revises: 001
 Create Date: 2026-06-08
 
-categories: KB Evolution에서 동적으로 카테고리를 추가/조회하기 위한 테이블.
-_category_definitions.py의 하드코딩 frozenset을 DB 기반으로 확장한다.
+categories: table for dynamically adding/querying categories in KB Evolution.
+Extends the hardcoded frozenset in _category_definitions.py to be DB-backed.
 """
 from alembic import op
 import sqlalchemy as sa
@@ -31,7 +31,7 @@ def upgrade() -> None:
         ),
     )
 
-    # 기존 하드코딩 카테고리를 초기 데이터로 삽입
+    # Insert the existing hardcoded categories as initial data
     op.execute("""
         INSERT INTO categories (name, description) VALUES
         ('코딩컨벤션', '코딩 스타일, 네이밍 규칙, 코드 품질 가이드, 개발 표준'),

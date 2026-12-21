@@ -58,7 +58,7 @@ describe("useGraphStagingApproval", () => {
     return { result, onToast };
   }
 
-  it("approveSingle 호출 시 즉시 stagingItems의 해당 항목 state가 APPROVED로 변경", async () => {
+  it("immediately sets the item's state in stagingItems to APPROVED when approveSingle is called", async () => {
     // Arrange
     vi.mocked(graphPipelineApi.approveSingle).mockResolvedValue({} as never);
     const { result } = await setupWithStagingItems();
@@ -72,7 +72,7 @@ describe("useGraphStagingApproval", () => {
     expect(result.current.stagingItems[0].state).toBe("APPROVED");
   });
 
-  it("approveSingle 성공 시 onToast('success', ...) 호출", async () => {
+  it("calls onToast('success', ...) when approveSingle succeeds", async () => {
     // Arrange
     vi.mocked(graphPipelineApi.approveSingle).mockResolvedValue({} as never);
     const { result, onToast } = await setupWithStagingItems();
@@ -83,10 +83,10 @@ describe("useGraphStagingApproval", () => {
     });
 
     // Assert
-    expect(onToast).toHaveBeenCalledWith("success", "개념을 승인했습니다.");
+    expect(onToast).toHaveBeenCalledWith("success", "Concept approved.");
   });
 
-  it("approveSingle 409 에러 시 롤백 + onToast('warning', ...) 호출", async () => {
+  it("rolls back + calls onToast('warning', ...) on an approveSingle 409 error", async () => {
     // Arrange
     vi.mocked(graphPipelineApi.approveSingle).mockRejectedValue(makeAxiosError(409));
     const { result, onToast } = await setupWithStagingItems();
@@ -100,11 +100,11 @@ describe("useGraphStagingApproval", () => {
     expect(result.current.stagingItems[0].state).toBe("DRAFT");
     expect(onToast).toHaveBeenCalledWith(
       "warning",
-      "다른 사용자가 처리 중입니다. 잠시 후 다시 시도해 주세요."
+      "Another user is processing this. Please try again shortly."
     );
   });
 
-  it("approveSingle 일반 에러 시 롤백 + onToast('error', ...) 호출", async () => {
+  it("rolls back + calls onToast('error', ...) on a generic approveSingle error", async () => {
     // Arrange
     vi.mocked(graphPipelineApi.approveSingle).mockRejectedValue(new Error("network error"));
     const { result, onToast } = await setupWithStagingItems();
@@ -116,10 +116,10 @@ describe("useGraphStagingApproval", () => {
 
     // Assert
     expect(result.current.stagingItems[0].state).toBe("DRAFT");
-    expect(onToast).toHaveBeenCalledWith("error", "승인 처리에 실패했습니다.");
+    expect(onToast).toHaveBeenCalledWith("error", "Failed to approve.");
   });
 
-  it("rejectSingle 호출 시 즉시 stagingItems의 해당 항목 state가 REJECTED로 변경", async () => {
+  it("immediately sets the item's state in stagingItems to REJECTED when rejectSingle is called", async () => {
     // Arrange
     vi.mocked(graphPipelineApi.rejectSingle).mockResolvedValue({} as never);
     const { result } = await setupWithStagingItems();
@@ -133,7 +133,7 @@ describe("useGraphStagingApproval", () => {
     expect(result.current.stagingItems[0].state).toBe("REJECTED");
   });
 
-  it("rejectSingle 성공 시 onToast('info', ...) 호출", async () => {
+  it("calls onToast('info', ...) when rejectSingle succeeds", async () => {
     // Arrange
     vi.mocked(graphPipelineApi.rejectSingle).mockResolvedValue({} as never);
     const { result, onToast } = await setupWithStagingItems();
@@ -144,10 +144,10 @@ describe("useGraphStagingApproval", () => {
     });
 
     // Assert
-    expect(onToast).toHaveBeenCalledWith("info", "개념을 거부했습니다.");
+    expect(onToast).toHaveBeenCalledWith("info", "Concept rejected.");
   });
 
-  it("rejectSingle 409 에러 시 롤백 + onToast('warning', ...) 호출", async () => {
+  it("rolls back + calls onToast('warning', ...) on a rejectSingle 409 error", async () => {
     // Arrange
     vi.mocked(graphPipelineApi.rejectSingle).mockRejectedValue(makeAxiosError(409));
     const { result, onToast } = await setupWithStagingItems();
@@ -161,11 +161,11 @@ describe("useGraphStagingApproval", () => {
     expect(result.current.stagingItems[0].state).toBe("DRAFT");
     expect(onToast).toHaveBeenCalledWith(
       "warning",
-      "다른 사용자가 처리 중입니다. 잠시 후 다시 시도해 주세요."
+      "Another user is processing this. Please try again shortly."
     );
   });
 
-  it("rejectSingle 일반 에러 시 롤백 + onToast('error', ...) 호출", async () => {
+  it("rolls back + calls onToast('error', ...) on a generic rejectSingle error", async () => {
     // Arrange
     vi.mocked(graphPipelineApi.rejectSingle).mockRejectedValue(new Error("network error"));
     const { result, onToast } = await setupWithStagingItems();
@@ -177,6 +177,6 @@ describe("useGraphStagingApproval", () => {
 
     // Assert
     expect(result.current.stagingItems[0].state).toBe("DRAFT");
-    expect(onToast).toHaveBeenCalledWith("error", "거부 처리에 실패했습니다.");
+    expect(onToast).toHaveBeenCalledWith("error", "Failed to reject.");
   });
 });

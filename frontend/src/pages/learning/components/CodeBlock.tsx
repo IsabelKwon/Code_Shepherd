@@ -1,5 +1,5 @@
 /**
- * 코드 블록 — 라인 넘버 + 세로 스크롤 (T9, FRONTEND_SPEC Section 5).
+ * Code block — line numbers + vertical scrolling (T9, FRONTEND_SPEC Section 5).
  */
 
 interface CodeBlockProps {

@@ -1,17 +1,17 @@
 """
-HITL (Human-in-the-Loop) 큐 관리 API — SQLAlchemy async 버전
+HITL (Human-in-the-Loop) queue management API — SQLAlchemy async version
 
-엔드포인트:
-    GET  /hitl/queue                              대기 중인 HITL 항목 목록
-    GET  /hitl/queue/{queue_id}                   특정 항목 상세
-    POST /hitl/queue/{queue_id}/approve           승인 (선택적 자동 재처리)
-    POST /hitl/queue/{queue_id}/reject            거부
-    POST /hitl/queue/{queue_id}/reprocess         재처리 (수정된 Markdown 주입 가능)
-    GET  /hitl/queue/{queue_id}/markdown          변환된 Markdown 반환
-    GET  /hitl/queue/{queue_id}/page-images       파싱 페이지 이미지 목록
-    GET  /hitl/queue/{queue_id}/page/{page_num}   특정 페이지 이미지 바이트 반환
-    GET  /hitl/queue/{queue_id}/suggest-category  AI 카테고리 제안
-    POST /hitl/queue/{queue_id}/apply-category    KB Evolution 카테고리 추가 + 재처리
+Endpoints:
+    GET  /hitl/queue                              List pending HITL items
+    GET  /hitl/queue/{queue_id}                   Details of one item
+    POST /hitl/queue/{queue_id}/approve           Approve (optional automatic reprocessing)
+    POST /hitl/queue/{queue_id}/reject            Reject
+    POST /hitl/queue/{queue_id}/reprocess         Reprocess (corrected Markdown can be injected)
+    GET  /hitl/queue/{queue_id}/markdown          Return the converted Markdown
+    GET  /hitl/queue/{queue_id}/page-images       List parsed page images
+    GET  /hitl/queue/{queue_id}/page/{page_num}   Return the image bytes of one page
+    GET  /hitl/queue/{queue_id}/suggest-category  AI category suggestion
+    POST /hitl/queue/{queue_id}/apply-category    KB Evolution: add category + reprocess
 """
 
 from __future__ import annotations
@@ -36,7 +36,7 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/hitl", tags=["HITL"])
 
-# main.py lifespan에서 주입됨
+# Injected in the main.py lifespan
 _db_session_factory: async_sessionmaker[AsyncSession] | None = None
 _storage: Storage | None = None
 
@@ -44,22 +44,22 @@ ALLOWED_ROLES = {"senior", "admin"}
 
 
 def _require_reviewer(x_reviewer_role: str | None) -> None:
-    """X-Reviewer-Role 헤더가 senior 또는 admin인지 검증."""
+    """Verify that the X-Reviewer-Role header is senior or admin."""
     if not x_reviewer_role or x_reviewer_role.lower() not in ALLOWED_ROLES:
         raise HTTPException(
             status_code=403,
-            detail="HITL 작업은 senior/admin 역할만 허용됩니다. 헤더: X-Reviewer-Role",
+            detail="Only senior/admin roles may perform HITL actions. Header: X-Reviewer-Role",
         )
 
 
 def _get_session_factory() -> async_sessionmaker[AsyncSession]:
     if _db_session_factory is None:
-        raise RuntimeError("DB session factory가 초기화되지 않았습니다. lifespan을 확인하세요.")
+        raise RuntimeError("The DB session factory is not initialized. Check the lifespan.")
     return _db_session_factory
 
 
 # ---------------------------------------------------------------------------
-# Pydantic 모델
+# Pydantic models
 # ---------------------------------------------------------------------------
 
 class HitlQueueItem(BaseModel):
@@ -109,7 +109,7 @@ class ApplyCategoryRequest(BaseModel):
 
 
 # ---------------------------------------------------------------------------
-# 엔드포인트
+# Endpoints
 # ---------------------------------------------------------------------------
 
 @router.get("/queue", response_model=HitlQueuePageResponse)
@@ -118,7 +118,7 @@ async def list_hitl_queue(
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> HitlQueuePageResponse:
-    """HITL 큐 목록 조회 (페이지네이션 지원)."""
+    """List the HITL queue (supports pagination)."""
     session_factory = _get_session_factory()
     async with session_factory() as session:
         count_result = await session.execute(
@@ -154,7 +154,7 @@ async def list_hitl_queue(
 
 @router.get("/queue/{queue_id}", response_model=HitlQueueItem)
 async def get_hitl_item(queue_id: str) -> HitlQueueItem:
-    """특정 HITL 항목 상세 조회."""
+    """Get the details of one HITL item."""
     session_factory = _get_session_factory()
     async with session_factory() as session:
         result = await session.execute(
@@ -171,7 +171,7 @@ async def get_hitl_item(queue_id: str) -> HitlQueueItem:
         )
         row = result.mappings().fetchone()
     if row is None:
-        raise HTTPException(status_code=404, detail=f"HITL 항목 없음: {queue_id}")
+        raise HTTPException(status_code=404, detail=f"HITL item not found: {queue_id}")
     return _row_to_item(row)
 
 
@@ -183,8 +183,8 @@ async def approve_hitl(
     x_reviewer_role: str | None = Header(default=None),
 ) -> dict:
     """
-    HITL 항목을 승인한다.
-    auto_reprocess=True이면 저장된 Markdown으로 stage3부터 백그라운드 재처리.
+    Approve a HITL item.
+    If auto_reprocess=True, reprocess in the background from stage3 with the saved Markdown.
     """
     _require_reviewer(x_reviewer_role)
     session_factory = _get_session_factory()
@@ -196,7 +196,7 @@ async def approve_hitl(
         )
         row = pending_result.mappings().fetchone()
         if row is None:
-            raise HTTPException(status_code=404, detail="대기 중인 HITL 항목 없음")
+            raise HTTPException(status_code=404, detail="No pending HITL item")
 
         await session.execute(
             text("""
@@ -243,10 +243,10 @@ async def reject_hitl(
     body: RejectRequest,
     x_reviewer_role: str | None = Header(default=None),
 ) -> dict:
-    """HITL 항목을 거부한다. 문서 상태가 'rejected'로 변경되고 파생 GCS 파일이 삭제된다.
+    """Reject a HITL item. The document status changes to 'rejected' and derived GCS files are deleted.
 
-    삭제 대상: images/{doc_id}/, markdown/{doc_id}/
-    보존 대상: originals/{doc_id}.* (재처리 가능성), documents 레코드 (감사 이력)
+    Deleted: images/{doc_id}/, markdown/{doc_id}/
+    Kept: originals/{doc_id}.* (may be reprocessed), documents record (audit history)
     """
     _require_reviewer(x_reviewer_role)
     session_factory = _get_session_factory()
@@ -258,7 +258,7 @@ async def reject_hitl(
         )
         row = pending_result.mappings().fetchone()
         if row is None:
-            raise HTTPException(status_code=404, detail="대기 중인 HITL 항목 없음")
+            raise HTTPException(status_code=404, detail="No pending HITL item")
 
         doc_id = str(row["doc_id"])
 
@@ -281,7 +281,7 @@ async def reject_hitl(
         )
         await session.commit()
 
-    # 파생 GCS 파일 삭제 (originals/ 제외)
+    # Delete derived GCS files (except originals/)
     from app.storage import get_storage
     storage = get_storage()
     deleted = 0
@@ -292,9 +292,9 @@ async def reject_hitl(
                 await storage.delete(path)
                 deleted += 1
         except Exception as e:
-            logger.warning(f"reject 파일 삭제 실패 (무시): {e}", extra={"doc_id": doc_id})
+            logger.warning(f"Failed to delete files on reject (ignored): {e}", extra={"doc_id": doc_id})
 
-    logger.info(f"reject 완료 — 파생 파일 {deleted}개 삭제", extra={"doc_id": doc_id})
+    logger.info(f"reject done — {deleted} derived files deleted", extra={"doc_id": doc_id})
     return {"status": "rejected", "message": "거부됨. 문서 처리가 중단되었습니다."}
 
 
@@ -306,9 +306,9 @@ async def reprocess_hitl(
     x_reviewer_role: str | None = Header(default=None),
 ) -> dict:
     """
-    HITL 항목을 재처리한다.
-    corrected_markdown을 제공하면 그 내용으로 stage2부터 재실행.
-    제공하지 않으면 저장된 Markdown으로 stage3부터 재실행.
+    Reprocess a HITL item.
+    If corrected_markdown is provided, rerun from stage2 with that content.
+    Otherwise rerun from stage3 with the saved Markdown.
     """
     _require_reviewer(x_reviewer_role)
     session_factory = _get_session_factory()
@@ -320,7 +320,7 @@ async def reprocess_hitl(
         )
         row = result.mappings().fetchone()
         if row is None:
-            raise HTTPException(status_code=404, detail="HITL 항목 없음")
+            raise HTTPException(status_code=404, detail="HITL item not found")
 
         await session.execute(
             text("""
@@ -351,23 +351,23 @@ async def reprocess_hitl(
 
 
 # ---------------------------------------------------------------------------
-# KB Evolution — 카테고리 제안 / 적용 엔드포인트
+# KB Evolution — category suggest / apply endpoints
 # ---------------------------------------------------------------------------
 
 @router.get("/queue/{queue_id}/markdown")
 async def get_markdown_endpoint(queue_id: str) -> dict:
-    """HITL 항목의 변환된 Markdown 내용 조회."""
+    """Get the converted Markdown content of a HITL item."""
     return await _get_hitl_markdown(queue_id)
 
 
 @router.get("/queue/{queue_id}/page-images")
 async def list_page_images(queue_id: str) -> list[dict]:
-    """HITL 항목 문서의 파싱 페이지 이미지 목록 반환.
+    """Return the list of parsed page images for a HITL item's document.
 
-    stage1에서 GCS에 저장된 images/{doc_id}/page_*.png 를 우선 조회하고,
-    없으면 chunk_embeddings.metadata.page_image_path 로 폴백한다.
-    HITL은 stage5b 이후 stage6(저장) 전에 발생하므로, chunk_embeddings가
-    비어있는 상태에서도 stage1에서 저장된 이미지를 제공할 수 있다.
+    Looks first for images/{doc_id}/page_*.png saved to GCS in stage1, and
+    falls back to chunk_embeddings.metadata.page_image_path if there are none.
+    HITL occurs after stage5b and before stage6 (store), so images saved in stage1
+    can be served even while chunk_embeddings is empty.
     """
     session_factory = _get_session_factory()
     storage = _storage or get_storage()
@@ -379,24 +379,24 @@ async def list_page_images(queue_id: str) -> list[dict]:
         )
         row = result.mappings().fetchone()
     if row is None:
-        raise HTTPException(status_code=404, detail="HITL 항목 없음")
+        raise HTTPException(status_code=404, detail="HITL item not found")
 
     doc_id = row["doc_id"]
 
-    # 1순위: stage1에서 GCS에 저장된 이미지 직접 조회
+    # 1st choice: look up images saved to GCS in stage1 directly
     paths: list[str] = []
     try:
         raw_paths = await storage.list_prefix(f"images/{doc_id}/")
-        # page_N.png 순으로 정렬 (N을 숫자로 파싱)
+        # Sort in page_N.png order (parse N as a number)
         def _page_num(p: str) -> int:
             import re
             m = re.search(r"page_(\d+)", p)
             return int(m.group(1)) if m else 0
         paths = sorted(raw_paths, key=_page_num)
     except Exception as e:
-        logger.warning(f"storage.list_prefix 실패 — chunk_embeddings 폴백: {e}", extra={"doc_id": doc_id})
+        logger.warning(f"storage.list_prefix failed — falling back to chunk_embeddings: {e}", extra={"doc_id": doc_id})
 
-    # 2순위: chunk_embeddings.metadata 폴백 (stage6 이후 도달한 경우)
+    # 2nd choice: chunk_embeddings.metadata fallback (when reached after stage6)
     if not paths:
         async with session_factory() as session:
             result = await session.execute(
@@ -424,7 +424,7 @@ async def list_page_images(queue_id: str) -> list[dict]:
 
 @router.get("/queue/{queue_id}/page/{page_num}")
 async def get_page_image_bytes(queue_id: str, page_num: int) -> Response:
-    """특정 페이지 이미지를 바이트로 반환한다."""
+    """Return the image of one page as bytes."""
     storage = _storage or get_storage()
     session_factory = _get_session_factory()
 
@@ -435,11 +435,11 @@ async def get_page_image_bytes(queue_id: str, page_num: int) -> Response:
         )
         row = result.mappings().fetchone()
     if row is None:
-        raise HTTPException(status_code=404, detail="HITL 항목 없음")
+        raise HTTPException(status_code=404, detail="HITL item not found")
 
     doc_id = row["doc_id"]
 
-    # 1순위: stage1 GCS 저장 이미지 직접 조회
+    # 1st choice: look up the image saved to GCS in stage1 directly
     paths: list[str] = []
     try:
         import re
@@ -451,7 +451,7 @@ async def get_page_image_bytes(queue_id: str, page_num: int) -> Response:
     except Exception:
         pass
 
-    # 2순위: chunk_embeddings 폴백
+    # 2nd choice: chunk_embeddings fallback
     if not paths:
         async with session_factory() as session:
             result = await session.execute(
@@ -468,13 +468,13 @@ async def get_page_image_bytes(queue_id: str, page_num: int) -> Response:
             paths = [r["path"] for r in result.mappings().fetchall() if r["path"]]
 
     if page_num < 1 or page_num > len(paths):
-        raise HTTPException(status_code=404, detail=f"페이지 {page_num} 없음 (총 {len(paths)}페이지)")
+        raise HTTPException(status_code=404, detail=f"Page {page_num} not found ({len(paths)} pages in total)")
 
     gcs_path = paths[page_num - 1]
     try:
         img_bytes = await storage.load(gcs_path)
     except Exception as exc:
-        raise HTTPException(status_code=404, detail=f"이미지 로드 실패: {exc}") from exc
+        raise HTTPException(status_code=404, detail=f"Failed to load the image: {exc}") from exc
 
     media_type = "image/png"
     if gcs_path.lower().endswith((".jpg", ".jpeg")):
@@ -484,7 +484,7 @@ async def get_page_image_bytes(queue_id: str, page_num: int) -> Response:
 
 @router.get("/queue/{queue_id}/suggest-category")
 async def suggest_category_endpoint(queue_id: str) -> dict:
-    """KB Evolution — AI 카테고리 제안 조회."""
+    """KB Evolution — get the AI category suggestion."""
     return await _suggest_category_for_hitl(queue_id)
 
 
@@ -495,7 +495,7 @@ async def apply_category_endpoint(
     background_tasks: BackgroundTasks,
     x_reviewer_role: str | None = Header(default=None),
 ) -> dict:
-    """KB Evolution — 카테고리 DB 추가 + 파이프라인 재시작."""
+    """KB Evolution — add the category to the DB + restart the pipeline."""
     _require_reviewer(x_reviewer_role)
     background_tasks.add_task(
         _apply_category_from_hitl,
@@ -510,7 +510,7 @@ async def apply_category_endpoint(
 
 
 # ---------------------------------------------------------------------------
-# 내부 헬퍼
+# Internal helpers
 # ---------------------------------------------------------------------------
 
 def _row_to_item(row) -> HitlQueueItem:
@@ -526,7 +526,7 @@ def _row_to_item(row) -> HitlQueueItem:
 
 
 async def _get_hitl_markdown(queue_id: str) -> dict:
-    """HITL 항목의 변환된 Markdown 내용을 반환한다."""
+    """Return the converted Markdown content of a HITL item."""
     storage = _storage or get_storage()
     session_factory = _get_session_factory()
 
@@ -542,13 +542,13 @@ async def _get_hitl_markdown(queue_id: str) -> dict:
         )
         row = result.mappings().fetchone()
     if row is None:
-        raise HTTPException(status_code=404, detail="HITL 항목 없음")
+        raise HTTPException(status_code=404, detail="HITL item not found")
 
     raw_issues = row["issues"] or {}
     issues = json.loads(raw_issues) if isinstance(raw_issues, str) else raw_issues
     doc_id = row["doc_id"]
 
-    # 우선순위: issues.markdown_storage_path → documents.markdown_path → 표준 경로 폴백
+    # Priority: issues.markdown_storage_path → documents.markdown_path → standard path fallback
     markdown_path = (
         (issues.get("markdown_storage_path") if isinstance(issues, dict) else None)
         or row.get("doc_markdown_path")
@@ -559,13 +559,13 @@ async def _get_hitl_markdown(queue_id: str) -> dict:
         raw = await storage.load(markdown_path)
         markdown = raw.decode("utf-8") if isinstance(raw, bytes) else raw
     except Exception as exc:
-        raise HTTPException(status_code=404, detail=f"Markdown 로드 실패: {exc}") from exc
+        raise HTTPException(status_code=404, detail=f"Failed to load the Markdown: {exc}") from exc
 
     return {"markdown": markdown, "path": markdown_path}
 
 
 async def _suggest_category_for_hitl(queue_id: str) -> dict:
-    """hitl_queue.issues에 저장된 category_reasoning / category_alternatives를 반환한다."""
+    """Return the category_reasoning / category_alternatives saved in hitl_queue.issues."""
     session_factory = _get_session_factory()
     async with session_factory() as session:
         result = await session.execute(
@@ -574,7 +574,7 @@ async def _suggest_category_for_hitl(queue_id: str) -> dict:
         )
         row = result.mappings().fetchone()
     if row is None:
-        raise HTTPException(status_code=404, detail="HITL 항목 없음")
+        raise HTTPException(status_code=404, detail="HITL item not found")
 
     raw_issues = row["issues"] or {}
     issues_data = json.loads(raw_issues) if isinstance(raw_issues, str) else raw_issues
@@ -597,7 +597,7 @@ async def _suggest_category_for_hitl(queue_id: str) -> dict:
 
 
 def _extract_proposed_category(issues: list[str]) -> str:
-    """issues 목록에서 '새 카테고리 제안: ...' 패턴으로 카테고리명을 추출한다."""
+    """Extract the category name from the issues list using the '새 카테고리 제안: ...' pattern."""
     for issue in issues:
         if "새 카테고리 제안:" in issue:
             return issue.split("새 카테고리 제안:")[-1].strip().strip("'\"")
@@ -609,15 +609,15 @@ async def _apply_category_from_hitl(
     category: str,
     description: str = "",
 ) -> None:
-    """선택된 카테고리를 DB에 추가하고 파이프라인 재처리를 시작한다."""
+    """Add the selected category to the DB and start reprocessing the pipeline."""
     from app.categories_db import add_category
 
     session_factory = _get_session_factory()
 
-    # 1. categories 테이블에 추가 (이미 있으면 무시)
+    # 1. Add to the categories table (ignored if already present)
     await add_category(session_factory, category, description)
 
-    # 2. HITL 항목 조회 + 상태 업데이트
+    # 2. Look up the HITL item + update its status
     async with session_factory() as session:
         result = await session.execute(
             text("SELECT * FROM hitl_queue WHERE queue_id = :queue_id"),
@@ -625,7 +625,7 @@ async def _apply_category_from_hitl(
         )
         row = result.mappings().fetchone()
         if row is None:
-            raise HTTPException(status_code=404, detail="HITL 항목 없음")
+            raise HTTPException(status_code=404, detail="HITL item not found")
 
         await session.execute(
             text("""
@@ -637,7 +637,7 @@ async def _apply_category_from_hitl(
         )
         await session.commit()
 
-    # 3. 파이프라인 재처리 (사람이 승인한 카테고리 적용)
+    # 3. Reprocess the pipeline (applies the human-approved category)
     raw_issues = row["issues"] or {}
     issues = json.loads(raw_issues) if isinstance(raw_issues, str) else raw_issues
 
@@ -659,17 +659,17 @@ async def _reprocess_document(
     corrected_category: str | None = None,
 ) -> None:
     """
-    백그라운드 재처리.
-    - corrected_markdown 제공 시: stage2(재검증) → stage3 → stage4 → stage5 → stage6
-    - 제공 없이 skip_validation=True: stage3 → stage4 → stage5 → stage6
+    Background reprocessing.
+    - With corrected_markdown: stage2 (revalidate) → stage3 → stage4 → stage5 → stage6
+    - Without it and skip_validation=True: stage3 → stage4 → stage5 → stage6
     """
     session_factory = _db_session_factory
     if session_factory is None:
-        logger.error("DB session factory 미초기화 — 재처리 중단", extra={"doc_id": doc_id})
+        logger.error("DB session factory not initialized — reprocessing aborted", extra={"doc_id": doc_id})
         return
     storage = _storage or get_storage()
 
-    # 재처리 시작 상태 업데이트
+    # Update status at the start of reprocessing
     async with session_factory() as session:
         await session.execute(
             text("UPDATE documents SET upload_status = 'reprocessing' WHERE doc_id = :doc_id"),
@@ -677,7 +677,7 @@ async def _reprocess_document(
         )
         await session.commit()
 
-    # 저장된 Markdown 경로 조회
+    # Look up the saved Markdown path
     markdown_path = issues.get("markdown_storage_path") if isinstance(issues, dict) else None
 
     if markdown_path is None:
@@ -691,11 +691,11 @@ async def _reprocess_document(
                 if doc_row and doc_row["markdown_path"]:
                     markdown_path = doc_row["markdown_path"]
         except Exception as e:
-            logger.warning(f"documents.markdown_path 조회 실패: {e}", extra={"doc_id": doc_id})
+            logger.warning(f"Failed to read documents.markdown_path: {e}", extra={"doc_id": doc_id})
 
     if markdown_path is None:
         markdown_path = f"markdown/{doc_id}/raw.md"
-        logger.info(f"markdown_path 표준 경로 폴백: {markdown_path}", extra={"doc_id": doc_id})
+        logger.info(f"Falling back to the standard markdown_path: {markdown_path}", extra={"doc_id": doc_id})
 
     raw_markdown = corrected_markdown
 
@@ -707,12 +707,12 @@ async def _reprocess_document(
                 else raw_content
             )
         except Exception as e:
-            logger.error(f"Markdown 로드 실패 — 재처리 중단: {e}", extra={"doc_id": doc_id})
+            logger.error(f"Failed to load the Markdown — reprocessing aborted: {e}", extra={"doc_id": doc_id})
             await _mark_reprocess_failed(session_factory, doc_id)
             return
 
     if raw_markdown is None:
-        logger.error("재처리할 Markdown이 없음 — 재처리 중단", extra={"doc_id": doc_id})
+        logger.error("No Markdown to reprocess — reprocessing aborted", extra={"doc_id": doc_id})
         await _mark_reprocess_failed(session_factory, doc_id)
         return
 
@@ -758,7 +758,7 @@ async def _reprocess_document(
         )
 
     try:
-        # Stage 2: 검증 (corrected_markdown 제공 시만)
+        # Stage 2: validation (only when corrected_markdown is provided)
         if not start_validated:
             try:
                 async with _harness(DocPipelineStage.MARKDOWN_VALIDATE, "MarkdownValidateAgent") as h:
@@ -776,14 +776,14 @@ async def _reprocess_document(
                 await _mark_reprocess_failed(session_factory, doc_id)
                 return
 
-        # Stage 3: 청킹
+        # Stage 3: chunking
         async with _harness(DocPipelineStage.CHUNKING, "ChunkingAgent") as h:
             result = await h.run(stage3_chunk, state)
         state = {**state, **result}
         if state.get("status") == "failed":
             return
 
-        # Stage 4: Chunk 검증
+        # Stage 4: Chunk validation
         async with _harness(DocPipelineStage.CHUNK_VALIDATE, "ChunkValidateAgent") as h:
             result = await h.run(stage4_chunk_validate, state)
         state = {**state, **result}
@@ -794,12 +794,12 @@ async def _reprocess_document(
             )
             return
 
-        # Stage 5: 메타데이터 추출
+        # Stage 5: metadata extraction
         async with _harness(DocPipelineStage.METADATA_EXTRACT, "MetadataExtractAgent") as h:
             result = await h.run(stage5_metadata, state)
         state = {**state, **result}
 
-        # corrected_category가 있으면 Stage 5 LLM 출력이 덮어쓴 값을 복구
+        # If corrected_category is set, restore the value overwritten by the Stage 5 LLM output
         if corrected_category:
             if state.get("metadata") is None:
                 state["metadata"] = {}
@@ -808,7 +808,7 @@ async def _reprocess_document(
             state["category_reasoning"] = ""
             state["category_alternatives"] = []
 
-        # Stage 5b: 메타데이터 검증
+        # Stage 5b: metadata validation
         async with _harness(DocPipelineStage.METADATA_VALIDATE, "MetadataValidateAgent") as h:
             result = await h.run(stage5b_metadata_validate, state)
         state = {**state, **result}
@@ -819,7 +819,7 @@ async def _reprocess_document(
             )
             return
 
-        # Stage 6: 저장 (대용량 문서 대응 전용 타임아웃)
+        # Stage 6: store (dedicated timeout for large documents)
         async with _harness(
             DocPipelineStage.STORE_ROUTE, "StoreRouteAgent", timeout=_stage6_timeout
         ) as h:
@@ -840,12 +840,12 @@ async def _reprocess_document(
             await session.commit()
 
         logger.info(
-            "재처리 완료",
+            "Reprocessing done",
             extra={"doc_id": doc_id, "status": final_status},
         )
 
     except Exception as e:
-        logger.error(f"재처리 중 예외 발생: {e}", extra={"doc_id": doc_id})
+        logger.error(f"Exception during reprocessing: {e}", extra={"doc_id": doc_id})
         await _mark_reprocess_failed(session_factory, doc_id)
 
 
@@ -853,7 +853,7 @@ async def _mark_reprocess_failed(
     session_factory: async_sessionmaker[AsyncSession],
     doc_id: str,
 ) -> None:
-    """재처리 실패 시 문서 상태 업데이트."""
+    """Update the document status when reprocessing fails."""
     try:
         async with session_factory() as session:
             await session.execute(
@@ -862,7 +862,7 @@ async def _mark_reprocess_failed(
             )
             await session.commit()
     except Exception as e:
-        logger.warning(f"재처리 실패 상태 업데이트 오류: {e}")
+        logger.warning(f"Error while updating the reprocessing failure state: {e}")
 
 
 async def _enqueue_hitl_reprocess(
@@ -871,7 +871,7 @@ async def _enqueue_hitl_reprocess(
     stage: str,
     issues: list[str],
 ) -> None:
-    """재처리 중 HITL 재트리거 시 hitl_queue에 새 항목을 삽입한다."""
+    """Insert a new item into hitl_queue when HITL is triggered again during reprocessing."""
     reason = ", ".join(issues) if issues else "재처리 중 검증 실패"
     try:
         async with session_factory() as session:
@@ -888,9 +888,9 @@ async def _enqueue_hitl_reprocess(
                 },
             )
             await session.commit()
-        logger.info("재처리 HITL 재등록", extra={"doc_id": doc_id, "stage": stage})
+        logger.info("Sent back to HITL on reprocessing", extra={"doc_id": doc_id, "stage": stage})
     except Exception as e:
-        logger.error(f"재처리 HITL hitl_queue INSERT 실패: {e}", extra={"doc_id": doc_id})
+        logger.error(f"hitl_queue INSERT failed for reprocessing HITL: {e}", extra={"doc_id": doc_id})
 
 
 async def _abort_reprocess_with_hitl(
@@ -899,8 +899,8 @@ async def _abort_reprocess_with_hitl(
     stage_name: str,
     issues: list[str],
 ) -> None:
-    """재처리 중 HITL 재트리거 시 큐 등록 + 문서 상태를 hitl_pending으로 설정한다."""
-    logger.warning(f"재처리 {stage_name} HITL 재트리거", extra={"doc_id": doc_id})
+    """When HITL is triggered again during reprocessing, add to the queue + set the document status to hitl_pending."""
+    logger.warning(f"Reprocessing {stage_name} triggered HITL again", extra={"doc_id": doc_id})
     await _enqueue_hitl_reprocess(session_factory, doc_id, stage_name, issues)
     try:
         async with session_factory() as session:
@@ -910,4 +910,4 @@ async def _abort_reprocess_with_hitl(
             )
             await session.commit()
     except Exception as e:
-        logger.warning(f"hitl_pending 상태 업데이트 오류: {e}")
+        logger.warning(f"Error while updating the hitl_pending state: {e}")

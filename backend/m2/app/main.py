@@ -1,8 +1,8 @@
-"""M2 정적 분석·보안 스캔 스텁.
+"""M2 static analysis and security scan stub.
 
-엔드포인트는 MODULE_CONTRACT §Module 2 계약(AgentResult)을 반환한다.
-AgentResult는 M2AnalyzeResponse 상위집합이라 m1/m3 호출 경로와 하위호환된다.
-(backend/m2/MODULE_CONTRACT.md 참조)
+The endpoints return the MODULE_CONTRACT §Module 2 contract (AgentResult).
+AgentResult is a superset of M2AnalyzeResponse, so it is backward compatible with the m1/m3 call paths.
+(see backend/m2/MODULE_CONTRACT.md)
 """
 
 import asyncio
@@ -28,12 +28,12 @@ from app.webhook import router as webhook_router
 from shared.contracts import M2AnalyzeRequest
 from shared.logging import TraceIDMiddleware, configure_logging
 
-# eval 케이스 데이터셋 루트 (컨테이너 마운트 경로). 케이스별 vulnerable.py를 읽어 분석한다.
+# Root of the eval case dataset (container mount path). Reads and analyzes vulnerable.py per case.
 M2_CASE_ROOT = os.getenv(
     "M2_CASE_ROOT",
     "/app/service/pj3_data/datasets/JH_PJ3/m2dataset/m2_mixed_case",
 )
-# case_name 화이트리스트 — 디렉터리 traversal 차단 (영문/숫자/_/- 만 허용)
+# case_name allowlist — blocks directory traversal (only letters/digits/_/-)
 _CASE_NAME_RE = re.compile(r"^[\w-]+$")
 
 
@@ -55,24 +55,24 @@ async def health():
 
 @app.post("/analyze/static", response_model=AgentResult)
 async def analyze_static(payload: M2AnalyzeRequest) -> AgentResult:
-    """Pylint / Radon / ESLint 정적 분석."""
+    """Pylint / Radon / ESLint static analysis."""
     return await run_single_agent(payload, "static_analysis")
 
 
 @app.post("/analyze/security", response_model=AgentResult)
 async def analyze_security(payload: M2AnalyzeRequest) -> AgentResult:
-    """Bandit / Semgrep 보안 스캔 (OWASP Top 10)."""
+    """Bandit / Semgrep security scan (OWASP Top 10)."""
     return await run_single_agent(payload, "security_scan")
 
 
 @app.post("/orchestrate/review", response_model=M2OrchestrateResponse)
 async def orchestrate_review(payload: M2OrchestrateRequest) -> M2OrchestrateResponse:
-    """m2 mini-orchestrator — PR 1건 정적+보안 분석 후 m4 판정까지 조율."""
+    """m2 mini-orchestrator — coordinates static + security analysis of one PR through to the m4 verdict."""
     return await run_m2_orchestration(payload)
 
 
 def _to_unified_diff(abs_path: str, content: str) -> str:
-    """파일 전체를 신규 추가 unified diff로 변환 (run_case.py:_to_unified_diff 이식)."""
+    """Converts a whole file to a unified diff of new additions (ported from run_case.py:_to_unified_diff)."""
     lines = content.splitlines()
     header = f"--- /dev/null\n+++ b/{abs_path}\n@@ -0,0 +1,{len(lines)} @@\n"
     body = "\n".join(f"+{line}" for line in lines)
@@ -81,10 +81,10 @@ def _to_unified_diff(abs_path: str, content: str) -> str:
 
 @app.post("/orchestrate/run-case/{case_name}")
 async def run_case(case_name: str) -> JSONResponse:
-    """eval 케이스를 실제로 분석 실행하고 task_id를 즉시 반환한다(백그라운드 실행).
+    """Actually runs the analysis of an eval case and returns task_id immediately (runs in the background).
 
-    프론트는 반환된 task_id로 GET /orchestrate/status/{task_id}를 폴링해
-    파이프라인 단계를 실시간 시각화한다.
+    The frontend polls GET /orchestrate/status/{task_id} with the returned task_id
+    to visualize the pipeline stages in real time.
     """
     if not _CASE_NAME_RE.match(case_name):
         return JSONResponse({"error": "invalid case_name"}, status_code=400)
@@ -94,13 +94,13 @@ async def run_case(case_name: str) -> JSONResponse:
         return JSONResponse({"error": f"case not found: {case_name}"}, status_code=404)
 
     code = py_file.read_text(encoding="utf-8")
-    # 상대경로를 헤더에 쓴다 — analyzer._materialize가 임시 디렉터리에 복원해 분석하므로
-    # 실제 데이터셋 파일을 건드리지 않는다(절대경로면 임시루트를 무시하고 원본을 덮어써
-    # uvicorn --reload가 분석 중 리로드되어 백그라운드 분석이 죽음).
+    # Use a relative path in the header — analyzer._materialize restores files into a temporary directory,
+    # so the real dataset files are not touched (an absolute path would ignore the temp root and overwrite the original,
+    # making uvicorn --reload restart mid-analysis and kill the background analysis).
     rel_path = f"{case_name}/vulnerable.py"
     diff = _to_unified_diff(rel_path, code)
 
-    # case_name 끝 숫자 → pr_number(100+N). 프론트 MIXED_CASES github_pr_number(101~)와 일치.
+    # Trailing number of case_name → pr_number (100+N). Matches github_pr_number (101~) of MIXED_CASES in the frontend.
     m = re.search(r"(\d+)$", case_name)
     pr_number = 100 + int(m.group(1)) if m else None
     pr_id = str(pr_number) if pr_number is not None else case_name
@@ -121,7 +121,7 @@ async def run_case(case_name: str) -> JSONResponse:
 
 @app.get("/orchestrate/status/{task_id}")
 async def orchestrate_status(task_id: str) -> JSONResponse:
-    """run-case로 시작한 분석의 진행상태(단계별 status/ms·결과)를 반환한다."""
+    """Returns the progress (status/ms per stage and the result) of an analysis started with run-case."""
     st = progress.get(task_id)
     if st is None:
         return JSONResponse({"error": "task not found"}, status_code=404)
@@ -129,7 +129,7 @@ async def orchestrate_status(task_id: str) -> JSONResponse:
 
 
 def _display_file(path: str | None) -> str | None:
-    """UI 표시용 파일 경로 — run-case의 절대경로는 케이스 기준 상대경로로 축약."""
+    """File path for UI display — shortens run-case absolute paths to paths relative to the case."""
     if not path:
         return None
     marker = "m2_mixed_case/"
@@ -162,7 +162,7 @@ async def _build_review_response(rows: list) -> dict:
 
 @app.get("/scan-results/{pr_id}")
 async def get_scan_results(pr_id: str) -> JSONResponse:
-    """pr_id로 저장된 스캔 결과를 SecurityPage 포맷으로 반환."""
+    """Returns the scan results stored under pr_id in the SecurityPage format."""
     from app.db import AsyncSessionLocal
     from sqlalchemy import text
 
@@ -180,7 +180,7 @@ async def get_scan_results(pr_id: str) -> JSONResponse:
 
 @app.get("/scan-results/task/{task_id}")
 async def get_scan_results_by_task(task_id: str) -> JSONResponse:
-    """task_id로 저장된 스캔 결과를 SecurityPage 포맷으로 반환."""
+    """Returns the scan results stored under task_id in the SecurityPage format."""
     from app.db import AsyncSessionLocal
     from sqlalchemy import text
 

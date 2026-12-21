@@ -1,4 +1,4 @@
-"""M5 GraphDB + YouTube 추천 서비스."""
+"""M5 GraphDB + YouTube recommendation service."""
 
 import os
 from contextlib import asynccontextmanager
@@ -50,11 +50,11 @@ async def extract(payload: M5ExtractRequest) -> M5ExtractResponse:
     )
 
 
-# ── Graph 조회 API ────────────────────────────────────────────────────────────
+# ── graph API ─────────────────────────────────────────────────────────────────
 
 @app.get("/graph/overview", response_model=GraphOverviewResponse)
 async def get_graph_overview() -> GraphOverviewResponse:
-    """전체 Concept·Mechanism 노드 목록 반환 — 프론트 초기 그래프 렌더용."""
+    """Returns all Concept and Mechanism nodes — for the frontend's initial graph render."""
     return await fetch_overview()
 
 
@@ -78,15 +78,15 @@ async def get_mechanism(mechanism_name: str) -> MechanismGraphResponse:
     return result
 
 
-# ── YouTube 랭킹 추천 API ─────────────────────────────────────────────────────
+# ── YouTube ranking recommendation API ────────────────────────────────────────
 
 @app.post("/youtube/ranked", response_model=RankedRecommendResponse)
 async def youtube_ranked(payload: RankedRecommendRequest) -> RankedRecommendResponse:
-    """컨셉·매커니즘·코드 선택 상태에 따라 5개 YouTube 영상을 랭킹 순으로 추천한다."""
+    """Recommends 5 ranked YouTube videos based on the selected concept, mechanism and code."""
     if not os.getenv("YOUTUBE_API_KEY"):
         raise HTTPException(
             status_code=503,
-            detail="YOUTUBE_API_KEY가 설정되지 않았습니다. .env에 키를 추가해 주세요.",
+            detail="YOUTUBE_API_KEY is not set. Please add the key to .env.",
         )
 
     concept = await fetch_concept(payload.concept_name)
@@ -105,14 +105,14 @@ async def youtube_ranked(payload: RankedRecommendRequest) -> RankedRecommendResp
         affected_components=concept.affected_components,
     )
 
-    # 각 쿼리당 YouTube API 1회 호출 — 순차 처리로 API quota 안전하게 관리
+    # One YouTube API call per query — processed one by one to stay safely within the API quota
     videos: list[VideoResult] = []
     for idx, query in enumerate(queries):
         rank = idx + 1
         try:
             result = await search_one(query)
         except Exception as exc:
-            # URL에 API 키가 포함되므로 exc 메시지 전체를 로그에 남기지 않는다
+            # The URL contains the API key, so the full exc message is not written to the log
             safe_error = type(exc).__name__
             if hasattr(exc, "response") and exc.response is not None:  # type: ignore[union-attr]
                 safe_error += f" {exc.response.status_code}"  # type: ignore[union-attr]

@@ -1,11 +1,11 @@
-"""외부 문서 크롤러 — URL에서 텍스트 추출 스텁."""
+"""External document crawler — stub that extracts text from a URL."""
 
 import httpx
 
 
 async def fetch_text(url: str) -> str:
-    """URL에서 원시 텍스트 추출 (스텁 — HTML 파싱 미구현)."""
-    # TODO: BeautifulSoup 또는 trafilatura로 본문 추출
+    """Extracts raw text from a URL (stub — HTML parsing not implemented)."""
+    # TODO: extract the body with BeautifulSoup or trafilatura
     async with httpx.AsyncClient(timeout=30) as client:
         response = await client.get(url)
         response.raise_for_status()

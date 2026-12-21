@@ -1,12 +1,12 @@
 """
-Stage 5: 메타데이터 추출 Agent (trc_0005)
+Stage 5: metadata extraction Agent (trc_0005)
 
-Gemini 2.5 Flash를 사용해 문서에서 구조화된 메타데이터와 Neo4j 엔티티를 추출한다.
+Extracts structured metadata and Neo4j entities from the document with Gemini 2.5 Flash.
 
-출력:
+Output:
     state["metadata"]        DocumentMetadata
-    state["neo4j_entities"]  Neo4j에 저장할 Entity 목록
-    state["neo4j_relations"] Chunk-Entity MENTIONS 관계 목록
+    state["neo4j_entities"]  list of Entities to store in Neo4j
+    state["neo4j_relations"] list of Chunk-Entity MENTIONS relationships
 """
 
 from __future__ import annotations
@@ -115,14 +115,14 @@ _METADATA_PROMPT = f"""\
 
 
 async def stage5_metadata(state: "DocPipelineState") -> dict:
-    """LangGraph 노드: 메타데이터 + Neo4j 엔티티 추출."""
+    """LangGraph node: extract metadata + Neo4j entities."""
 
     markdown = state.get("validated_markdown") or ""
     doc_id = state["doc_id"]
     chunks = state.get("chunks") or []
 
     if not markdown:
-        logger.error("Stage 5: validated_markdown 없음", extra={"doc_id": doc_id})
+        logger.error("Stage 5: validated_markdown is missing", extra={"doc_id": doc_id})
         return {
             "metadata": None,
             "neo4j_entities": [],
@@ -139,7 +139,7 @@ async def stage5_metadata(state: "DocPipelineState") -> dict:
     relations = _build_relations(chunks, entities)
 
     logger.info(
-        "Stage 5 완료",
+        "Stage 5 done",
         extra={
             "doc_id": doc_id,
             "category": metadata.get("category"),
@@ -188,19 +188,19 @@ async def _extract_metadata(
         data = parse_gemini_json(response.content)
     except json.JSONDecodeError as e:
         logger.error(
-            "Stage 5: JSON 파싱 실패",
+            "Stage 5: JSON parsing failed",
             extra={"doc_id": doc_id, "error": str(e)},
         )
         return _fallback_metadata(), []
     except Exception as e:
         logger.error(
-            "Stage 5: Gemini API 실패",
+            "Stage 5: Gemini API failed",
             extra={"doc_id": doc_id, "error": str(e)},
         )
         return _fallback_metadata(), []
 
     ai_tags: list[str] = data.get("tags", [])
-    merged_tags = list(dict.fromkeys(ai_tags))  # 중복 제거
+    merged_tags = list(dict.fromkeys(ai_tags))  # Remove duplicates
 
     h1_title = _extract_h1_title(sample)
     metadata: "DocumentMetadata" = {
@@ -218,10 +218,10 @@ async def _extract_metadata(
 
 
 def _extract_heading_tags(markdown: str) -> list[str]:
-    """마크다운의 #~### 헤딩을 순서대로 추출해 태그 목록으로 반환.
+    """Extract #~### headings from the markdown in order and return them as a tag list.
 
-    H1은 보통 문서 제목이므로 title과 중복되더라도 태그에 포함.
-    코드 블록(```) 안의 헤딩은 제외한다.
+    H1 is usually the document title, but it is included in the tags even if it duplicates title.
+    Headings inside code blocks (```) are excluded.
     """
     tags: list[str] = []
     in_code_block = False
@@ -242,12 +242,12 @@ def _extract_heading_tags(markdown: str) -> list[str]:
 
 def _build_relations(chunks: list[dict], entities: list[dict]) -> list[dict]:
     """
-    Child 청크와 엔티티 사이의 MENTIONS 관계를 생성.
-    엔티티 이름이 청크 내용에 포함되는 경우에만 연결한다.
-    entity_name은 Neo4j에 저장된 원본 대소문자 그대로 사용한다.
+    Create MENTIONS relationships between Child chunks and entities.
+    Links only when the entity name appears in the chunk content.
+    entity_name keeps the original casing stored in Neo4j.
     """
     relations = []
-    # (소문자 검색용, 원본 이름) 쌍으로 유지
+    # Keep as pairs (lowercase for search, original name)
     entity_pairs = [(e["name"].lower(), e["name"]) for e in entities if e.get("name")]
 
     for chunk in chunks:
@@ -286,16 +286,16 @@ _TITLE_SUFFIX_PATTERNS = re.compile(
 
 
 def _clean_document_title(title: str) -> str:
-    """제목 끝의 문서 상태 접미사(샘플 문서, 초안, 개정판 등)를 제거한다."""
+    """Remove document status suffixes at the end of the title (sample document, draft, revised edition etc.)."""
     return _TITLE_SUFFIX_PATTERNS.sub("", title).strip()
 
 
 def _extract_h1_title(markdown: str, max_lines: int = 10) -> str | None:
-    """markdown에서 첫 번째 H1(# 제목)을 추출한다.
+    """Extract the first H1 (# title) from the markdown.
 
-    max_lines 이내에 H1이 없으면 None을 반환한다.
-    DOCX/PDF 변환 마크다운은 문서 제목이 일반 텍스트로 오고 챕터 헤딩이 H1으로
-    나오는 경우가 있어서, 초반부에서만 H1을 탐색한다.
+    Returns None if there is no H1 within max_lines.
+    Markdown converted from DOCX/PDF sometimes has the document title as plain text and
+    chapter headings as H1, so H1 is searched for only near the beginning.
     """
     for line in markdown.splitlines()[:max_lines]:
         stripped = line.strip()
@@ -305,17 +305,17 @@ def _extract_h1_title(markdown: str, max_lines: int = 10) -> str | None:
     return None
 
 
-# 제목에 이 키워드가 포함되면 AI_ML 카테고리로 교정한다.
-# 제목(title)만 체크 — 본문/태그에 우연히 등장하는 키워드로 인한 오분류 방지.
+# If the title contains one of these keywords, correct the category to AI_ML.
+# Check only the title — prevents misclassification from keywords that happen to appear in the body/tags.
 _AI_ML_TITLE_KEYWORDS: list[str] = [
     # RAG
     "rag", "retrieval-augmented", "retrieval augmented",
-    # 검색 품질 지표
+    # Search quality metrics
     "sqm", "검색 품질 지표", "검색 품질 평가", "검색 랭킹 품질",
     "ndcg", "precision@", "recall@", "search quality metrics",
-    # 임베딩
+    # Embedding
     "임베딩 파이프라인", "임베딩 설계", "임베딩 시스템",
-    # ML 학습·배포
+    # ML training and deployment
     "mlops", "파인튜닝", "fine-tuning",
     "llm 파이프라인", "ml 파이프라인",
 ]
@@ -328,30 +328,30 @@ def _disambiguate_category(
     markdown: str,
 ) -> str:
     """
-    LLM이 반환한 카테고리가 부정확할 때 문서 제목 기반으로 교정한다.
+    Correct the category based on the document title when the LLM's category is inaccurate.
 
-    제목만 체크하는 이유: 태그·본문의 기술 용어(pgvector, 벡터 등)는
-    AI_ML 문서가 아닌 장애 보고서·아키텍처 문서에도 등장할 수 있어
-    과도한 AI_ML 오분류를 유발한다.
+    Why only the title is checked: technical terms in tags/body (pgvector, vector etc.)
+    can also appear in incident reports and architecture documents that are not AI_ML documents,
+    which would cause excessive AI_ML misclassification.
 
-    적용 규칙:
-    1. 제목에 AI_ML 시그널 키워드 → AI_ML 교정 (단, 이미 AI_ML이면 유지)
-    2. llm_category 가 VALID_CATEGORIES 에 없으면 '기타'로 폴백
-    3. 그 외 llm_category 그대로 반환
+    Rules applied:
+    1. AI_ML signal keyword in the title → correct to AI_ML (kept if already AI_ML)
+    2. If llm_category is not in VALID_CATEGORIES, fall back to '기타'
+    3. Otherwise return llm_category as-is
     """
     title_lower = title.lower()
     has_ai_ml_signal = any(kw in title_lower for kw in _AI_ML_TITLE_KEYWORDS)
 
     if has_ai_ml_signal and llm_category != "AI_ML":
         logger.info(
-            "Stage 5: 카테고리 교정 AI_ML (제목 시그널)",
+            "Stage 5: category corrected to AI_ML (title signal)",
             extra={"from": llm_category, "title": title},
         )
         return "AI_ML"
 
     if llm_category not in _cat_defs.VALID_CATEGORIES:
         logger.warning(
-            "Stage 5: 유효하지 않은 카테고리 → '기타' 폴백",
+            "Stage 5: invalid category → falling back to '기타'",
             extra={"category": llm_category, "title": title},
         )
         return "기타"
@@ -363,7 +363,7 @@ def _mock_metadata(markdown: str) -> "DocumentMetadata":
     title = _extract_h1_title(markdown) or "제목 없음"
     return {
         "title": title,
-        "category": "코딩컨벤션",   # Mock은 기존 카테고리 반환 → category_is_new=False
+        "category": "코딩컨벤션",   # Mock returns an existing category → category_is_new=False
         "category_reasoning": "Mock LLM — 코딩컨벤션 카테고리로 기본 반환",
         "category_alternatives": ["아키텍처"],
         "team": None,

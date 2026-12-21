@@ -1,11 +1,11 @@
 """③ check_sufficiency — chunks, pr_context → Command(route)
 
-D3: LLM relevance 판정 후 Command(goto=...) 3갈래.
-  proceed    → judge (청크가 diff에 관련 있음)
-  requery    → retrieve (관련 없음, 재질의 1회 상한 미달)
-  gap_report → compose_comment (관련 없음, 재질의 소진)
+D3: 3-way Command(goto=...) after the LLM relevance decision.
+  proceed    → judge (chunks are relevant to the diff)
+  requery    → retrieve (not relevant, re-query limit of 1 not reached)
+  gap_report → compose_comment (not relevant, re-query used up)
 
-Command 패턴: examples/langgraph_reference.py 예제 B 그대로.
+Command pattern: exactly example B in examples/langgraph_reference.py.
 """
 from __future__ import annotations
 
@@ -87,7 +87,7 @@ def check_sufficiency(
     queries: list[str] = state.get("queries", [])
     requery_count: int = state.get("requery_count", 0)
 
-    # 청크 없으면 바로 분기 결정
+    # Without chunks, decide the branch right away
     if not chunks:
         if requery_count < MAX_REQUERY:
             fallback = [f"{q} 관련 규칙" for q in queries[:SYNONYMS_PER_CONCEPT]]

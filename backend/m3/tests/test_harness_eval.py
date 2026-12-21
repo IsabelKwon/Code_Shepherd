@@ -1,10 +1,10 @@
-"""eval.harness 골든 로더·지표 4종·실행기록(runs) 단위 테스트 — 가짜 review_fn, LLM 호출 없음.
+"""eval.harness golden loader, the 4 metrics and run records (runs) unit tests — fake review_fn, no LLM calls.
 
-지표 정의 (브리프 §4.2):
-- 탐지율: 위반 PR 중 올바른 rule_id 를 violation 으로 잡은 비율
-- 오탐: 정상 PR(expected: [])에 낸 violation 건수
-- 환각률: 인용 검증 실패 건수 / 전체 Finding 인용 수
-- 지침공백 정확도: gap PR 를 gap 으로 보고한 비율
+Metric definitions (brief §4.2):
+- Detection rate: share of violation PRs where the correct rule_id was reported as a violation
+- False positives: number of violations reported on clean PRs (expected: [])
+- Hallucination rate: failed citation checks / total Finding citations
+- Guideline gap accuracy: share of gap PRs reported as gap
 """
 from __future__ import annotations
 
@@ -77,7 +77,7 @@ def _write_pr(golden: Path, pr_id: str, diff: str, label_yaml: str, files: dict[
 
 @pytest.fixture()
 def env(tmp_path: Path):
-    """tmp 코퍼스(규칙 2개) + tmp 골든셋(위반2·정상1·gap1) 환경."""
+    """Environment with a tmp corpus (2 rules) + tmp golden set (2 violations, 1 clean, 1 gap)."""
     corpus = tmp_path / "corpus"
     corpus.mkdir()
     (corpus / "external_api.md").write_text(RULE_API, encoding="utf-8")
@@ -119,7 +119,7 @@ def _gap() -> GapReport:
 
 
 def _review_fn(mapping):
-    """pr_id → ReviewOutput | Exception 매핑으로 만든 가짜 파이프라인."""
+    """Fake pipeline built from a pr_id → ReviewOutput | Exception mapping."""
     def fn(case):
         val = mapping[case.pr_id]
         if isinstance(val, Exception):
@@ -128,7 +128,7 @@ def _review_fn(mapping):
     return fn
 
 
-# ── 골든 로더 ──────────────────────────────────────────────────────────
+# ── golden loader ──────────────────────────────────────────────────────
 
 def test_load_golden_cases(env):
     cases = {c.pr_id: c for c in env["cases"]}
@@ -136,16 +136,16 @@ def test_load_golden_cases(env):
     assert cases["pr_001"].category == "violation"
     assert cases["pr_002"].category == "normal"
     assert cases["pr_003"].category == "gap"
-    # file_paths 는 diff 의 '+++ b/...' 에서 파싱
+    # file_paths is parsed from '+++ b/...' in the diff
     assert cases["pr_001"].file_paths == ["app/api.py"]
-    # files/ 전문 로드 (repo_meta 로 전달될 재료)
+    # Loads the full text in files/ (material passed as repo_meta)
     assert "app/api.py" in cases["pr_001"].files
 
 
-# ── 지표 4종 ──────────────────────────────────────────────────────────
+# ── the 4 metrics ─────────────────────────────────────────────────────
 
 def test_detection_hit_and_miss(env):
-    # pr_001: 정답 rule 적중 / pr_004: 다른(실존) rule 만 지적 → 탐지 실패
+    # pr_001: correct rule hit / pr_004: only another (existing) rule reported → detection failure
     results = run_cases(env["cases"], env["corpus_idx"], _review_fn({
         "pr_001": _out([_finding()]),
         "pr_002": _out(),
@@ -166,7 +166,7 @@ def test_false_positive_counted_on_normal_pr(env):
     results = run_cases(env["cases"], env["corpus_idx"], _review_fn({
         "pr_001": _out([_finding()]),
         "pr_002": _out([_finding(quote="동기 requests 호출을 금지한다",
-                                 evidence=("resp = requests.get(url)",))]),  # 정상 PR에 violation → 오탐
+                                 evidence=("resp = requests.get(url)",))]),  # Violation on a clean PR → false positive
         "pr_003": _out(gap=_gap()),
         "pr_004": _out([_finding()]),
     }))
@@ -176,7 +176,7 @@ def test_false_positive_counted_on_normal_pr(env):
 
 
 def test_gap_accuracy_and_false_gap(env):
-    # pr_003(gap)을 gap 으로 보고 → 적중. pr_002(정상)에 gap 보고 → 해당 PR fail.
+    # pr_003 (gap) reported as gap → hit. gap reported on pr_002 (clean) → that PR fails.
     results = run_cases(env["cases"], env["corpus_idx"], _review_fn({
         "pr_001": _out([_finding()]),
         "pr_002": _out(gap=_gap()),
@@ -191,7 +191,7 @@ def test_gap_accuracy_and_false_gap(env):
 
 
 def test_hallucination_rate(env):
-    # pr_001 에 인용 2건 — 1건은 날조 인용문 → 환각 1/2, PR fail
+    # 2 citations in pr_001 — 1 is a fabricated quote → hallucination 1/2, PR fails
     results = run_cases(env["cases"], env["corpus_idx"], _review_fn({
         "pr_001": _out([
             _finding(),
@@ -203,12 +203,12 @@ def test_hallucination_rate(env):
     }))
     m = compute_metrics(results)
     assert m["hallucination"]["bad"] == 1
-    assert m["hallucination"]["checked"] == 3  # pr_001 2건 + pr_004 1건 (전 PR Finding 합)
+    assert m["hallucination"]["checked"] == 3  # 2 in pr_001 + 1 in pr_004 (sum of Findings over all PRs)
     assert {r["pr_id"]: r["pass"] for r in results}["pr_001"] is False
 
 
 def test_extra_violation_detected_but_not_pass(env):
-    # 정답 rule 적중 + 기대에 없는 rule 추가 지적 → 탐지율엔 hit, PASS 는 fail
+    # Correct rule hit + an extra rule that was not expected → a hit for the detection rate, but PASS fails
     results = run_cases(env["cases"], env["corpus_idx"], _review_fn({
         "pr_001": _out([
             _finding(),
@@ -237,11 +237,11 @@ def test_pipeline_error_marked_failed(env):
     assert by_id["pr_001"]["status"] == "error"
     assert by_id["pr_001"]["pass"] is False
     m = compute_metrics(results)
-    assert m["detection"] == {"hit": 1, "total": 2}  # 에러 PR 는 탐지 실패로 집계
+    assert m["detection"] == {"hit": 1, "total": 2}  # A PR with an error counts as a detection failure
     assert m["errors"] == 1
 
 
-# ── 실행 기록(runs) + --failed 선택 ────────────────────────────────────
+# ── run records (runs) + --failed selection ────────────────────────────
 
 def test_save_run_then_failed_selection_and_merge(env, tmp_path):
     runs = tmp_path / "runs"
@@ -251,14 +251,14 @@ def test_save_run_then_failed_selection_and_merge(env, tmp_path):
         "pr_003": _out(gap=_gap()),
         "pr_004": _out([_finding()]),
     }
-    # 1) 전체 실행 — pr_004 만 실패(탐지 누락)
+    # 1) Full run — only pr_004 fails (missed detection)
     first = dict(ok, pr_004=_out())
     results = run_cases(env["cases"], env["corpus_idx"], _review_fn(first))
     save_run(results, runs)
     assert load_failed_ids(runs) == ["pr_004"]
     assert (runs / "latest.json").exists()
 
-    # 2) 부분 재실행(--failed 흐름) — pr_004 수정 후 통과 → latest 에 병합
+    # 2) Partial re-run (--failed flow) — pr_004 passes after the fix → merged into latest
     retry_cases = [c for c in env["cases"] if c.pr_id == "pr_004"]
     retry = run_cases(retry_cases, env["corpus_idx"], _review_fn(ok))
     save_run(retry, runs, partial=True)
@@ -269,7 +269,7 @@ def test_save_run_then_failed_selection_and_merge(env, tmp_path):
     assert latest["metrics"]["detection"] == {"hit": 2, "total": 2}
 
 
-# ── 리포트 ─────────────────────────────────────────────────────────────
+# ── report ─────────────────────────────────────────────────────────────
 
 def test_render_report_smoke(env):
     results = run_cases(env["cases"], env["corpus_idx"], _review_fn({

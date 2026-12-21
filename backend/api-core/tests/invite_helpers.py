@@ -1,4 +1,4 @@
-"""팀 초대 플로우 테스트 헬퍼."""
+"""Test helpers for the team invitation flow."""
 
 from __future__ import annotations
 

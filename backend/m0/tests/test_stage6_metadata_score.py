@@ -1,15 +1,15 @@
 """
-TDD Cycle 6: stage6_store — metadata_score DB 저장
+TDD Cycle 6: stage6_store — save metadata_score to the DB
 
-문제:
-  - DocPipelineState.metadata_score (Stage 5b 출력)가 documents 테이블에 저장되지 않음
-  - _save_document() INSERT에 metadata_score 파라미터 없음
-  - Document ORM 모델에 metadata_score 컬럼 없음
+Problem:
+  - DocPipelineState.metadata_score (Stage 5b output) is not saved to the documents table
+  - the _save_document() INSERT has no metadata_score parameter
+  - the Document ORM model has no metadata_score column
 
-목표:
-  - _save_document() SQL에 metadata_score 포함
-  - Document ORM 모델에 metadata_score: Float, nullable=True 추가
-  - Alembic 마이그레이션 009 생성
+Goal:
+  - include metadata_score in the _save_document() SQL
+  - add metadata_score: Float, nullable=True to the Document ORM model
+  - create Alembic migration 009
 """
 
 from __future__ import annotations
@@ -43,7 +43,7 @@ def _make_base_state(metadata_score: float | None = None) -> dict:
 
 
 def _make_mock_session() -> tuple[AsyncMock, list[dict]]:
-    """AsyncSession mock과 실행된 파라미터를 수집하는 리스트를 반환한다."""
+    """Returns an AsyncSession mock and a list that collects the executed parameters."""
     captured: list[dict] = []
     session = AsyncMock()
 
@@ -59,10 +59,10 @@ def _make_mock_session() -> tuple[AsyncMock, list[dict]]:
 
 
 class TestSaveDocumentMetadataScore:
-    """`_save_document()` 함수가 metadata_score를 SQL 파라미터에 포함하는지 검증."""
+    """Checks that `_save_document()` includes metadata_score in the SQL parameters."""
 
     async def test_metadata_score_in_sql_params(self):
-        """state['metadata_score'] = 0.85 → SQL 파라미터에 metadata_score = 0.85 포함."""
+        """state['metadata_score'] = 0.85 → SQL parameters include metadata_score = 0.85."""
         from app.pipeline.stage6_store import _save_document
 
         session, captured = _make_mock_session()
@@ -70,20 +70,20 @@ class TestSaveDocumentMetadataScore:
 
         await _save_document(session, state, "markdown/path.md", "original/path.md")
 
-        assert captured, "_save_document()가 session.execute를 호출하지 않음"
+        assert captured, "_save_document() does not call session.execute"
         params = captured[0]
         assert "metadata_score" in params, (
-            f"SQL 파라미터에 'metadata_score'가 없음. 실제 키: {list(params.keys())}"
+            f"no 'metadata_score' in the SQL parameters. Actual keys: {list(params.keys())}"
         )
         assert params["metadata_score"] == pytest.approx(0.85)
 
     async def test_none_metadata_score_passed_as_null(self):
-        """state에 metadata_score가 없으면 NULL (None)로 저장해야 한다."""
+        """Must be saved as NULL (None) when state has no metadata_score."""
         from app.pipeline.stage6_store import _save_document
 
         session, captured = _make_mock_session()
         state = _make_base_state(metadata_score=None)
-        # state에서 metadata_score 키를 아예 제거
+        # Remove the metadata_score key from state entirely
         del state["metadata_score"]
 
         await _save_document(session, state, "markdown/path.md", "original/path.md")
@@ -93,7 +93,7 @@ class TestSaveDocumentMetadataScore:
         assert params["metadata_score"] is None
 
     async def test_zero_metadata_score_preserved(self):
-        """metadata_score = 0.0도 None이 아니라 0.0으로 저장되어야 한다."""
+        """metadata_score = 0.0 must also be saved as 0.0, not None."""
         from app.pipeline.stage6_store import _save_document
 
         session, captured = _make_mock_session()
@@ -106,46 +106,46 @@ class TestSaveDocumentMetadataScore:
 
 
 class TestDocumentOrmHasMetadataScore:
-    """Document ORM 모델에 metadata_score 컬럼이 있는지 검증."""
+    """Checks that the Document ORM model has a metadata_score column."""
 
     def test_document_orm_has_metadata_score_attribute(self):
-        """Document 클래스가 metadata_score 속성을 가져야 한다."""
+        """The Document class must have a metadata_score attribute."""
         from app.models import Document
 
         assert hasattr(Document, "metadata_score"), (
-            "Document ORM 모델에 'metadata_score' 컬럼이 없음 — app/models.py 수정 필요"
+            "the Document ORM model has no 'metadata_score' column — app/models.py needs a fix"
         )
 
     def test_document_orm_metadata_score_is_nullable(self):
-        """metadata_score 컬럼은 nullable=True여야 한다 (기존 문서 호환성)."""
+        """The metadata_score column must be nullable=True (compatibility with existing documents)."""
         from app.models import Document
         import sqlalchemy as sa
 
         col = Document.__table__.c.get("metadata_score")
-        assert col is not None, "metadata_score 컬럼을 테이블에서 찾을 수 없음"
-        assert col.nullable is True, f"metadata_score.nullable = {col.nullable} (True여야 함)"
+        assert col is not None, "metadata_score column not found in the table"
+        assert col.nullable is True, f"metadata_score.nullable = {col.nullable} (must be True)"
 
 
 class TestAlembicMigration009:
-    """Alembic 마이그레이션 009이 존재하고 metadata_score를 추가하는지 검증."""
+    """Checks that Alembic migration 009 exists and adds metadata_score."""
 
     def test_migration_file_exists(self):
-        """009_add_metadata_score_to_documents.py 파일이 존재해야 한다."""
+        """The file 009_add_metadata_score_to_documents.py must exist."""
         from pathlib import Path
         migration_path = Path(__file__).parent.parent / "alembic" / "versions" / "009_add_metadata_score_to_documents.py"
         assert migration_path.exists(), (
-            f"마이그레이션 파일 없음: {migration_path}\n"
-            "Alembic 마이그레이션 009을 생성해야 함"
+            f"migration file not found: {migration_path}\n"
+            "Alembic migration 009 must be created"
         )
 
     def test_migration_adds_metadata_score_column(self):
-        """마이그레이션이 'metadata_score' 컬럼을 추가하는 내용을 포함해야 한다."""
+        """The migration must contain the addition of the 'metadata_score' column."""
         from pathlib import Path
         migration_path = Path(__file__).parent.parent / "alembic" / "versions" / "009_add_metadata_score_to_documents.py"
         if not migration_path.exists():
-            return  # 위 테스트에서 이미 실패
+            return  # Already failed in the test above
         content = migration_path.read_text(encoding="utf-8")
-        assert "metadata_score" in content, "마이그레이션 파일에 'metadata_score' 없음"
+        assert "metadata_score" in content, "no 'metadata_score' in the migration file"
 
 
 import pytest

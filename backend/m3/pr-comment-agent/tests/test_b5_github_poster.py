@@ -1,4 +1,4 @@
-"""B5: github_poster.py — GitHub PR 코멘트 등록 또는 dry-run."""
+"""B5: github_poster.py — posts a GitHub PR comment or does a dry run."""
 from __future__ import annotations
 
 import os
@@ -14,11 +14,11 @@ PR_URL = "https://github.com/acme/myrepo/pull/42"
 COMMENT = "## 🤖 자동 리뷰\n\n테스트 코멘트입니다."
 
 
-# ── URL 파싱 ──────────────────────────────────────────────────────────────────
+# ── URL parsing ───────────────────────────────────────────────────────────────
 
 class TestParsePrUrl:
     def test_valid_url_parsed(self):
-        """표준 GitHub PR URL → (owner, repo, pr_num) 추출."""
+        """Standard GitHub PR URL → extracts (owner, repo, pr_num)."""
         from github_poster import _parse_pr_url
         owner, repo, pr_num = _parse_pr_url(PR_URL)
         assert owner == "acme"
@@ -26,43 +26,43 @@ class TestParsePrUrl:
         assert pr_num == 42
 
     def test_invalid_url_raises(self):
-        """잘못된 URL → ValueError."""
+        """Invalid URL → ValueError."""
         from github_poster import _parse_pr_url
         with pytest.raises(ValueError, match="Invalid PR URL"):
             _parse_pr_url("https://example.com/not-a-pr")
 
 
-# ── 빈/공백 코멘트 → 건너뜀 ──────────────────────────────────────────────────
+# ── empty/blank comment → skipped ─────────────────────────────────────────────
 
 class TestEmptyComment:
     def test_empty_string_skipped(self):
-        """빈 문자열 → 등록 시도 없이 skipped 반환."""
+        """Empty string → returns skipped without trying to post."""
         result = post_comment(PR_URL, "")
         assert result["mode"] == "skipped"
 
     def test_whitespace_only_skipped(self):
-        """공백만 있는 코멘트 → skipped."""
+        """Whitespace-only comment → skipped."""
         result = post_comment(PR_URL, "   \n  ")
         assert result["mode"] == "skipped"
 
     def test_skipped_does_not_call_github(self):
-        """skipped 시 GitHub API 호출 없음."""
+        """No GitHub API call when skipped."""
         with patch.object(github_poster, "_post_to_github") as mock_post:
             post_comment(PR_URL, "")
             mock_post.assert_not_called()
 
     def test_skipped_does_not_create_dry_run_file(self):
-        """skipped 시 dry-run 파일도 생성 안 함."""
+        """No dry-run file is created when skipped either."""
         with patch.object(github_poster, "_dry_run") as mock_dry:
             post_comment(PR_URL, "")
             mock_dry.assert_not_called()
 
 
-# ── 토큰 있음 → GitHub API 호출 ───────────────────────────────────────────────
+# ── with a token → calls the GitHub API ───────────────────────────────────────
 
 class TestTokenPresent:
     def test_routes_to_github_when_token_set(self):
-        """GITHUB_TOKEN 있음 → _post_to_github 호출."""
+        """With GITHUB_TOKEN → calls _post_to_github."""
         with patch.dict(os.environ, {"GITHUB_TOKEN": "ghp_test"}):
             with patch.object(
                 github_poster,
@@ -75,7 +75,7 @@ class TestTokenPresent:
                 assert result["comment_id"] == 99
 
     def test_post_to_github_sends_correct_request(self):
-        """_post_to_github가 GitHub API에 올바른 요청 전송."""
+        """_post_to_github sends the correct request to the GitHub API."""
         mock_response = MagicMock()
         mock_response.status_code = 201
         mock_response.ok = True
@@ -87,17 +87,17 @@ class TestTokenPresent:
 
             mock_req.assert_called_once()
             call_kwargs = mock_req.call_args
-            # URL 확인
+            # Check the URL
             assert "acme/myrepo" in call_kwargs[0][0]
             assert "42" in call_kwargs[0][0]
-            # body 확인
+            # Check the body
             assert call_kwargs[1]["json"]["body"] == COMMENT
-            # 결과 확인
+            # Check the result
             assert result["mode"] == "github"
             assert result["comment_id"] == 777
 
     def test_401_raises_clear_error(self):
-        """401 응답 → GithubPosterError with '401' in message."""
+        """401 response → GithubPosterError with '401' in message."""
         mock_response = MagicMock()
         mock_response.status_code = 401
         mock_response.ok = False
@@ -109,7 +109,7 @@ class TestTokenPresent:
             assert "401" in str(exc_info.value)
 
     def test_other_http_error_raises(self):
-        """500 같은 다른 오류도 GithubPosterError 발생."""
+        """Other errors such as 500 also raise GithubPosterError."""
         mock_response = MagicMock()
         mock_response.status_code = 500
         mock_response.ok = False
@@ -121,12 +121,12 @@ class TestTokenPresent:
                 _post_to_github("acme", "myrepo", 42, COMMENT, "token")
 
 
-# ── 토큰 없음 → dry-run ───────────────────────────────────────────────────────
+# ── without a token → dry run ─────────────────────────────────────────────────
 
 class TestNoToken:
     def test_routes_to_dry_run_when_no_token(self):
-        """GITHUB_TOKEN 없음 → _dry_run 호출."""
-        # GITHUB_TOKEN 제거
+        """Without GITHUB_TOKEN → calls _dry_run."""
+        # Remove GITHUB_TOKEN
         env_backup = os.environ.pop("GITHUB_TOKEN", None)
         try:
             with patch.object(
@@ -142,7 +142,7 @@ class TestNoToken:
                 os.environ["GITHUB_TOKEN"] = env_backup
 
     def test_dry_run_creates_file(self, tmp_path, monkeypatch):
-        """_dry_run → .dry_run_comments/PR-{n}.md 파일 생성."""
+        """_dry_run → creates .dry_run_comments/PR-{n}.md."""
         monkeypatch.chdir(tmp_path)
         from github_poster import _dry_run
 
@@ -154,7 +154,7 @@ class TestNoToken:
         assert created_path.read_text(encoding="utf-8") == COMMENT
 
     def test_dry_run_filename_includes_pr_number(self, tmp_path, monkeypatch):
-        """dry-run 파일명에 PR 번호 포함."""
+        """The dry-run file name includes the PR number."""
         monkeypatch.chdir(tmp_path)
         from github_poster import _dry_run
 
@@ -162,7 +162,7 @@ class TestNoToken:
         assert "PR-99" in result["path"]
 
     def test_dry_run_directory_created(self, tmp_path, monkeypatch):
-        """dry-run 시 .dry_run_comments 디렉토리 자동 생성."""
+        """A dry run creates the .dry_run_comments directory automatically."""
         monkeypatch.chdir(tmp_path)
         from github_poster import _dry_run
 

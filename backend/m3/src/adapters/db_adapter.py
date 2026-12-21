@@ -1,11 +1,11 @@
-"""review_issue DB 어댑터 — GCP Cloud SQL (PostgreSQL) 또는 SQLite mock.
+"""review_issue DB adapter — GCP Cloud SQL (PostgreSQL) or SQLite mock.
 
-ENABLE_DB_WRITE=true 일 때만 INSERT 실행 (기본 false — eval·개발 중 INSERT 금지).
-연결 우선순위: DB_HOST/PORT/NAME/USER/PASSWORD > POSTGRES_URL
-그 외 → SQLite mock (tests/.dev3_mock.db).
+INSERTs only when ENABLE_DB_WRITE=true (default false — no INSERTs during eval/development).
+Connection priority: DB_HOST/PORT/NAME/USER/PASSWORD > POSTGRES_URL
+Otherwise → SQLite mock (tests/.dev3_mock.db).
 
-INSERT 실패해도 파이프라인 중단 금지 — 로깅 후 continue.
-키 값을 로그에 절대 출력하지 않는다.
+An INSERT failure must not stop the pipeline — log and continue.
+Never print key values to the log.
 """
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ log = logging.getLogger(__name__)
 
 _MOCK_DB_PATH = Path(__file__).parent.parent.parent / "tests" / ".dev3_mock.db"
 
-# ── 설정 ────────────────────────────────────────────────────────────────────
+# ── settings ────────────────────────────────────────────────────────────────
 
 _SEVERITY_MAP: dict[str, str] = {
     "Major": "medium",
@@ -30,7 +30,7 @@ _SEVERITY_MAP: dict[str, str] = {
     "Critical": "critical",
 }
 
-# (keyword(한글), sub_category(영문 이슈명)) — 팀 표준 형식
+# (keyword (Korean), sub_category (English issue name)) — team standard format
 _RULE_MAP: dict[str, tuple[str, str]] = {
     "CONV-API-001": ("동기 HTTP 호출",       "Async Sync HTTP Call - Event Loop Blocking"),
     "CONV-TIME-002": ("타임존 불일치",        "Timezone Mismatch - Non-Standard Datetime"),
@@ -86,15 +86,15 @@ CREATE TABLE IF NOT EXISTS review_issue (
 );
 """
 
-# diff에서 def 추출용 패턴
+# Pattern for extracting def from the diff
 _DEF_RE = re.compile(r"^[+ ]?\s*(?:async\s+)?def\s+(\w+)\s*\(")
 _HUNK_DEF_RE = re.compile(r"^@@.*?@@\s+(?:async\s+)?def\s+(\w+)")
 
 
-# ── 연결 ─────────────────────────────────────────────────────────────────────
+# ── connection ───────────────────────────────────────────────────────────────
 
 def _pg_dsn_kwargs() -> dict | None:
-    """DB_HOST 기반 DSN 우선, 없으면 POSTGRES_URL 시도. 실패하면 None."""
+    """DSN based on DB_HOST first, then tries POSTGRES_URL. None on failure."""
     host = os.getenv("DB_HOST", "")
     if host:
         return {
@@ -112,7 +112,7 @@ def _pg_dsn_kwargs() -> dict | None:
 
 
 def check_pg_connection() -> tuple[bool, str]:
-    """DB 연결 유효성 + SELECT 1 테스트. (값을 로그에 출력하지 않는다.)"""
+    """DB connection check + SELECT 1 test. (Does not print values to the log.)"""
     kwargs = _pg_dsn_kwargs()
     if kwargs is None:
         return False, "DB connection not configured (set DB_HOST or valid POSTGRES_URL)"
@@ -134,10 +134,10 @@ def _is_real_db_available() -> bool:
     return ok
 
 
-# ── 코드 추출 헬퍼 ────────────────────────────────────────────────────────────
+# ── code extraction helpers ───────────────────────────────────────────────────
 
 def _code_snippet(evidence_lines: list[str]) -> str:
-    """evidence_lines에서 +/- 접두 제거 → 순수 코드."""
+    """Removes the +/- prefix from evidence_lines → plain code."""
     return "\n".join(
         line[1:] if line and line[0] in "+-" else line
         for line in evidence_lines
@@ -145,8 +145,8 @@ def _code_snippet(evidence_lines: list[str]) -> str:
 
 
 def _name_of_function(evidence_lines: list[str], diff: str = "") -> str | None:
-    """위반 라인이 속한 함수명 추출. evidence → diff 컨텍스트 순으로 시도."""
-    # 1. evidence_lines에 직접 def 선언이 있는 경우 (새로 추가된 함수)
+    """Extracts the name of the function the violating line belongs to. Tries evidence, then the diff context."""
+    # 1. evidence_lines contains the def declaration directly (newly added function)
     for line in evidence_lines:
         m = _DEF_RE.match(line)
         if m:
@@ -155,7 +155,7 @@ def _name_of_function(evidence_lines: list[str], diff: str = "") -> str | None:
     if not diff:
         return None
 
-    # 2. diff 전체 스캔: 첫 번째 evidence 라인 직전의 마지막 def
+    # 2. Scan the whole diff: the last def just before the first evidence line
     evidence_set = set(evidence_lines)
     last_def: str | None = None
     for line in diff.splitlines():
@@ -173,7 +173,7 @@ def _name_of_function(evidence_lines: list[str], diff: str = "") -> str | None:
     return last_def
 
 
-# ── 행 값 빌더 ───────────────────────────────────────────────────────────────
+# ── row value builder ────────────────────────────────────────────────────────
 
 def _build_row(finding: Finding, pr_number: int, repository: str,
                github_id: str | None, diff: str = "") -> dict:
@@ -239,7 +239,7 @@ def _pg_insert(row: dict, pr_number: int, repository: str) -> None:
     conn = psycopg2.connect(connect_timeout=10, **kwargs)
     try:
         with conn.cursor() as cur:
-            # 1. pull_request_id + user_id: pull_requests 서브쿼리
+            # 1. pull_request_id + user_id: pull_requests subquery
             cur.execute(
                 "SELECT id, user_id FROM pull_requests "
                 "WHERE github_pr_number = %s AND repository_full_name = %s LIMIT 1",
@@ -249,7 +249,7 @@ def _pg_insert(row: dict, pr_number: int, repository: str) -> None:
             pull_request_id = str(pr_row[0]) if pr_row else None
             user_id = str(pr_row[1]) if pr_row else None
 
-            # 2. user_id 없으면 github_id → users 테이블로 보완
+            # 2. If there is no user_id, fill it in from github_id → users table
             if user_id is None and row.get("github_id"):
                 cur.execute(
                     "SELECT user_id FROM users WHERE github_id = %s LIMIT 1",
@@ -277,11 +277,11 @@ def _pg_insert(row: dict, pr_number: int, repository: str) -> None:
         conn.close()
 
 
-# ── 공개 API ─────────────────────────────────────────────────────────────────
+# ── public API ───────────────────────────────────────────────────────────────
 
 def _clear_existing_issues(pr_number: int, repository: str,
                            use_real: bool, mock_db_path: Path | None) -> None:
-    """동일 PR의 기존 review_issue 행 삭제 — 재심사 시 중복 방지."""
+    """Deletes existing review_issue rows of the same PR — prevents duplicates on re-review."""
     try:
         if use_real:
             import psycopg2  # noqa: PLC0415
@@ -323,9 +323,9 @@ def insert_review_issues(
     diff: str = "",
     _mock_db_path: Path | None = None,
 ) -> None:
-    """violation findings → review_issue INSERT. ENABLE_DB_WRITE=false면 no-op.
+    """violation findings → review_issue INSERT. No-op if ENABLE_DB_WRITE=false.
 
-    INSERT 실패해도 파이프라인 중단 금지 (예외 삼킴, 로그만).
+    An INSERT failure must not stop the pipeline (exception swallowed, log only).
     """
     if os.getenv("ENABLE_DB_WRITE", "false").lower() != "true":
         return
@@ -343,6 +343,6 @@ def insert_review_issues(
                 _mock_insert(row, pr_number, repository, _mock_db_path)
             log.info("db_adapter: inserted rule_id=%s pr=%s repo=%s",
                      finding.rule_id, pr_number, repository)
-        except Exception as exc:  # noqa: BLE001 — INSERT 실패 시 파이프라인 계속
+        except Exception as exc:  # noqa: BLE001 — the pipeline continues if the INSERT fails
             log.warning("db_adapter: insert failed rule_id=%s: %s",
                         finding.rule_id, type(exc).__name__)

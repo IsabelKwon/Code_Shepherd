@@ -1,8 +1,8 @@
-"""시간복잡도 탐지 — 중첩 루프 깊이 분석 (PERF-001).
+"""Time complexity detection — nested loop depth analysis (PERF-001).
 
 depth 2 → Minor (O(n²))
 depth 3+ → Major (O(n³)+)
-comprehension은 단일 루프로 간주 → 중첩 깊이에 불포함 (PRD §5.4)
+A comprehension counts as a single loop → not included in the nesting depth (PRD §5.4)
 """
 from __future__ import annotations
 
@@ -59,7 +59,7 @@ def _detect_in_source(source: str, rel_path: str) -> list[Issue]:
     except SyntaxError:
         return []
 
-    # 기준값 정본: DB(convention_policies) → 없으면 하드코딩 fallback.
+    # Source of truth for criteria: DB (convention_policies) → hardcoded fallback if missing.
     rules = complexity_rules()
     major_depth = rules["major_depth"]
     minor_depth = rules["minor_depth"]

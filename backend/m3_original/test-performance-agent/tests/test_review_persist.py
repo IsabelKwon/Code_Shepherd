@@ -1,9 +1,9 @@
-"""persist.save_review / get_review — m3 /review 결과 저장·조회 TDD.
+"""persist.save_review / get_review — TDD for saving/fetching m3 /review results.
 
-로컬 SQLite(DB_PATH)를 임시 파일로 격리해 검증한다.
-- 저장 후 (owner, repo, pr_number) 키로 {verdict, comment, issues} 복원.
-- 같은 키 재저장 → UPSERT(덮어쓰기).
-- 없는 키 조회 → None(빈 결과).
+Isolates the local SQLite (DB_PATH) in a temporary file.
+- after saving, restores {verdict, comment, issues} by the key (owner, repo, pr_number).
+- saving the same key again → UPSERT (overwrite).
+- fetching a missing key → None (empty result).
 """
 from __future__ import annotations
 
@@ -46,7 +46,7 @@ class TestReviewPersist:
         p.save_review("octocat", "hello", 5, "lgtm", "v2", [{"rule_id": "X"}])
 
         got = p.get_review("octocat", "hello", 5)
-        assert got["verdict"] == "lgtm"      # 최신 값으로 덮어씀
+        assert got["verdict"] == "lgtm"      # Overwritten with the latest value
         assert got["comment"] == "v2"
         assert got["issues"] == [{"rule_id": "X"}]
 

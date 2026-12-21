@@ -1,7 +1,7 @@
-"""curriculum_plan에 ragas_reason 컬럼 추가 (T12 — RAGAS 평가 실패 원인 기록, D14)
+"""Add the ragas_reason column to curriculum_plan (T12 — records why the RAGAS evaluation failed, D14)
 
-RAGAS 평가가 통과하지 못했을 때의 마지막 시도 실패 원인을 기록한다.
-"low_faithfulness" | "low_relevancy" | null(통과 또는 RAGAS 미실행)
+Records the failure reason of the last attempt when the RAGAS evaluation did not pass.
+"low_faithfulness" | "low_relevancy" | null (passed, or RAGAS not run)
 
 Revision ID: 0003
 Revises: 0002

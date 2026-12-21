@@ -20,10 +20,10 @@ class CurriculumPlan(Base):
     status: Mapped[str] = mapped_column(Text, nullable=False, server_default="pending")
     llm_fallback: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="false")
     error_message: Mapped[Optional[str]] = mapped_column(Text)
-    card_content: Mapped[Optional[dict[str, Any]]] = mapped_column(JSONB)  # status=completed일 때 채워짐
-    completed_at: Mapped[Optional[datetime]] = mapped_column()  # 사용자가 카드를 학습 완료한 시각 (POST /api/complete, D11) — status='completed'(카드 생성 성공)와 무관한 별개 개념
-    ragas_reason: Mapped[Optional[str]] = mapped_column(Text)  # RAGAS 평가 마지막 시도의 실패 원인 — "low_faithfulness" | "low_relevancy" | "ragas_timeout" | None (T12)
-    curator_instruction: Mapped[Optional[dict[str, Any]]] = mapped_column(JSONB)  # 카드 생성에 사용된 마지막 Curator 지시 (D22, T16)
-    attempt_count: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")  # build_card 시도 횟수 (T16)
+    card_content: Mapped[Optional[dict[str, Any]]] = mapped_column(JSONB)  # Filled when status=completed
+    completed_at: Mapped[Optional[datetime]] = mapped_column()  # When the user finished studying the card (POST /api/complete, D11) — unrelated to status='completed' (card generation succeeded)
+    ragas_reason: Mapped[Optional[str]] = mapped_column(Text)  # Failure reason of the last RAGAS evaluation attempt — "low_faithfulness" | "low_relevancy" | "ragas_timeout" | None (T12)
+    curator_instruction: Mapped[Optional[dict[str, Any]]] = mapped_column(JSONB)  # Last Curator instruction used to generate the card (D22, T16)
+    attempt_count: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")  # Number of build_card attempts (T16)
     created_at: Mapped[datetime] = mapped_column(nullable=False, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(nullable=False, server_default=func.now(), onupdate=func.now())

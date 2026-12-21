@@ -1,9 +1,9 @@
-"""B3 — rag/load_conventions.py TDD (문서 → 청크 → embed → INSERT).
+"""B3 — rag/load_conventions.py TDD (documents → chunks → embed → INSERT).
 
-고립: embed·conn 둘 다 Mock. 절대규칙(위험 1) 검증 = 기본 임베더가
-공유 embedder.embed 인지 확인.
+Isolated: both embed and conn are mocked. Absolute rule (risk 1) check = the default embedder
+must be the shared embedder.embed.
 
-+ load_from_dir: conventions/*.md → records → embed_and_store 얇은 래퍼.
++ load_from_dir: thin wrapper, conventions/*.md → records → embed_and_store.
 """
 from rag import load_conventions
 
@@ -34,7 +34,7 @@ def _inserts(conn):
     return [(s, p) for (s, p) in conn.log if "INSERT INTO convention_embeddings" in s]
 
 
-# ─── 1) 문단 청크별로 INSERT, 임베딩은 배치 1회 ───────────────────────────────
+# ─── 1) INSERT per paragraph chunk, embedding in one batch ────────────────────
 def test_embed_and_store_inserts_chunk_rows():
     calls = {"embed": 0}
 
@@ -47,12 +47,12 @@ def test_embed_and_store_inserts_chunk_rows():
                 "content": "문단1 내용\n\n문단2 내용"}]
     n = load_conventions.embed_and_store(records, conn, embed=fake_embed)
 
-    assert n == 2                       # 청크 2개
-    assert len(_inserts(conn)) == 2     # INSERT 2번
-    assert calls["embed"] == 1          # 임베딩은 배치로 1회
+    assert n == 2                       # 2 chunks
+    assert len(_inserts(conn)) == 2     # 2 INSERTs
+    assert calls["embed"] == 1          # Embedded once as a batch
 
 
-# ─── 2) INSERT 파라미터에 제목·내용·벡터가 들어간다 ──────────────────────────
+# ─── 2) the INSERT parameters contain the title, content and vector ───────────
 def test_insert_params_carry_fields():
     conn = _FakeConn()
     records = [{"doc_title": "복잡도", "source_url": "u", "content": "한 청크"}]
@@ -64,7 +64,7 @@ def test_insert_params_carry_fields():
     assert params[2] == "한 청크"       # content
 
 
-# ─── 3) 빈 내용 → INSERT·임베딩 없음, 0 반환 ──────────────────────────────────
+# ─── 3) empty content → no INSERT or embedding, returns 0 ─────────────────────
 def test_empty_content_no_insert():
     conn = _FakeConn()
     calls = {"embed": 0}
@@ -76,7 +76,7 @@ def test_empty_content_no_insert():
     assert calls["embed"] == 0
 
 
-# ─── 4) 절대규칙: 기본 임베더 = 공유 embedder.embed ───────────────────────────
+# ─── 4) absolute rule: default embedder = shared embedder.embed ───────────────
 def test_default_embedder_is_shared_embed(monkeypatch):
     from rag import embedder
     used = {"n": 0}
@@ -87,13 +87,13 @@ def test_default_embedder_is_shared_embed(monkeypatch):
 
     monkeypatch.setattr(embedder, "embed", spy)
     conn = _FakeConn()
-    # embed 인자 생략 → 내부에서 embedder.embed 사용해야
+    # embed argument omitted → must use embedder.embed internally
     load_conventions.embed_and_store(
         [{"doc_title": "t", "source_url": "", "content": "c"}], conn)
     assert used["n"] == 1
 
 
-# ─── 5) load_from_dir: .md 읽어 청크별 INSERT (.txt 무시) ─────────────────────
+# ─── 5) load_from_dir: reads .md and INSERTs per chunk (ignores .txt) ─────────
 def test_load_from_dir_reads_md_and_inserts(tmp_path):
     (tmp_path / "a.md").write_text("# 제목A\n\n본문1\n\n본문2", encoding="utf-8")
     (tmp_path / "b.md").write_text("# 제목B\n\n본문", encoding="utf-8")
@@ -101,12 +101,12 @@ def test_load_from_dir_reads_md_and_inserts(tmp_path):
     conn = _FakeConn()
     n = load_conventions.load_from_dir(
         str(tmp_path), conn, embed=lambda t: [[0.1] * 1024 for _ in t])
-    # 빈 줄 기준 청크: a.md=[H1,본문1,본문2]=3, b.md=[H1,본문]=2 → 5. .txt 제외.
+    # Chunks by blank line: a.md=[H1,body1,body2]=3, b.md=[H1,body]=2 → 5. .txt excluded.
     assert n == 5
     assert len(_inserts(conn)) == 5
 
 
-# ─── 6) doc_title은 첫 H1(# ...)에서 추출 ─────────────────────────────────────
+# ─── 6) doc_title is extracted from the first H1 (# ...) ──────────────────────
 def test_doc_title_from_h1(tmp_path):
     (tmp_path / "x.md").write_text("# 커버리지 가이드\n\n내용", encoding="utf-8")
     conn = _FakeConn()
@@ -116,7 +116,7 @@ def test_doc_title_from_h1(tmp_path):
     assert params[0] == "커버리지 가이드"
 
 
-# ─── 7) load_from_dir도 기본 공유 임베더 사용(절대규칙) ──────────────────────
+# ─── 7) load_from_dir also uses the default shared embedder (absolute rule) ───
 def test_load_from_dir_uses_shared_embedder(tmp_path, monkeypatch):
     from rag import embedder
     used = {"n": 0}

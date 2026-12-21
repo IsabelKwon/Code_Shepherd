@@ -1,5 +1,5 @@
-# Dev3 코드리뷰 에이전트 — make eval / make reindex / make demo (브리프 §5.1)
-# Windows에 make 없으면 동일 타깃의 .\make.bat 사용 (CLAUDE.md 참고)
+# Dev3 code review agent — make eval / make reindex / make demo (brief §5.1)
+# Without make on Windows, use .\make.bat with the same targets (see CLAUDE.md)
 
 PY ?= .venv/Scripts/python.exe
 
@@ -11,10 +11,10 @@ eval:
 eval-one:           # make eval-one PR=pr_003
 	$(PY) -m eval.harness --only $(PR)
 
-eval-failed:        # 직전 실패 케이스만 (브리프 §9.2)
+eval-failed:        # only the cases that failed last time (brief §9.2)
 	$(PY) -m eval.harness --failed
 
-reindex:            # corpus → Chroma 핫스왑 (원커맨드)
+reindex:            # corpus → Chroma hot swap (one command)
 	$(PY) -m src.ingestion
 
 demo:

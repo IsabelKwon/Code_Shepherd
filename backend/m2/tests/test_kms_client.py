@@ -1,6 +1,6 @@
-"""kms_client + orchestrator KMS context 채우기 테스트 — graceful 경로.
+"""kms_client + orchestrator KMS context fill tests — graceful paths.
 
-실제 네트워크/m0 없이 통과해야 한다(kms_client.search·analyze·m4 evaluate Mock).
+Must pass without a real network/m0 (kms_client.search, analyze and m4 evaluate are mocked).
 """
 
 import pytest
@@ -31,7 +31,7 @@ def _req() -> M2OrchestrateRequest:
     return M2OrchestrateRequest(task_id="t-1", pr_id="42", pr_diff=PY_DIFF, trace_id="pr_abc")
 
 
-# ── kms_client 단위 ───────────────────────────────────────────────────────
+# ── kms_client unit ───────────────────────────────────────────────────────
 
 @pytest.mark.asyncio
 async def test_kms_client_returns_none_when_url_unset(monkeypatch):
@@ -41,14 +41,14 @@ async def test_kms_client_returns_none_when_url_unset(monkeypatch):
     assert resp is None
 
 
-# ── 질의 빌더 ─────────────────────────────────────────────────────────────
+# ── query builder ─────────────────────────────────────────────────────────
 
 def test_build_kms_query_extracts_changed_paths():
     q = orchestrator._build_kms_query(PY_DIFF)
     assert "src/db.py" in q
 
 
-# ── orchestrator 연결 ─────────────────────────────────────────────────────
+# ── orchestrator connection ───────────────────────────────────────────────
 
 @pytest.mark.asyncio
 async def test_context_filled_from_kms(monkeypatch):
@@ -81,7 +81,7 @@ async def test_graceful_when_kms_unavailable(monkeypatch):
     res = await orchestrator.run_m2_orchestration(req)
     assert res.kms_used is False
     assert req.context.architecture_docs == []
-    # KMS 없어도 분석은 그대로 진행
+    # The analysis continues even without the KMS
     assert res.static_analysis is not None
     assert res.security_scan is not None
 
@@ -101,5 +101,5 @@ async def test_kms_skipped_when_context_already_filled(monkeypatch):
     req = _req()
     req.context.coding_conventions = "사내 컨벤션 존재"
     res = await orchestrator.run_m2_orchestration(req)
-    assert called["n"] == 0  # 이미 채워져 있으면 KMS 호출 안 함
+    assert called["n"] == 0  # If already filled, the KMS is not called
     assert res.kms_used is False

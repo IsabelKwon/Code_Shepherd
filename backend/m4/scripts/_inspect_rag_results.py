@@ -1,14 +1,14 @@
-"""[임시 점검용 — 필요 없어지면 삭제] RAG 검색 단계만 따로 호출해서
-어떤 KMS 문서 청크가 검색됐는지(content/유사도/출처) 직접 눈으로 확인한다.
+"""[Temporary check — delete when no longer needed] Calls only the RAG search step
+to see directly which KMS document chunks were found (content/similarity/source).
 
-generate_card()는 검색 결과를 카드 생성에만 쓰고 저장하지 않으므로,
-"검색이 잘 되고 있는지/보강이 필요한지" 판단하려면 이렇게 검색 단계만 떼서
-점검해야 한다.
+generate_card() uses the search results only to generate the card and does not save them,
+so to judge "whether the search works well/needs improvement", the search step has to be
+checked separately like this.
 
-[삭제 가능 시점] T17(AgentHarness/LangSmith 통합, BACKEND_SPEC.md)이 완료되면
-generate_card() 호출마다 검색된 문서/유사도/프롬프트가 LangSmith 트레이스에
-영구적으로 자동 기록되므로, 이렇게 매번 스크립트를 실행해서 눈으로 확인할
-필요가 없어진다 — 그때 이 파일은 통째로 지워도 된다.
+[When it can be deleted] Once T17 (AgentHarness/LangSmith integration, BACKEND_SPEC.md) is done,
+the documents, similarities and prompts of every generate_card() call are recorded permanently and
+automatically in LangSmith traces, so there is no need to run this script
+and check by eye each time — this whole file can then be deleted.
 """
 
 import asyncio
@@ -44,11 +44,11 @@ CATEGORIES = [
 
 
 def _print_docs(label: str, query_text: str, docs: list[dict] | None) -> None:
-    print(f"\n--- [{label}] 검색 쿼리 텍스트 ---")
+    print(f"\n--- [{label}] search query text ---")
     print(query_text)
-    print(f"--- [{label}] 검색 결과: {0 if docs is None else len(docs)}건 ---")
+    print(f"--- [{label}] search results: {0 if docs is None else len(docs)} ---")
     if not docs:
-        print("  (없음 → llm_fallback 후보)")
+        print("  (none → llm_fallback candidate)")
         return
     for i, doc in enumerate(docs, 1):
         print(f"  [{i}] similarity={doc.get('similarity'):.4f}  metadata={doc.get('metadata')}")
@@ -68,7 +68,7 @@ async def main(issue_id: uuid.UUID | None) -> None:
             issue = result.scalars().first()
 
         if issue is None:
-            print("review_issue를 찾지 못했습니다.")
+            print("No review_issue found.")
             await engine.dispose()
             return
 

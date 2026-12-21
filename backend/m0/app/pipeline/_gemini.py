@@ -1,19 +1,19 @@
 """
-Gemini LLM 싱글턴 + tenacity 재시도 래퍼.
+Gemini LLM singletons + tenacity retry wrapper.
 
-파이프라인 스테이지별 두 가지 LLM 경로를 제공한다.
+Provides two LLM paths depending on the pipeline stage.
 
 Fast path  (stage1·stage2·stage5b): thinking_budget=0, temperature=1
-  - Google API 제약: thinking_budget=0이면 temperature는 반드시 1
-  - 변환·검증처럼 기준이 명확한 작업 → latency 우선
+  - Google API constraint: temperature must be 1 when thinking_budget=0
+  - Tasks with clear criteria, such as conversion and validation → prioritize latency
 
-Quality path (stage5 메타데이터 추출): thinking 활성화, temperature=0.5
-  - 카테고리 분류처럼 모호한 판단이 필요한 작업 → 정확도 우선
-  - 문서당 1회 호출이므로 +3~5초 추가 레이턴시 허용
+Quality path (stage5 metadata extraction): thinking enabled, temperature=0.5
+  - Tasks needing ambiguous judgment, such as category classification → prioritize accuracy
+  - Called once per document, so +3~5 seconds of extra latency is acceptable
 
-- 프로세스당 인스턴스 각 1개 유지 (싱글턴)
-- call_gemini_with_retry(): fast path, 최대 2회 재시도
-- call_gemini_quality(): quality path, 최대 2회 재시도
+- Keeps one instance of each per process (singletons)
+- call_gemini_with_retry(): fast path, up to 2 retries
+- call_gemini_quality(): quality path, up to 2 retries
 """
 
 from __future__ import annotations
@@ -41,17 +41,17 @@ _gemini_llm_quality = None
 
 def _get_gemini_llm() -> Any:
     """
-    Fast path 싱글턴: thinking 비활성화, latency 우선.
+    Fast path singleton: thinking disabled, latency first.
 
-    thinking_budget=0이면 Google API가 temperature=1을 강제한다.
-    Stage1(변환), Stage2(검증), Stage5b(메타데이터 검증)에 사용.
+    With thinking_budget=0, the Google API forces temperature=1.
+    Used by Stage1 (conversion), Stage2 (validation) and Stage5b (metadata validation).
     """
     global _gemini_llm
     if _gemini_llm is None:
         init_kwargs: dict = {
             "model": GEMINI_MODEL,
             "google_api_key": GEMINI_API_KEY,
-            "temperature": 1,  # thinking_budget=0 시 API 강제값
+            "temperature": 1,  # Value forced by the API when thinking_budget=0
         }
         if "2.5" in GEMINI_MODEL:
             init_kwargs["thinking_budget"] = 0
@@ -61,10 +61,10 @@ def _get_gemini_llm() -> Any:
 
 def _get_gemini_llm_quality() -> Any:
     """
-    Quality path 싱글턴: thinking 활성화, 정확도 우선.
+    Quality path singleton: thinking enabled, accuracy first.
 
-    thinking을 활성화하면 temperature를 자유롭게 설정할 수 있다.
-    카테고리 분류처럼 모호한 판단이 필요한 Stage5 메타데이터 추출에 사용.
+    With thinking enabled, temperature can be set freely.
+    Used for Stage5 metadata extraction, which needs ambiguous judgment such as category classification.
     """
     global _gemini_llm_quality
     if _gemini_llm_quality is None:
@@ -80,13 +80,13 @@ def _get_gemini_llm_quality() -> Any:
 
 
 def parse_gemini_json(raw: str) -> dict:
-    """Gemini 응답에서 JSON 객체를 파싱한다.
+    """Parse a JSON object from a Gemini response.
 
-    Gemini는 가끔 ```json ... ``` 코드 블록으로 감싸서 반환한다.
-    이 함수는 그 wrapper를 제거하고 순수 JSON만 파싱한다.
+    Gemini sometimes wraps its output in a ```json ... ``` code block.
+    This function strips that wrapper and parses only the raw JSON.
 
     Raises:
-        json.JSONDecodeError: JSON 파싱에 실패한 경우
+        json.JSONDecodeError: when JSON parsing fails
     """
     import json
 
@@ -107,8 +107,8 @@ def parse_gemini_json(raw: str) -> dict:
 )
 async def call_gemini_with_retry(messages: list) -> Any:
     """
-    Fast path: thinking 비활성화, 최대 2회 재시도.
-    Stage1·Stage2·Stage5b에서 사용.
+    Fast path: thinking disabled, up to 2 retries.
+    Used by Stage1, Stage2 and Stage5b.
     """
     llm = _get_gemini_llm()
     return await llm.ainvoke(messages)
@@ -121,8 +121,8 @@ async def call_gemini_with_retry(messages: list) -> Any:
 )
 async def call_gemini_quality(messages: list) -> Any:
     """
-    Quality path: thinking 활성화, 최대 2회 재시도.
-    Stage5 메타데이터 추출에서 사용 (카테고리 분류 정확도 우선).
+    Quality path: thinking enabled, up to 2 retries.
+    Used for Stage5 metadata extraction (category classification accuracy first).
     """
     llm = _get_gemini_llm_quality()
     return await llm.ainvoke(messages)

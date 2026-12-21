@@ -1,10 +1,10 @@
-"""Task 12: prepare/sandbox.py — Docker pytest --cov 실행 래퍼 TDD.
+"""Task 12: prepare/sandbox.py — TDD for the Docker pytest --cov wrapper.
 
-어제 발견한 함정 4가지 반영:
-  1. 컨테이너 종료 전 `rm -f /work/coverage.json` (root 권한 충돌 회피)
-  2. coverage JSON은 stdout 마커(@@@DEV3COVJSON@@@)로 회수 (호스트가 직접 기록)
-  3. `pytest` → `python -m pytest` 정규화 (cwd import)
-  4. 의존성 있으면 --network bridge + pip install, 없으면 --network none
+Reflects 4 pitfalls found earlier:
+  1. `rm -f /work/coverage.json` before the container exits (avoids root permission conflicts)
+  2. Collect the coverage JSON through the stdout marker (@@@DEV3COVJSON@@@) (the host writes it directly)
+  3. Normalize `pytest` → `python -m pytest` (cwd import)
+  4. --network bridge + pip install if there are dependencies, --network none otherwise
 """
 import json
 import os
@@ -17,7 +17,7 @@ from prepare.sandbox import run_sandbox, _normalize_test_cmd, _detect_install_cm
 
 
 # ──────────────────────────────────────────────
-# 헬퍼
+# Helpers
 # ──────────────────────────────────────────────
 
 COV_MARKER = "@@@DEV3COVJSON@@@"
@@ -25,7 +25,7 @@ SAMPLE_COV = {"totals": {"percent_covered": 20.0}, "files": {}}
 
 
 def _ok_output(extra: str = "") -> MagicMock:
-    """Docker 실행 성공 모킹: stdout에 coverage JSON 마커 포함."""
+    """Mocks a successful Docker run: stdout contains the coverage JSON marker."""
     cov_json = json.dumps(SAMPLE_COV)
     stdout = f"some test output\n{COV_MARKER}{cov_json}\n{extra}".encode()
     m = MagicMock()
@@ -36,7 +36,7 @@ def _ok_output(extra: str = "") -> MagicMock:
 
 
 def _ok_no_cov() -> MagicMock:
-    """Docker 실행 성공 모킹: coverage JSON 마커 없음."""
+    """Mocks a successful Docker run: no coverage JSON marker."""
     m = MagicMock()
     m.returncode = 0
     m.stdout = b"some test output\n"
@@ -45,41 +45,41 @@ def _ok_no_cov() -> MagicMock:
 
 
 # ──────────────────────────────────────────────
-# Test 1: pytest → python -m pytest 정규화
+# Test 1: normalizes pytest → python -m pytest
 # ──────────────────────────────────────────────
 
 def test_normalize_test_cmd_replaces_pytest():
-    """'pytest ...' 명령은 'python -m pytest ...'로 정규화된다."""
+    """The command 'pytest ...' is normalized to 'python -m pytest ...'."""
     result = _normalize_test_cmd("pytest --cov=src --cov-report=json tests/")
     assert result.startswith("python -m pytest")
     assert "--cov=src" in result
 
 
 def test_normalize_test_cmd_preserves_python_m_pytest():
-    """이미 'python -m pytest'이면 앞부분을 변경하지 않는다 (--cov-report=json은 추가될 수 있음)."""
+    """If it is already 'python -m pytest', the start is unchanged (--cov-report=json may be added)."""
     cmd = "python -m pytest --cov=src tests/ --cov-report=json"
     assert _normalize_test_cmd(cmd) == cmd
 
 
 def test_normalize_test_cmd_adds_cov_report_json():
-    """--cov-report=json이 없으면 자동 추가된다."""
+    """--cov-report=json is added automatically if missing."""
     result = _normalize_test_cmd("python -m pytest --cov=src tests/")
     assert "--cov-report=json" in result
 
 
 def test_normalize_test_cmd_no_duplicate_cov_report():
-    """--cov-report=json이 이미 있으면 중복 추가하지 않는다."""
+    """--cov-report=json is not added twice if it is already there."""
     cmd = "python -m pytest --cov=src --cov-report=json tests/"
     result = _normalize_test_cmd(cmd)
     assert result.count("--cov-report=json") == 1
 
 
 # ──────────────────────────────────────────────
-# Test 2: 의존성 감지 (_detect_install_cmd)
+# Test 2: dependency detection (_detect_install_cmd)
 # ──────────────────────────────────────────────
 
 def test_detect_install_cmd_requirements_txt(tmp_path):
-    """requirements.txt가 있으면 pip install -q -r requirements.txt를 반환한다."""
+    """Returns pip install -q -r requirements.txt if there is a requirements.txt."""
     (tmp_path / "requirements.txt").write_text("requests\n")
     cmd = _detect_install_cmd(str(tmp_path))
     assert cmd is not None
@@ -87,7 +87,7 @@ def test_detect_install_cmd_requirements_txt(tmp_path):
 
 
 def test_detect_install_cmd_pyproject(tmp_path):
-    """pyproject.toml이 있으면 pip install -q -e .를 반환한다."""
+    """Returns pip install -q -e . if there is a pyproject.toml."""
     (tmp_path / "pyproject.toml").write_text("[project]\nname='test'\n")
     cmd = _detect_install_cmd(str(tmp_path))
     assert cmd is not None
@@ -95,17 +95,17 @@ def test_detect_install_cmd_pyproject(tmp_path):
 
 
 def test_detect_install_cmd_none_when_no_deps(tmp_path):
-    """의존성 파일이 없으면 None을 반환한다."""
+    """Returns None if there is no dependency file."""
     result = _detect_install_cmd(str(tmp_path))
     assert result is None
 
 
 # ──────────────────────────────────────────────
-# Test 3: 의존성 없음 → --network none
+# Test 3: no dependencies → --network none
 # ──────────────────────────────────────────────
 
 def test_run_sandbox_network_none_when_no_deps(tmp_path):
-    """의존성 파일이 없으면 docker 명령에 --network none이 포함된다."""
+    """Without a dependency file, the docker command includes --network none."""
     with patch("prepare.sandbox.subprocess.run", return_value=_ok_no_cov()) as mock_run:
         run_sandbox(str(tmp_path), test_command="pytest --cov=src tests/")
 
@@ -116,11 +116,11 @@ def test_run_sandbox_network_none_when_no_deps(tmp_path):
 
 
 # ──────────────────────────────────────────────
-# Test 4: 의존성 있음 → --network bridge
+# Test 4: with dependencies → --network bridge
 # ──────────────────────────────────────────────
 
 def test_run_sandbox_network_bridge_when_deps(tmp_path):
-    """requirements.txt가 있으면 docker 명령에 --network bridge가 포함된다."""
+    """With a requirements.txt, the docker command includes --network bridge."""
     (tmp_path / "requirements.txt").write_text("requests\n")
     with patch("prepare.sandbox.subprocess.run", return_value=_ok_no_cov()) as mock_run:
         run_sandbox(str(tmp_path), test_command="pytest --cov=src tests/")
@@ -132,11 +132,11 @@ def test_run_sandbox_network_bridge_when_deps(tmp_path):
 
 
 # ──────────────────────────────────────────────
-# Test 5: rm -f /work/coverage.json 포함 (root 권한 충돌 회피)
+# Test 5: includes rm -f /work/coverage.json (avoids root permission conflicts)
 # ──────────────────────────────────────────────
 
 def test_run_sandbox_removes_coverage_json_before_exit(tmp_path):
-    """컨테이너 sh -c 명령에 'rm -f /work/coverage.json'이 포함된다."""
+    """The container sh -c command includes 'rm -f /work/coverage.json'."""
     with patch("prepare.sandbox.subprocess.run", return_value=_ok_no_cov()) as mock_run:
         run_sandbox(str(tmp_path), test_command="pytest --cov=src tests/")
 
@@ -146,19 +146,19 @@ def test_run_sandbox_removes_coverage_json_before_exit(tmp_path):
 
 
 # ──────────────────────────────────────────────
-# Test 6: stdout 마커로 coverage JSON 회수 → 호스트가 파일 기록
+# Test 6: collects the coverage JSON through the stdout marker → the host writes the file
 # ──────────────────────────────────────────────
 
 def test_run_sandbox_parses_coverage_from_stdout(tmp_path):
-    """@@@DEV3COVJSON@@@ 마커 뒤 JSON을 파싱하고 coverage.json을 호스트가 직접 기록한다."""
+    """Parses the JSON after the @@@DEV3COVJSON@@@ marker, and the host writes coverage.json directly."""
     with patch("prepare.sandbox.subprocess.run", return_value=_ok_output()):
         result = run_sandbox(str(tmp_path), test_command="pytest --cov=src tests/")
 
-    # 반환값에 coverage dict가 포함되어야 함
+    # The return value must include the coverage dict
     assert result.get("coverage") is not None
     assert "totals" in result["coverage"]
 
-    # 호스트가 {work_dir}/coverage.json을 직접 기록
+    # The host writes {work_dir}/coverage.json directly
     cov_path = tmp_path / "coverage.json"
     assert cov_path.exists()
     data = json.loads(cov_path.read_text())
@@ -166,11 +166,11 @@ def test_run_sandbox_parses_coverage_from_stdout(tmp_path):
 
 
 # ──────────────────────────────────────────────
-# Test 7: 마커 없으면 coverage=None 반환
+# Test 7: returns coverage=None without a marker
 # ──────────────────────────────────────────────
 
 def test_run_sandbox_returns_none_coverage_when_no_marker(tmp_path):
-    """stdout에 마커가 없으면 coverage=None을 반환하고 파일을 만들지 않는다."""
+    """Without the marker in stdout, returns coverage=None and creates no file."""
     with patch("prepare.sandbox.subprocess.run", return_value=_ok_no_cov()):
         result = run_sandbox(str(tmp_path), test_command="pytest --cov=src tests/")
 
@@ -179,11 +179,11 @@ def test_run_sandbox_returns_none_coverage_when_no_marker(tmp_path):
 
 
 # ──────────────────────────────────────────────
-# Test 8: docker run에 필수 격리 옵션 포함
+# Test 8: docker run includes the required isolation options
 # ──────────────────────────────────────────────
 
 def test_run_sandbox_includes_isolation_options(tmp_path):
-    """docker run 명령에 --rm, --memory, --cpus, -v, -w 등 격리 옵션이 포함된다."""
+    """The docker run command includes isolation options such as --rm, --memory, --cpus, -v and -w."""
     with patch("prepare.sandbox.subprocess.run", return_value=_ok_no_cov()) as mock_run:
         run_sandbox(str(tmp_path), test_command="pytest --cov=src tests/")
 
@@ -198,11 +198,11 @@ def test_run_sandbox_includes_isolation_options(tmp_path):
 
 
 # ──────────────────────────────────────────────
-# Test 9: docker 실패 시 returncode를 결과에 포함
+# Test 9: includes the returncode in the result when docker fails
 # ──────────────────────────────────────────────
 
 def test_run_sandbox_returns_returncode_on_failure(tmp_path):
-    """pytest가 실패(returncode=1)해도 RuntimeError 대신 결과 dict의 returncode로 알린다."""
+    """Even if pytest fails (returncode=1), reports it through returncode in the result dict instead of RuntimeError."""
     fail = MagicMock()
     fail.returncode = 1
     fail.stdout = b"FAILED tests/test_foo.py::test_bar"
@@ -215,11 +215,11 @@ def test_run_sandbox_returns_returncode_on_failure(tmp_path):
 
 
 # ──────────────────────────────────────────────
-# Test 10: test_command에 python -m pytest가 최종 명령에 사용됨
+# Test 10: python -m pytest is used in the final command for test_command
 # ──────────────────────────────────────────────
 
 def test_run_sandbox_uses_normalized_command_in_docker(tmp_path):
-    """'pytest ...' 입력이 최종 docker sh -c 명령에서 'python -m pytest'로 실행된다."""
+    """The input 'pytest ...' runs as 'python -m pytest' in the final docker sh -c command."""
     with patch("prepare.sandbox.subprocess.run", return_value=_ok_no_cov()) as mock_run:
         run_sandbox(str(tmp_path), test_command="pytest --cov=src tests/")
 

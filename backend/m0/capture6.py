@@ -1,10 +1,11 @@
-﻿import sys, io, time, json
+﻿import os
+import sys, io, time, json
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
 from playwright.sync_api import sync_playwright
 
-AURA_URL  = "617ab31b.databases.neo4j.io"
-AURA_USER = "617ab31b"
-AURA_PASS = "cDhnU6zLop-KBV0Amnz0iIOjAb9R8mpOKNcFe6IIdwk"
+AURA_URL  = os.environ.get("AURA_URL", "")
+AURA_USER = os.environ.get("AURA_USER", "")
+AURA_PASS = os.environ.get("AURA_PASS", "")
 OUT = "D:/Code-Shepherd/presentation/neo4j_graph.png"
 QUERY = "MATCH (n)-[r]->(m) RETURN n, r, m LIMIT 500"
 
@@ -16,7 +17,7 @@ with sync_playwright() as p:
 
     page.screenshot(path="D:/Code-Shepherd/presentation/s6_start.png")
 
-    # 프로토콜 드롭다운 옵션 확인
+    # Check the protocol dropdown options
     opts = page.evaluate("""
         (() => {
             const sel = document.querySelector('select');
@@ -26,7 +27,7 @@ with sync_playwright() as p:
     """)
     print("Protocol options:", opts)
 
-    # neo4j+s 옵션 선택
+    # Select the neo4j+s option
     page.evaluate("""
         const sel = document.querySelector('select');
         if (sel) {
@@ -40,13 +41,13 @@ with sync_playwright() as p:
     """)
     time.sleep(0.5)
 
-    # URL 필드 - React controlled input이므로 nativeInputValueSetter 사용
+    # URL field - a React controlled input, so use nativeInputValueSetter
     result = page.evaluate(f"""
         (() => {{
             const allInputs = [...document.querySelectorAll('input')];
             const info = allInputs.map(i => ({{type: i.type, value: i.value, ph: i.placeholder, name: i.name}}));
             
-            // URL 필드 찾기
+            // Find the URL field
             const urlInput = allInputs.find(i => i.type === 'text' && (i.value.includes('localhost') || i.value.includes('7687') || i.placeholder?.includes('URI') || i.placeholder?.includes('URL')));
             
             if (urlInput) {{
@@ -62,7 +63,7 @@ with sync_playwright() as p:
     print("Inputs:", result[:500])
     time.sleep(0.3)
 
-    # User 필드
+    # User field
     page.evaluate(f"""
         (() => {{
             const allInputs = [...document.querySelectorAll('input')];
@@ -91,18 +92,18 @@ with sync_playwright() as p:
     time.sleep(0.3)
 
     page.screenshot(path="D:/Code-Shepherd/presentation/s7_filled.png")
-    print("폼 입력 완료 — 스크린샷 저장")
+    print("Form filled in — screenshot saved")
 
-    # data-testid로 정확히 클릭
+    # Click precisely by data-testid
     btn = page.locator('[data-testid="connection-form-submit"]')
     btn.click(force=True)
-    print("Submit 클릭됨")
-    time.sleep(10)  # Aura 연결 대기
+    print("Submit clicked")
+    time.sleep(10)  # Wait for the Aura connection
 
     page.screenshot(path="D:/Code-Shepherd/presentation/s8_after_connect.png")
-    print("연결 후 스크린샷")
+    print("Screenshot after connecting")
 
-    # 쿼리 에디터 찾기
+    # Find the query editor
     editor = page.query_selector(".cm-content, .CodeMirror, [contenteditable='true']")
     if editor:
         editor.click()
@@ -111,13 +112,13 @@ with sync_playwright() as p:
         page.keyboard.type(QUERY)
         time.sleep(0.3)
         page.keyboard.press("Control+Enter")
-        print("쿼리 실행됨")
+        print("Query executed")
         time.sleep(10)
         page.screenshot(path=OUT)
-        print(f"최종 저장: {OUT}")
+        print(f"Final save: {OUT}")
     else:
-        print("에디터 없음")
+        print("No editor found")
         page.screenshot(path=OUT)
 
     browser.close()
-print("완료")
+print("Done")

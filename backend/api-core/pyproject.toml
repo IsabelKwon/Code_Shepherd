@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "api-core"
 version = "0.1.0"
-description = "code-shepherd API Core — 인증, 사용자, 팀 관리"
+description = "code-shepherd API Core — authentication, users, team management"
 requires-python = ">=3.12"
 dependencies = [
     "fastapi>=0.111.0",

@@ -1,17 +1,17 @@
-"""메모리 누수 패턴 탐지 — PERF-003 Minor.
+"""Memory leak pattern detection — PERF-003 Minor.
 
-AST 후보 탐지 두 가지 패턴:
-  1. open()이 with/대입 없이 단독 호출 → 파일 핸들 누수
-  2. 전역 list/dict에 함수 내부에서 append 누적 → 무한 증가
+Two patterns for AST candidate detection:
+  1. open() called alone without with/assignment → file handle leak
+  2. Appending to a global list/dict inside a function → unbounded growth
 
-LLM 교차검증 (키 있으면):
-  후보를 LLM에 "진짜 누수?" → confidence < 0.7 제외 (오탐↓)
+LLM cross-check (with a key):
+  Asks the LLM "is this candidate a real leak?" → confidence < 0.7 is dropped (fewer false positives)
 
-두 가지 모드:
-  LLM 모드  : API 키(OPENAI_API_KEY / ANTHROPIC_API_KEY / GOOGLE_API_KEY) 있을 때
-  휴리스틱 : 키 없을 때 AST 후보 그대로 → 메시지에 [heuristic] 접두사
+Two modes:
+  LLM mode  : with an API key (OPENAI_API_KEY / ANTHROPIC_API_KEY / GOOGLE_API_KEY)
+  Heuristic : without a key, AST candidates as-is → messages get the [heuristic] prefix
 
-★ main.run()에는 연결 안 함 (eval 골든 라벨 보호, TECH_SPEC §6)
+★ Not connected to main.run() (protects the eval golden labels, TECH_SPEC §6)
 """
 from __future__ import annotations
 
@@ -25,7 +25,7 @@ from contracts import Issue
 from harness import instrument
 
 
-# ── Pydantic 구조화 출력 모델 ─────────────────────────────
+# ── Pydantic structured output models ─────────────────────
 class LeakVerification(BaseModel):
     is_leak: bool
     confidence: float   # 0.0 ~ 1.0
@@ -40,16 +40,16 @@ def _has_llm_key() -> bool:
     )
 
 
-# ── AST 후보 탐지 ─────────────────────────────────────────
+# ── AST candidate detection ───────────────────────────────
 
 def _find_unclosed_opens(tree: ast.AST) -> list[tuple[int, str]]:
-    """open()이 ast.Expr에서 단독 호출되는 패턴 탐지.
+    """Detects the pattern where open() is called alone in an ast.Expr.
 
-    with open() / fh = open() 는 ast.With / ast.Assign이므로 탐지 안 됨.
+    with open() / fh = open() are ast.With / ast.Assign, so they are not detected.
     """
     results: list[tuple[int, str]] = []
     for node in ast.walk(tree):
-        # ast.Expr = 결과를 사용하지 않는 표현식 문(standalone call)
+        # ast.Expr = an expression statement whose result is not used (standalone call)
         if isinstance(node, ast.Expr) and isinstance(node.value, ast.Call):
             call = node.value
             if isinstance(call.func, ast.Name) and call.func.id == "open":
@@ -61,11 +61,11 @@ def _find_unclosed_opens(tree: ast.AST) -> list[tuple[int, str]]:
 
 
 def _find_global_unbounded_appends(tree: ast.AST) -> list[tuple[int, str]]:
-    """모듈 최상위 list/dict 변수에 함수 내부에서 append하는 패턴 탐지."""
+    """Detects the pattern of appending to a module-level list/dict variable inside a function."""
     if not isinstance(tree, ast.Module):
         return []
 
-    # 모듈 최상위에서 list/dict로 초기화된 이름 수집
+    # Collect names initialized as list/dict at module level
     global_names: set[str] = set()
     for stmt in tree.body:
         if isinstance(stmt, ast.Assign) and isinstance(stmt.value, (ast.List, ast.Dict)):
@@ -76,7 +76,7 @@ def _find_global_unbounded_appends(tree: ast.AST) -> list[tuple[int, str]]:
     if not global_names:
         return []
 
-    # 함수 안에서 전역 이름에 .append() 호출 탐지
+    # Detect .append() calls on global names inside functions
     results: list[tuple[int, str]] = []
     for node in ast.walk(tree):
         if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
@@ -98,14 +98,14 @@ def _find_global_unbounded_appends(tree: ast.AST) -> list[tuple[int, str]]:
     return results
 
 
-# ── LLM 교차검증 ─────────────────────────────────────────
+# ── LLM cross-check ──────────────────────────────────────
 
 @instrument("memory_leak_llm", "llm")
 def _llm_verify_leak(candidate_desc: str, source_context: str) -> LeakVerification:
-    """후보를 LLM(Gemini 2.5 Flash)에 주고 진짜 누수인지 교차검증.
+    """Gives a candidate to the LLM (Gemini 2.5 Flash) to cross-check whether it is a real leak.
 
-    테스트에서는 이 함수를 mock한다.
-    실제 구현: Google Gemini structured output (JSON) 사용.
+    Tests mock this function.
+    Actual implementation: uses Google Gemini structured output (JSON).
     """
     api_key = os.getenv("GOOGLE_API_KEY")
     if not api_key:
@@ -135,11 +135,11 @@ def _llm_verify_leak(candidate_desc: str, source_context: str) -> LeakVerificati
             reason=str(data.get("reason", "gemini")),
         )
     except Exception:
-        # LLM 실패 시 AST 후보 신뢰 (오탐보다 누락 방지 우선)
+        # If the LLM fails, trust the AST candidate (avoiding misses matters more than false positives)
         return LeakVerification(is_leak=True, confidence=1.0, reason="llm_unavailable")
 
 
-# ── 소스 단위 탐지 ─────────────────────────────────────────
+# ── per-source detection ───────────────────────────────────
 
 def _detect_in_source(source: str, rel_path: str) -> list[Issue]:
     try:
@@ -149,7 +149,7 @@ def _detect_in_source(source: str, rel_path: str) -> list[Issue]:
 
     use_llm = _has_llm_key()
 
-    # AST 후보 수집
+    # Collect AST candidates
     candidates: list[tuple[int, str]] = []
     candidates.extend(_find_unclosed_opens(tree))
     candidates.extend(_find_global_unbounded_appends(tree))
@@ -220,7 +220,7 @@ if __name__ == "__main__":
     import tempfile
     import textwrap
 
-    print("=== memory_leak.py standalone 테스트 ===")
+    print("=== memory_leak.py standalone test ===")
     sample = textwrap.dedent("""
         EVENTS = []
 
@@ -242,4 +242,4 @@ if __name__ == "__main__":
         result = detect(tmp, {"src/sample.py": set(range(1, 50))})
         for i in result:
             print(json.dumps(i.model_dump(), ensure_ascii=False, indent=2))
-    print(f"총 이슈: {len(result)}")
+    print(f"Total issues: {len(result)}")

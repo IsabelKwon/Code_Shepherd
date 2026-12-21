@@ -1,18 +1,18 @@
-"""평가 하네스 - 골든셋 자동 실행 + 지표 4종 + 환각 string-match 자동검증 (세션 B 소유)
+"""Evaluation harness - runs the golden set automatically + 4 metrics + automatic hallucination string-match check (owned by session B)
 
-브리프 §4 명세:
-- `make eval`: 전체 실행 → 표 리포트 (탐지율 / 오탐 / 환각률 / 지침공백 정확도)
-- `make eval-one PR=pr_003` / `make eval-failed`: 부분 실행 (브리프 §9.2)
-- 환각 자동검증 (브리프 §4.2 - 이 코드가 그 검증):
-  · Finding.rule_id 가 corpus/ 에 실존하는가
-  · Finding.rule_quote 가 해당 규칙 문서에 string-match 되는가 (공백 정규화 허용, 퍼지 매칭 없음)
-  · Finding.evidence_lines 각 줄이 diff 에 string-match 되는가
-- 실행 기록 JSON: eval/runs/run_*.json + latest.json (--failed 가 latest 를 읽음, 부분 실행은 병합)
-- temperature 0 은 src/config.py 가 고정. golden/·contracts/ 는 읽기 전용 (게이트 1·2).
+Spec in brief §4:
+- `make eval`: run everything → table report (detection rate / false positives / hallucination rate / guideline gap accuracy)
+- `make eval-one PR=pr_003` / `make eval-failed`: partial runs (brief §9.2)
+- Automatic hallucination check (brief §4.2 - this code is that check):
+  · does Finding.rule_id actually exist in corpus/
+  · does Finding.rule_quote string-match the rule document (whitespace normalization allowed, no fuzzy matching)
+  · does each line of Finding.evidence_lines string-match the diff
+- Run record JSON: eval/runs/run_*.json + latest.json (--failed reads latest, partial runs are merged)
+- src/config.py fixes temperature to 0. golden/ and contracts/ are read-only (gates 1 and 2).
 
-파이프라인 호출은 계약 경계인 src.adapters.streamlit_adapter.review() 만 사용한다
-(src 내부 구조 비의존). 미구현(D2 전)이면 케이스가 not_implemented 로 기록된다.
-골든 케이스의 변경 파일 전문은 repo_meta["files"] = {상대경로: 내용} 로 전달한다.
+The pipeline is called only through the contract boundary src.adapters.streamlit_adapter.review()
+(does not depend on src internals). If it is not implemented (before D2), cases are recorded as not_implemented.
+The full text of changed files in a golden case is passed as repo_meta["files"] = {relative path: content}.
 """
 from __future__ import annotations
 
@@ -40,7 +40,7 @@ CATEGORY_KR = {"violation": "위반", "normal": "정상", "gap": "지침공백"}
 
 
 def _default_corpus_dir() -> Path:
-    """src/config.py 의 CORPUS_DIR 단일 설정을 따른다 (임포트 불가 시 corpus/)."""
+    """Follows the single CORPUS_DIR setting in src/config.py (corpus/ if it cannot be imported)."""
     try:
         from src import config
         p = Path(config.CORPUS_DIR)
@@ -49,29 +49,29 @@ def _default_corpus_dir() -> Path:
     return p if p.is_absolute() else REPO_ROOT / p
 
 
-# ── 코퍼스 인덱스 ────────────────────────────────────────────────────────
+# ── corpus index ─────────────────────────────────────────────────────────
 
 _RULE_HEADER = re.compile(r"^#\s+\[?(CONV-[A-Z0-9]+-\d+)\]?", re.MULTILINE)
 _SECTION_HEADER = re.compile(r"^##\s+(§\S+)[^\n]*$", re.MULTILINE)
 
 
 def _norm_ws(s: str) -> str:
-    """공백 정규화 - 연속 공백·개행을 한 칸으로. 퍼지 매칭이 아니라 표기 차이 흡수용."""
+    """Whitespace normalization - collapses consecutive spaces/newlines into one space. Absorbs notation differences; not fuzzy matching."""
     return " ".join(s.split())
 
 
 @dataclass
 class RuleDoc:
-    """corpus/*.md 규칙 문서 1개 (rule_quote 검증의 원천)."""
+    """One corpus/*.md rule document (the source for rule_quote verification)."""
     rule_id: str
-    path: str                  # 출처 표기용 상대/절대 경로 문자열
-    text: str                  # 문서 전문
-    norm_text: str             # 공백 정규화본
-    sections: dict[str, str]   # {"§1": 본문, ...} - ingestion 청크 단위와 동일
+    path: str                  # Relative/absolute path string for citing the source
+    text: str                  # Full document text
+    norm_text: str             # Whitespace-normalized copy
+    sections: dict[str, str]   # {"§1": body, ...} - same unit as the ingestion chunks
 
 
 def build_corpus_index(corpus_dir: Path | str) -> dict[str, RuleDoc]:
-    """corpus/*.md → {rule_id: RuleDoc}. rule_id 헤더(`# [CONV-XXX-NNN]`) 없는 파일은 제외."""
+    """corpus/*.md → {rule_id: RuleDoc}. Files without a rule_id header (`# [CONV-XXX-NNN]`) are excluded."""
     corpus_dir = Path(corpus_dir)
     idx: dict[str, RuleDoc] = {}
     if not corpus_dir.is_dir():
@@ -80,10 +80,10 @@ def build_corpus_index(corpus_dir: Path | str) -> dict[str, RuleDoc]:
         text = p.read_text(encoding="utf-8-sig")
         m = _RULE_HEADER.search(text)
         if not m:
-            continue  # README 등 규칙 문서 아님
+            continue  # Not a rule document, e.g. README
         rule_id = m.group(1)
         if rule_id in idx:
-            print(f"[harness] 경고: {rule_id} 중복 선언 - {p} 무시 (첫 문서 우선)")
+            print(f"[harness] warning: duplicate declaration of {rule_id} - ignoring {p} (the first document wins)")
             continue
         matches = list(_SECTION_HEADER.finditer(text))
         sections = {
@@ -94,12 +94,12 @@ def build_corpus_index(corpus_dir: Path | str) -> dict[str, RuleDoc]:
     return idx
 
 
-# ── 환각 자동검증 (브리프 §4.2 필수) ────────────────────────────────────
+# ── automatic hallucination check (required by brief §4.2) ────────────────
 
 def verify_finding(finding: Finding, diff: str, corpus_idx: dict[str, RuleDoc]) -> dict:
-    """Finding 1건의 인용 검증. 전부 string-match - LLM·퍼지 매칭 없음.
+    """Verifies the citations of one Finding. All string-match - no LLM or fuzzy matching.
 
-    반환: {rule_id_ok, quote_ok, evidence_ok, ok, matched_section, reasons[]}
+    Returns: {rule_id_ok, quote_ok, evidence_ok, ok, matched_section, reasons[]}
     """
     reasons: list[str] = []
 
@@ -144,21 +144,21 @@ def verify_finding(finding: Finding, diff: str, corpus_idx: dict[str, RuleDoc]) 
     }
 
 
-# ── 골든셋 로더 (golden/ 은 읽기 전용 - 게이트 1) ───────────────────────
+# ── golden set loader (golden/ is read-only - gate 1) ─────────────────────
 
 @dataclass
 class GoldenCase:
     pr_id: str
     path: Path
     diff: str
-    file_paths: list[str]      # diff 의 +++/--- 헤더에서 파싱
-    files: dict[str, str]      # files/ 하위 변경 파일 전문 {상대경로: 내용}
+    file_paths: list[str]      # Parsed from the +++/--- headers of the diff
+    files: dict[str, str]      # Full text of changed files under files/ {relative path: content}
     label: GoldenLabel
     category: str              # violation | normal | gap
 
 
 def _parse_file_paths(diff: str) -> list[str]:
-    """unified diff 에서 변경 파일 상대경로 추출 (삭제 파일은 --- a/ 경로 사용)."""
+    """Extracts the relative paths of changed files from a unified diff (uses the --- a/ path for deleted files)."""
     paths: list[str] = []
     last_minus: str | None = None
     for raw in diff.splitlines():
@@ -184,7 +184,7 @@ def load_golden_cases(golden_dir: Path | str = GOLDEN_DIR) -> list[GoldenCase]:
             continue
         diff_p, label_p = d / "diff.patch", d / "label.yaml"
         if not diff_p.is_file() or not label_p.is_file():
-            raise FileNotFoundError(f"골든 케이스 불완전: {d.name} 에 diff.patch + label.yaml 필요")
+            raise FileNotFoundError(f"Incomplete golden case: {d.name} needs diff.patch + label.yaml")
         diff = diff_p.read_text(encoding="utf-8-sig")
         label = GoldenLabel(**yaml.safe_load(label_p.read_text(encoding="utf-8-sig")))
         files: dict[str, str] = {}
@@ -199,13 +199,13 @@ def load_golden_cases(golden_dir: Path | str = GOLDEN_DIR) -> list[GoldenCase]:
     return cases
 
 
-# ── 케이스 실행·평가 ─────────────────────────────────────────────────────
+# ── case execution and evaluation ────────────────────────────────────────
 
 ReviewFn = Callable[[GoldenCase], ReviewOutput]
 
 
 def default_review_fn(case: GoldenCase) -> ReviewOutput:
-    """실 파이프라인 호출 - 계약 경계(streamlit_adapter.review)만 사용."""
+    """Calls the real pipeline - uses only the contract boundary (streamlit_adapter.review)."""
     from src.adapters.streamlit_adapter import review
 
     repo_meta = {"source": "golden", "pr_id": case.pr_id, "files": case.files}
@@ -213,7 +213,7 @@ def default_review_fn(case: GoldenCase) -> ReviewOutput:
 
 
 def evaluate_case(case: GoldenCase, output: ReviewOutput, corpus_idx: dict[str, RuleDoc]) -> dict:
-    """라벨 대조 + 환각 검증 → 케이스 결과 dict (JSON 직렬화 가능)."""
+    """Label comparison + hallucination check → case result dict (JSON serializable)."""
     verifies = [
         {"rule_id": f.rule_id, "verdict": f.verdict, **verify_finding(f, case.diff, corpus_idx)}
         for f in output.findings
@@ -292,14 +292,14 @@ def run_cases(cases: list[GoldenCase], corpus_idx: dict[str, RuleDoc],
         except NotImplementedError as e:
             results.append(_error_result(case, "not_implemented", f"파이프라인 미구현(D2 통합 전): {e}"))
             continue
-        except Exception as e:  # 실패 케이스도 기록하고 계속 - 원인 분류는 run JSON 으로
+        except Exception as e:  # Record failed cases too and continue - classify causes from the run JSON
             results.append(_error_result(case, "error", f"{type(e).__name__}: {e}", traceback.format_exc()))
             continue
         results.append(evaluate_case(case, output, corpus_idx))
     return results
 
 
-# ── 지표 4종 (브리프 §4.2) ──────────────────────────────────────────────
+# ── the 4 metrics (brief §4.2) ────────────────────────────────────────────
 
 def compute_metrics(results: list[dict]) -> dict:
     viol = [r for r in results if r["category"] == "violation"]
@@ -322,10 +322,10 @@ def compute_metrics(results: list[dict]) -> dict:
     }
 
 
-# ── 실행 기록 (eval/runs/ - --failed 의 원천) ───────────────────────────
+# ── run records (eval/runs/ - the source for --failed) ────────────────────
 
 def save_run(results: list[dict], runs_dir: Path | str = RUNS_DIR, partial: bool = False) -> Path:
-    """run_<ts>.json 저장 + latest.json 갱신. 부분 실행은 latest 에 pr_id 기준 병합."""
+    """Saves run_<ts>.json + updates latest.json. Partial runs are merged into latest by pr_id."""
     runs_dir = Path(runs_dir)
     runs_dir.mkdir(parents=True, exist_ok=True)
 
@@ -354,15 +354,15 @@ def save_run(results: list[dict], runs_dir: Path | str = RUNS_DIR, partial: bool
 def load_failed_ids(runs_dir: Path | str = RUNS_DIR) -> list[str]:
     latest_p = Path(runs_dir) / "latest.json"
     if not latest_p.is_file():
-        raise FileNotFoundError("이전 실행 기록 없음 - 먼저 make eval 로 전체 실행 필요")
+        raise FileNotFoundError("No previous run record - run everything first with make eval")
     data = json.loads(latest_p.read_text(encoding="utf-8"))
     return [r["pr_id"] for r in data["results"] if not r["pass"]]
 
 
-# ── 표 리포트 ───────────────────────────────────────────────────────────
+# ── table report ────────────────────────────────────────────────────────
 
 def _w(s: str) -> int:
-    """터미널 표시 폭 (한글 등 동아시아 전각 = 2칸)."""
+    """Terminal display width (East Asian full-width characters such as Hangul = 2 columns)."""
     return sum(2 if unicodedata.east_asian_width(ch) in "WF" else 1 for ch in s)
 
 
@@ -466,7 +466,7 @@ def main(argv: list[str] | None = None) -> int:
     corpus_idx = build_corpus_index(corpus_dir)
     cases = load_golden_cases(args.golden_dir)
     if not cases:
-        print(f"[harness] golden/ 에 PR 케이스 없음 ({args.golden_dir}) - 세션 C 통합 전이면 정상입니다.")
+        print(f"[harness] no PR cases in golden/ ({args.golden_dir}) - this is normal before the session C integration.")
         return 0
 
     partial = False
@@ -477,7 +477,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"[harness] {e}")
             return 2
         if not failed:
-            print("[harness] 직전 실행 실패 케이스 없음 - 전체 PASS 상태입니다.")
+            print("[harness] no failed cases in the last run - everything is PASS.")
             return 0
         cases = [c for c in cases if c.pr_id in failed]
         partial = True
@@ -485,20 +485,20 @@ def main(argv: list[str] | None = None) -> int:
         wanted = {w.strip() for w in args.only.split(",") if w.strip()}
         unknown = wanted - {c.pr_id for c in cases}
         if unknown:
-            print(f"[harness] golden/ 에 없는 PR: {', '.join(sorted(unknown))}")
+            print(f"[harness] PRs not in golden/: {', '.join(sorted(unknown))}")
             return 2
         cases = [c for c in cases if c.pr_id in wanted]
         partial = True
 
     if not corpus_idx:
-        print(f"[harness] 경고: 코퍼스 비어 있음({corpus_dir}) - 모든 인용이 환각으로 집계됩니다.")
+        print(f"[harness] warning: the corpus is empty ({corpus_dir}) - every citation is counted as a hallucination.")
 
     try:
         from src.config import TEMPERATURE
         temp_note = f"temperature {TEMPERATURE} (src/config.py)"
     except Exception:
         temp_note = "temperature 0 (src/config.py 고정)"
-    print(f"[harness] {len(cases)}개 케이스 실행 - {temp_note}, 규칙 {len(corpus_idx)}개\n")
+    print(f"[harness] running {len(cases)} cases - {temp_note}, {len(corpus_idx)} rules\n")
 
     results = run_cases(cases, corpus_idx)
     run_path = save_run(results, args.runs_dir, partial=partial)
@@ -507,16 +507,16 @@ def main(argv: list[str] | None = None) -> int:
     if partial:
         lm = json.loads((Path(args.runs_dir) / "latest.json").read_text(encoding="utf-8"))["metrics"]
         print(
-            f"\n누적(latest) 지표 - 탐지 {lm['detection']['hit']}/{lm['detection']['total']}"
-            f", 오탐 {lm['false_positive']['count']}건"
-            f", 환각 {lm['hallucination']['bad']}/{lm['hallucination']['checked']}"
-            f", 지침공백 {lm['gap']['hit']}/{lm['gap']['total']}"
+            f"\nCumulative (latest) metrics - detection {lm['detection']['hit']}/{lm['detection']['total']}"
+            f", false positives {lm['false_positive']['count']}"
+            f", hallucinations {lm['hallucination']['bad']}/{lm['hallucination']['checked']}"
+            f", guideline gaps {lm['gap']['hit']}/{lm['gap']['total']}"
         )
-    print(f"\n[harness] 실행 기록: {run_path}")
+    print(f"\n[harness] run record: {run_path}")
 
     failed_now = [r["pr_id"] for r in results if not r["pass"]]
     if failed_now:
-        print(f"[harness] FAIL {len(failed_now)}건: {', '.join(failed_now)} - 재실행: make eval-failed")
+        print(f"[harness] {len(failed_now)} FAIL: {', '.join(failed_now)} - rerun: make eval-failed")
         return 1
     return 0
 

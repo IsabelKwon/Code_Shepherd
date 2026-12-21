@@ -1,12 +1,12 @@
-"""integration_demo.py — Dev3 → pr-comment-agent 통합 데모.
+"""integration_demo.py — Dev3 → pr-comment-agent integration demo.
 
-흐름:
-  [1] test-performance-agent.main.run() 으로 fixture 실행 → Dev3 결과
-  [2] aggregator: 이슈 집계 → verdict
-  [3] llm_refiner (heuristic 모드): comment 생성
-  [4] github_poster (dry-run): 파일 저장
+Flow:
+  [1] run the fixture with test-performance-agent.main.run() → Dev3 result
+  [2] aggregator: aggregate issues → verdict
+  [3] llm_refiner (heuristic mode): generate the comment
+  [4] github_poster (dry-run): save to a file
 
-두 에이전트가 형제 디렉토리에 있으므로 sys.path 교체 방식으로 import.
+The two agents are in sibling directories, so they are imported by swapping sys.path.
 """
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ import re
 import sys
 from pathlib import Path
 
-# ── UTF-8 안전 출력 (Windows cp949 환경 대응) ────────────────────────────────
+# ── UTF-8 safe output (for Windows cp949 environments) ───────────────────────
 _buf = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", errors="replace")
 
 
@@ -31,7 +31,7 @@ def _banner(step: int, title: str) -> None:
     _p("─" * 64)
 
 
-# ── 경로 설정 ────────────────────────────────────────────────────────────────
+# ── path setup ───────────────────────────────────────────────────────────────
 _HERE = Path(__file__).parent.resolve()           # pr-comment-agent/
 _DEV3_ROOT = (_HERE.parent / "test-performance-agent").resolve()
 _FIXTURE_REPO = str(_DEV3_ROOT / "tests" / "fixtures" / "sample_repo")
@@ -39,7 +39,7 @@ _FIXTURE_DIFF = _DEV3_ROOT / "tests" / "fixtures" / "sample_pr.diff"
 
 
 # ════════════════════════════════════════════════════════════════════════════
-# [1] Dev3 실행 (test-performance-agent)
+# [1] Run Dev3 (test-performance-agent)
 # ════════════════════════════════════════════════════════════════════════════
 _banner(1, "Dev3 실행 (test-performance-agent)")
 
@@ -60,7 +60,7 @@ _dev3_input = Dev3Input(
 
 _dev3_raw = _dev3_main.run(_dev3_input, _FIXTURE_REPO)
 
-# 직렬화 (dict) — sys.modules 교체 전에 데이터 보존
+# Serialize (dict) — keep the data before swapping sys.modules
 _dev3_dicts = [o.model_dump() for o in _dev3_raw]
 
 total_issues = sum(len(o.issues) for o in _dev3_raw)
@@ -74,7 +74,7 @@ _p(f"  Dev3 실행: {total_issues} 이슈 검출 (커버리지 {cov_str})")
 for _o in _dev3_raw:
     _p(f"    [{_o.agent}] critical={_o.summary.critical}  major={_o.summary.major}  minor={_o.summary.minor}")
 
-# ── dev3 모듈 캐시 제거 → pr-comment-agent 모듈 활성화 ──────────────────────
+# ── clear the dev3 module cache → activate the pr-comment-agent modules ─────
 _DEV3_MODULE_ROOTS = {
     "contracts", "main",
     "assemble", "config", "filter", "harness",
@@ -85,17 +85,17 @@ for _key in list(sys.modules.keys()):
     if _key.split(".")[0] in _DEV3_MODULE_ROOTS:
         del sys.modules[_key]
 
-sys.path.pop(0)                          # dev3 경로 제거
+sys.path.pop(0)                          # Remove the dev3 path
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
 
 
 # ════════════════════════════════════════════════════════════════════════════
-# [2] aggregator: 이슈 집계
+# [2] aggregator: aggregate issues
 # ════════════════════════════════════════════════════════════════════════════
 _banner(2, "aggregator: 이슈 집계")
 
-from contracts import AgentOutput, Developer  # pr-comment-agent 버전  # noqa: E402
+from contracts import AgentOutput, Developer  # pr-comment-agent version  # noqa: E402
 from aggregator import aggregate               # noqa: E402
 
 pr_outputs = [AgentOutput(**d) for d in _dev3_dicts]
@@ -106,7 +106,7 @@ _p(f"  집계: critical={_agg_summary.critical}  major={_agg_summary.major}  min
 
 
 # ════════════════════════════════════════════════════════════════════════════
-# [3] llm_refiner (heuristic 모드)
+# [3] llm_refiner (heuristic mode)
 # ════════════════════════════════════════════════════════════════════════════
 _banner(3, "llm_refiner (heuristic 모드): comment 생성")
 
@@ -132,7 +132,7 @@ _p(f"  dry-run 파일 저장: {gh_resp['path']}")
 
 
 # ════════════════════════════════════════════════════════════════════════════
-# 최종 요약 (ReviewReport 구조)
+# Final summary (ReviewReport structure)
 # ════════════════════════════════════════════════════════════════════════════
 from contracts import ReviewReport  # noqa: E402
 

@@ -1,106 +1,106 @@
-# AGENT_STATE_SCHEMA.md — LangGraph 공통 State 스키마
+# AGENT_STATE_SCHEMA.md — Common LangGraph State Schema
 
-**버전**: v1.0 | **위치**: `src/common/state.py` | **작성일**: 2026-06-04  
-**모든 모듈은 이 State 스키마를 기반으로 동작한다. 임의 재정의 금지.**
+**Version**: v1.0 | **Location**: `src/common/state.py` | **Date**: 2026-06-04  
+**Every module works from this State schema. Do not redefine it on your own.**
 
 ---
 
-## 1. 전체 State 필드 정의
+## 1. All State Fields
 
-| 필드 | 타입 | 설명 | 예시 | 사용 모듈 |
+| Field | Type | Description | Example | Used by |
 |------|------|------|------|-----------|
-| `task_id` | `str` | PR 리뷰 단위 고유 ID. UUID v4. | `"550e8400-e29b-41d4-a716"` | M1 생성, M2~M4 읽기 |
-| `trace_id` | `str` | LangSmith + DB 추적 ID | `"pr_3a9f1c2b44e0"` | M1 생성, 전 모듈 전달 |
-| `request_type` | `RequestType` | 요청 유형 분류 | `"pr_review"` | M1 분류, M1 라우팅 기준 |
-| `module_id` | `str` | 현재 처리 중인 모듈 ID | `"module_2"` | 각 모듈이 자신의 ID 기록 |
-| `developer` | `DeveloperInfo` | PR 작성자 정보 | (아래 참고) | M1 채움, M4 학습 추천에 사용 |
-| `pr_context` | `PRContext \| None` | PR 정보 (PR 리뷰 시에만) | (아래 참고) | M1 채움, M2/M3 읽기 |
-| `kms_context` | `KMSContext \| None` | KMS 검색 결과 | (아래 참고) | M1 채움, M2/M3/M4 읽기 |
-| `analysis_results` | `List[AgentResult]` | M2/M3 분석 결과 누적 목록 | `[{...}, {...}]` | M2/M3 추가, M4 읽기 |
-| `issues` | `List[IssueItem]` | 전체 이슈 목록 (취합) | `[{severity: "Major"...}]` | M2/M3 추가, M4 읽기 |
-| `validation_result` | `str \| None` | 현재 단계 검증 결과 | `"pass"` | 각 모듈 채움 |
-| `retry_count` | `int` | 현재 단계 재시도 횟수 | `0` | 각 모듈 증가 |
-| `status` | `AgentStatus` | 파이프라인 전체 상태 | `"running"` | 각 모듈이 갱신 |
-| `next_agent` | `str \| None` | 다음 실행할 모듈/노드 | `"module_4"` | M1/M4 라우팅 기록 |
-| `error_message` | `str \| None` | 오류 발생 시 메시지 | `"timeout: 30s"` | 실패 모듈이 채움 |
+| `task_id` | `str` | Unique ID of a PR review. UUID v4. | `"550e8400-e29b-41d4-a716"` | Created by M1, read by M2~M4 |
+| `trace_id` | `str` | LangSmith + DB trace ID | `"pr_3a9f1c2b44e0"` | Created by M1, passed to all modules |
+| `request_type` | `RequestType` | Request type classification | `"pr_review"` | Classified by M1, M1 routing criterion |
+| `module_id` | `str` | ID of the module currently processing | `"module_2"` | Each module records its own ID |
+| `developer` | `DeveloperInfo` | PR author information | (see below) | Filled by M1, used by M4 for learning recommendations |
+| `pr_context` | `PRContext \| None` | PR information (only for PR reviews) | (see below) | Filled by M1, read by M2/M3 |
+| `kms_context` | `KMSContext \| None` | KMS search results | (see below) | Filled by M1, read by M2/M3/M4 |
+| `analysis_results` | `List[AgentResult]` | Accumulated list of M2/M3 analysis results | `[{...}, {...}]` | Added by M2/M3, read by M4 |
+| `issues` | `List[IssueItem]` | List of all issues (combined) | `[{severity: "Major"...}]` | Added by M2/M3, read by M4 |
+| `validation_result` | `str \| None` | Validation result of the current step | `"pass"` | Filled by each module |
+| `retry_count` | `int` | Number of retries in the current step | `0` | Increased by each module |
+| `status` | `AgentStatus` | State of the whole pipeline | `"running"` | Updated by each module |
+| `next_agent` | `str \| None` | Next module/node to run | `"module_4"` | Recorded by M1/M4 routing |
+| `error_message` | `str \| None` | Message when an error occurs | `"timeout: 30s"` | Filled by the module that failed |
 
 ---
 
-## 2. 서브 모델 정의
+## 2. Sub-Models
 
 ### DeveloperInfo
 
-| 필드 | 타입 | 설명 | 예시 |
+| Field | Type | Description | Example |
 |------|------|------|------|
 | `user_id` | `str` | PostgreSQL `users.id` | `"usr_001"` |
-| `github_id` | `str` | GitHub 사용자명 | `"junior_dev_01"` |
-| `skill_level` | `SkillLevel` | 개발자 수준 | `"junior"` |
-| `tech_stack` | `List[str]` | 사용 기술 스택 | `["python", "fastapi"]` |
+| `github_id` | `str` | GitHub username | `"junior_dev_01"` |
+| `skill_level` | `SkillLevel` | Developer level | `"junior"` |
+| `tech_stack` | `List[str]` | Tech stack in use | `["python", "fastapi"]` |
 
 ### PRContext
 
-| 필드 | 타입 | 설명 | 예시 |
+| Field | Type | Description | Example |
 |------|------|------|------|
-| `pr_id` | `str` | GitHub PR 번호 | `"42"` |
-| `pr_diff` | `str` | unified diff 전체 | `"--- a/auth.py\n+++ b/auth.py\n..."` |
-| `repo` | `str` | 레포지토리 전체 경로 | `"org/backend-service"` |
-| `author_github_id` | `str` | PR 작성자 GitHub ID | `"junior_dev_01"` |
+| `pr_id` | `str` | GitHub PR number | `"42"` |
+| `pr_diff` | `str` | Full unified diff | `"--- a/auth.py\n+++ b/auth.py\n..."` |
+| `repo` | `str` | Full repository path | `"org/backend-service"` |
+| `author_github_id` | `str` | GitHub ID of the PR author | `"junior_dev_01"` |
 
 ### KMSContext
 
-| 필드 | 타입 | 설명 | 예시 |
+| Field | Type | Description | Example |
 |------|------|------|------|
-| `architecture_docs` | `List[str]` | 관련 chunk_id 목록 | `["chunk-001", "chunk-002"]` |
-| `coding_conventions` | `str` | 관련 코딩 컨벤션 텍스트 | `"N+1 쿼리 방지: for 루프 안에서..."` |
-| `previous_pr_issues` | `List[str]` | 이전 PR에서 발생한 이슈 패턴 | `["N+1 쿼리", "SQL 인젝션"]` |
+| `architecture_docs` | `List[str]` | List of related chunk_ids | `["chunk-001", "chunk-002"]` |
+| `coding_conventions` | `str` | Related coding convention text | `"Prevent N+1 queries: inside a for loop..."` |
+| `previous_pr_issues` | `List[str]` | Issue patterns found in past PRs | `["N+1 query", "SQL injection"]` |
 
 ### IssueItem
 
-| 필드 | 타입 | 설명 | 예시 |
+| Field | Type | Description | Example |
 |------|------|------|------|
-| `severity` | `Severity` | 심각도 | `"Critical"` |
-| `line` | `int` | 발생 라인 번호 | `42` |
-| `file` | `str` | 파일 경로 | `"src/auth.py"` |
-| `message` | `str` | 이슈 설명 | `"SQL 인젝션 취약점 발견"` |
-| `rule_id` | `str` | 규칙 ID | `"SEC-001"` |
-| `suggestion` | `str` | 수정 제안 | `"파라미터 바인딩 사용"` |
+| `severity` | `Severity` | Severity | `"Critical"` |
+| `line` | `int` | Line number where it occurs | `42` |
+| `file` | `str` | File path | `"src/auth.py"` |
+| `message` | `str` | Issue description | `"SQL injection vulnerability found"` |
+| `rule_id` | `str` | Rule ID | `"SEC-001"` |
+| `suggestion` | `str` | Suggested fix | `"Use parameter binding"` |
 
 ### IssueSummary
 
-| 필드 | 타입 | 설명 |
+| Field | Type | Description |
 |------|------|------|
-| `critical` | `int` | Critical 이슈 수 |
-| `major` | `int` | Major 이슈 수 |
-| `minor` | `int` | Minor 이슈 수 |
+| `critical` | `int` | Number of Critical issues |
+| `major` | `int` | Number of Major issues |
+| `minor` | `int` | Number of Minor issues |
 
 ### AgentResult (Output Contract)
 
-| 필드 | 타입 | 설명 |
+| Field | Type | Description |
 |------|------|------|
-| `task_id` | `str` | 작업 단위 ID |
-| `trace_id` | `str` | 추적 ID |
-| `agent_name` | `str` | 에이전트 이름 |
-| `module_id` | `str` | 모듈 ID |
-| `status` | `AgentStatus` | 실행 상태 |
-| `issues` | `List[IssueItem]` | 발견된 이슈 목록 |
-| `summary` | `IssueSummary` | 이슈 집계 |
+| `task_id` | `str` | ID of the unit of work |
+| `trace_id` | `str` | Trace ID |
+| `agent_name` | `str` | Agent name |
+| `module_id` | `str` | Module ID |
+| `status` | `AgentStatus` | Run status |
+| `issues` | `List[IssueItem]` | List of issues found |
+| `summary` | `IssueSummary` | Issue counts |
 | `validation_result` | `str` | `"pass \| fail \| skip"` |
-| `execution_ms` | `int` | 실행 시간 (밀리초) |
-| `next_agent` | `str \| None` | 다음 에이전트 |
+| `execution_ms` | `int` | Run time (milliseconds) |
+| `next_agent` | `str \| None` | Next agent |
 
 ---
 
-## 3. Pydantic BaseModel 코드 (`src/common/state.py`)
+## 3. Pydantic BaseModel Code (`src/common/state.py`)
 
-> 이 파일이 실제 구현 파일이다. 아래 코드를 `src/common/state.py`에 그대로 사용한다.
+> This is the actual implementation file. Use the code below as-is in `src/common/state.py`.
 
 ```python
 """
-공통 LangGraph State 스키마 — 모든 모듈이 공유하는 단일 진실의 원천.
+Common LangGraph State schema — the single source of truth shared by every module.
 
-모든 모듈은 PlatformState를 기반으로 동작한다.
-모듈 전용 필드가 필요하면 PlatformState를 상속하되,
-공통 필드는 절대 재정의하지 않는다.
+Every module works from PlatformState.
+If a module needs its own fields, inherit from PlatformState,
+but never redefine the common fields.
 """
 
 from __future__ import annotations
@@ -150,7 +150,7 @@ class ValidationResult(str, Enum):
 
 
 # ---------------------------------------------------------------------------
-# 서브 모델
+# Sub-models
 # ---------------------------------------------------------------------------
 
 class DeveloperInfo(BaseModel):
@@ -199,7 +199,7 @@ class IssueSummary(BaseModel):
 
 
 class AgentResult(BaseModel):
-    """Output Contract — 모든 Agent의 출력이 이 형식을 따른다."""
+    """Output Contract — the output of every Agent follows this format."""
 
     model_config = ConfigDict(strict=True)
 
@@ -216,7 +216,7 @@ class AgentResult(BaseModel):
 
 
 # ---------------------------------------------------------------------------
-# 공통 LangGraph State (TypedDict 형식 — LangGraph 호환)
+# Common LangGraph State (TypedDict format — LangGraph compatible)
 # ---------------------------------------------------------------------------
 
 from typing import TypedDict
@@ -224,66 +224,66 @@ from typing import TypedDict
 
 class PlatformState(TypedDict, total=False):
     """
-    모든 모듈이 공유하는 LangGraph State.
+    LangGraph State shared by every module.
 
-    total=False: 모든 필드가 optional. 각 모듈은 자신이 담당하는 필드만 채운다.
-    Module 1이 초기값을 설정하고, 이후 모듈들이 필드를 추가/갱신한다.
+    total=False: every field is optional. Each module fills only the fields it is responsible for.
+    Module 1 sets the initial values, then the other modules add/update fields.
 
-    필드 책임:
+    Field responsibility:
         task_id, trace_id, request_type, developer, pr_context, kms_context
-            → Module 1 (Orchestrator) 초기화
+            → initialized by Module 1 (Orchestrator)
         analysis_results, issues
-            → Module 2/3 (병렬 분석) 추가
+            → added by Modules 2/3 (parallel analysis)
         validation_result, retry_count, status, next_agent, error_message
-            → 각 모듈이 자신의 처리 결과를 기록
+            → each module records its own results
     """
 
-    # Module 1이 초기화
+    # initialized by Module 1
     task_id:      str
     trace_id:     str
     request_type: RequestType
     module_id:    str
 
-    # Module 1이 채움 (요청 파싱)
+    # filled by Module 1 (request parsing)
     developer:   DeveloperInfo
-    pr_context:  PRContext            # PR 리뷰 시에만
-    kms_context: KMSContext           # KMS 검색 후
+    pr_context:  PRContext            # only for PR reviews
+    kms_context: KMSContext           # after the KMS search
 
-    # Module 2/3이 채움 (병렬 분석 결과 누적)
+    # filled by Modules 2/3 (accumulated parallel analysis results)
     analysis_results: list[AgentResult]
     issues:           list[IssueItem]
 
-    # 각 모듈이 채움
+    # filled by each module
     validation_result: str            # "pass | fail | skip"
     retry_count:       int
     status:            AgentStatus
-    next_agent:        str            # None이면 END
-    error_message:     str            # 실패 시
+    next_agent:        str            # END if None
+    error_message:     str            # on failure
 
 
 # ---------------------------------------------------------------------------
-# 모듈별 State 확장 예시
+# Example of extending the State per module
 # ---------------------------------------------------------------------------
 
 class Module2State(PlatformState, total=False):
-    """Module 2 전용 추가 필드 (공통 필드 재정의 금지)."""
-    static_analysis_raw: str          # ESLint/Pylint 원본 출력
-    security_scan_raw:   str          # 보안 스캔 원본 출력
+    """Extra fields only for Module 2 (common fields must not be redefined)."""
+    static_analysis_raw: str          # raw ESLint/Pylint output
+    security_scan_raw:   str          # raw security scan output
 
 
 class Module4State(PlatformState, total=False):
-    """Module 4 전용 추가 필드."""
+    """Extra fields only for Module 4."""
     verdict:            str           # "lgtm | rework | escalate"
-    comment_body:       str           # GitHub 코멘트 마크다운
-    learning_resources: list[dict]    # 학습 자료 목록
-    onboarding_update:  dict          # 온보딩 이력 갱신 데이터
+    comment_body:       str           # GitHub comment in markdown
+    learning_resources: list[dict]    # list of learning material
+    onboarding_update:  dict          # data for updating the onboarding history
 ```
 
 ---
 
-## 4. 모듈별 State 사용 패턴
+## 4. State Usage Patterns per Module
 
-### Module 1 (Orchestrator) — State 초기화
+### Module 1 (Orchestrator) — Initializing the State
 
 ```python
 def initialize_state(webhook_payload: dict, user: DeveloperInfo) -> PlatformState:
@@ -307,11 +307,11 @@ def initialize_state(webhook_payload: dict, user: DeveloperInfo) -> PlatformStat
     }
 ```
 
-### Module 2/3 (분석) — State에 결과 추가
+### Module 2/3 (Analysis) — Adding Results to the State
 
 ```python
 def add_analysis_result(state: PlatformState, result: AgentResult) -> dict:
-    # LangGraph는 반환 dict의 키만 State에 병합한다
+    # LangGraph merges only the keys of the returned dict into the State
     return {
         "analysis_results": state.get("analysis_results", []) + [result],
         "issues":           state.get("issues", []) + result.issues,
@@ -320,7 +320,7 @@ def add_analysis_result(state: PlatformState, result: AgentResult) -> dict:
     }
 ```
 
-### Module 4 (Evaluator) — State 읽기 + 판정
+### Module 4 (Evaluator) — Reading the State + Verdict
 
 ```python
 def evaluate(state: PlatformState) -> dict:
@@ -345,41 +345,41 @@ def evaluate(state: PlatformState) -> dict:
 
 ---
 
-## 5. Module 5 — 독립 State
+## 5. Module 5 — Independent State
 
-Module 5 (GraphDB + YouTube)는 PlatformState를 사용하지 않는다.  
-doc_id / file_hash를 공통 키로 보존하여 향후 KMS 연결 가능하게 설계한다.
+Module 5 (GraphDB + YouTube) does not use PlatformState.  
+It keeps doc_id / file_hash as common keys so that it can be connected to the KMS later.
 
 ```python
 class Module5State(TypedDict, total=False):
-    """Module 5 전용 독립 State."""
-    # 공통 키 (향후 KMS 연결을 위해 필수 보존)
-    doc_id:            str           # UUID v4 — 반드시 생성
-    file_hash:         str           # SHA-256 — 중복 감지 + KMS 매칭용
-    source_system:     str           # 항상 "graph_youtube"
+    """Independent State only for Module 5."""
+    # common keys (must be kept for a later KMS connection)
+    doc_id:            str           # UUID v4 — must be created
+    file_hash:         str           # SHA-256 — duplicate detection + KMS matching
+    source_system:     str           # always "graph_youtube"
     original_filename: str
 
-    # 처리 결과
-    entities:          list[dict]    # 추출된 엔티티
-    relations:         list[dict]    # 엔티티 간 관계
-    keywords:          list[str]     # 키워드 목록
-    recommend_query:   list[str]     # YouTube 검색 쿼리
-    youtube_results:   list[dict]    # YouTube 추천 결과
+    # results
+    entities:          list[dict]    # extracted entities
+    relations:         list[dict]    # relations between entities
+    keywords:          list[str]     # list of keywords
+    recommend_query:   list[str]     # YouTube search queries
+    youtube_results:   list[dict]    # YouTube recommendation results
 
-    # 상태
+    # state
     status:            str           # "stored | failed"
     error_message:     str
 ```
 
 ---
 
-## 6. State 불변 규칙
+## 6. State Invariants
 
 ```
-□ PlatformState의 14개 공통 필드는 다른 TypedDict에서 재정의 금지
-□ Module 5는 PlatformState를 상속하지 않는다 (독립 State)
-□ task_id는 Module 1이 생성, 이후 변경 금지
-□ trace_id는 Module 1이 생성, 이후 변경 금지
-□ analysis_results는 덮어쓰기 금지 — 항상 기존 목록에 추가 (+= 패턴)
-□ status 갱신은 각 모듈의 마지막 반환에서만 수행
+□ The 14 common fields of PlatformState must not be redefined in another TypedDict
+□ Module 5 does not inherit PlatformState (independent State)
+□ task_id is created by Module 1 and never changed after that
+□ trace_id is created by Module 1 and never changed after that
+□ analysis_results must not be overwritten — always append to the existing list (+= pattern)
+□ status is updated only in the final return of each module
 ```

@@ -75,7 +75,7 @@ export function useGraphPipelineSSE({
             }));
           }
           if (payload.status === "SKIPPED") {
-            onSkipped?.(payload.reason ?? "이미 처리된 문서로 파이프라인을 건너뜁니다.");
+            onSkipped?.(payload.reason ?? "This document was already processed, so the pipeline is skipped.");
           }
           if (payload.status === "FAILED" && payload.step && payload.reason) {
             onStepFailed?.(payload.step as StepName, payload.reason);
@@ -113,7 +113,7 @@ export function useGraphPipelineSSE({
     es.onerror = () => {
       if (finishedRef.current) return;
       setIsConnected(false);
-      onError("SSE 연결 오류가 발생했습니다.");
+      onError("SSE connection error.");
       es.close();
     };
 

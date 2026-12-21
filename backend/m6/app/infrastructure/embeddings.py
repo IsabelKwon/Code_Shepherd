@@ -14,12 +14,12 @@ _ZERO_VEC: list[float] = [0.0] * _DIM
 
 
 class BgeEmbeddingClient:
-    """BAAI/bge-m3 로컬 SentenceTransformer 래퍼."""
+    """Local BAAI/bge-m3 SentenceTransformer wrapper."""
 
     def __init__(self, model_name: str = _MODEL_NAME) -> None:
-        logger.info("[BgeEmbeddingClient] 로컬 %s 로드 시작...", model_name)
+        logger.info("[BgeEmbeddingClient] loading local %s...", model_name)
         self._model = SentenceTransformer(model_name)
-        logger.info("[BgeEmbeddingClient] 로드 완료 — 1024차원 임베딩 준비.")
+        logger.info("[BgeEmbeddingClient] loaded — ready for 1024-dimension embeddings.")
 
     def embed(self, text: str) -> list[float]:
         if not text or not text.strip():

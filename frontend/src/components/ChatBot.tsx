@@ -73,7 +73,7 @@ export function ChatBot() {
       setMessages(prev => [...prev, { role: "bot", text: res.answer, response: res }]);
       setLatestSources(res.sources ?? []);
     } catch (e) {
-      const msg = e instanceof Error ? e.message : "알 수 없는 오류";
+      const msg = e instanceof Error ? e.message : "Unknown error";
       setMessages(prev => [...prev, { role: "bot", text: "", error: msg }]);
     } finally {
       setLoading(false);
@@ -103,11 +103,11 @@ export function ChatBot() {
         }}
       >
         <div style={{ padding: "16px 16px 8px", borderBottom: "1px solid #e2e8f0" }}>
-          <p style={{ margin: 0, fontSize: 12, fontWeight: 700, color: "#475569", textTransform: "uppercase", letterSpacing: "0.05em" }}>최근 질문</p>
+          <p style={{ margin: 0, fontSize: 12, fontWeight: 700, color: "#475569", textTransform: "uppercase", letterSpacing: "0.05em" }}>Recent questions</p>
         </div>
         <div style={{ flex: 1, padding: "8px", display: "flex", flexDirection: "column", gap: 4 }}>
           {recentQuestions.length === 0 ? (
-            <p style={{ color: "#94a3b8", fontSize: 13, textAlign: "center", padding: "24px 8px" }}>최근 질문이 없습니다</p>
+            <p style={{ color: "#94a3b8", fontSize: 13, textAlign: "center", padding: "24px 8px" }}>No recent questions</p>
           ) : (
             recentQuestions.map((q, i) => (
               <button
@@ -144,8 +144,8 @@ export function ChatBot() {
         <div style={{ flex: 1, overflowY: "auto", display: "flex", flexDirection: "column", gap: 16, padding: "16px 20px" }}>
           {messages.length === 0 && (
             <div style={{ textAlign: "center", color: "#94a3b8", marginTop: 48, fontSize: 14 }}>
-              <p>🤖 질문을 입력하면 KMS 지식 베이스에서 답변을 찾아드립니다.</p>
-              <p style={{ marginTop: 8, fontSize: 12 }}>예: "N+1 쿼리 방지 방법은?", "저장된 문서 목록 보여줘"</p>
+              <p>🤖 Ask a question to find answers in the KMS knowledge base.</p>
+              <p style={{ marginTop: 8, fontSize: 12 }}>e.g. "How do I prevent N+1 queries?", "Show me the stored documents"</p>
             </div>
           )}
 
@@ -178,7 +178,7 @@ export function ChatBot() {
           {loading && (
             <div style={{ display: "flex", alignItems: "flex-start" }}>
               <div style={{ padding: "10px 14px", borderRadius: "18px 18px 18px 4px", background: "#fff", boxShadow: "0 1px 3px rgba(0,0,0,0.1)", fontSize: 14, color: "#94a3b8" }}>
-                답변 생성 중...
+                Generating an answer...
               </div>
             </div>
           )}
@@ -191,7 +191,7 @@ export function ChatBot() {
             value={input}
             onChange={e => setInput(e.target.value)}
             onKeyDown={handleKeyDown}
-            placeholder="질문을 입력하세요 (Enter 전송, Shift+Enter 줄바꿈)"
+            placeholder="Ask a question (Enter to send, Shift+Enter for a new line)"
             rows={2}
             style={{ flex: 1, padding: "10px 14px", borderRadius: 12, border: "1px solid #e2e8f0", resize: "none", fontSize: 14, fontFamily: "inherit", outline: "none", background: "#fff" }}
           />
@@ -200,7 +200,7 @@ export function ChatBot() {
             disabled={!input.trim() || loading}
             style={{ padding: "10px 20px", borderRadius: 12, border: "none", background: input.trim() && !loading ? "#6366f1" : "#e2e8f0", color: input.trim() && !loading ? "#fff" : "#94a3b8", fontWeight: 600, fontSize: 14, cursor: input.trim() && !loading ? "pointer" : "default", transition: "background 0.2s" }}
           >
-            전송
+            Send
           </button>
         </div>
       </div>
@@ -219,11 +219,11 @@ export function ChatBot() {
         }}
       >
         <div style={{ padding: "16px 16px 8px", borderBottom: "1px solid #e2e8f0" }}>
-          <p style={{ margin: 0, fontSize: 12, fontWeight: 700, color: "#475569", textTransform: "uppercase", letterSpacing: "0.05em" }}>참고 문서</p>
+          <p style={{ margin: 0, fontSize: 12, fontWeight: 700, color: "#475569", textTransform: "uppercase", letterSpacing: "0.05em" }}>Sources</p>
         </div>
         <div style={{ flex: 1, padding: "8px" }}>
           {latestSources.length === 0 ? (
-            <p style={{ color: "#94a3b8", fontSize: 13, textAlign: "center", padding: "24px 8px" }}>답변 후 참고 문서가 표시됩니다</p>
+            <p style={{ color: "#94a3b8", fontSize: 13, textAlign: "center", padding: "24px 8px" }}>Sources appear after an answer</p>
           ) : (
             <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
               {latestSources.map((s, i) => <SourceCard key={i} source={s} />)}
@@ -238,7 +238,7 @@ export function ChatBot() {
 function RouterFlow({ intent, storages }: { intent: string; storages: string[] }) {
   return (
     <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", marginBottom: 2 }}>
-      <span style={{ fontSize: 11, color: "#94a3b8" }}>라우팅:</span>
+      <span style={{ fontSize: 11, color: "#94a3b8" }}>Routing:</span>
       <span style={{ fontSize: 11, padding: "2px 8px", borderRadius: 12, background: "#f1f5f9", color: "#475569", fontWeight: 600 }}>{intent}</span>
       <span style={{ fontSize: 11, color: "#cbd5e1" }}>→</span>
       {storages.map(s => (

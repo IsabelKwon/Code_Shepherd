@@ -1,5 +1,5 @@
 /**
- * TDD: 라우트 가드, 로그인 흐름, placeholder 표시.
+ * TDD: route guards, login flow, placeholder display.
  */
 
 import { render, screen } from "@testing-library/react";
@@ -8,7 +8,7 @@ import { MemoryRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { describe, expect, it } from "vitest";
 
-// 컴포넌트 임포트
+// Component imports
 import Login from "../pages/Login";
 import KmsPlaceholder from "../pages/kms/Placeholder";
 import ReviewPlaceholder from "../pages/review/Placeholder";
@@ -32,7 +32,7 @@ function renderWithProviders(ui: React.ReactElement, { initialEntries = ["/"] } 
 }
 
 // ---------------------------------------------------------------------------
-// 로그인 화면
+// Login page
 // ---------------------------------------------------------------------------
 
 describe("Login page", () => {
@@ -50,38 +50,38 @@ describe("Login page", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Placeholder 페이지
+// Placeholder pages
 // ---------------------------------------------------------------------------
 
 describe("Placeholder pages", () => {
-  it("KMS placeholder shows 준비 중", () => {
+  it("KMS placeholder shows Coming soon", () => {
     renderWithProviders(<KmsPlaceholder />);
     expect(screen.getByTestId("placeholder-kms")).toBeInTheDocument();
-    expect(screen.getByText(/준비 중/)).toBeInTheDocument();
+    expect(screen.getByText(/Coming soon/)).toBeInTheDocument();
   });
 
-  it("Review placeholder shows 준비 중", () => {
+  it("Review placeholder shows Coming soon", () => {
     renderWithProviders(<ReviewPlaceholder />);
     expect(screen.getByTestId("placeholder-review")).toBeInTheDocument();
-    expect(screen.getByText(/준비 중/)).toBeInTheDocument();
+    expect(screen.getByText(/Coming soon/)).toBeInTheDocument();
   });
 
-  it("Learning placeholder shows 준비 중", () => {
+  it("Learning placeholder shows Coming soon", () => {
     renderWithProviders(<LearningPlaceholder />);
     expect(screen.getByTestId("placeholder-learning")).toBeInTheDocument();
-    expect(screen.getByText(/커리큘럼 추천/)).toBeInTheDocument();
-    expect(screen.getByText(/준비 중/)).toBeInTheDocument();
+    expect(screen.getByText(/Curriculum Recommendations/)).toBeInTheDocument();
+    expect(screen.getByText(/Coming soon/)).toBeInTheDocument();
   });
 
-  it("Youtube placeholder shows 준비 중", () => {
+  it("Youtube placeholder shows Coming soon", () => {
     renderWithProviders(<YoutubePlaceholder />);
     expect(screen.getByTestId("placeholder-youtube")).toBeInTheDocument();
-    expect(screen.getByText(/준비 중/)).toBeInTheDocument();
+    expect(screen.getByText(/Coming soon/)).toBeInTheDocument();
   });
 
-  it("KMS manage placeholder shows 준비 중", () => {
+  it("KMS manage placeholder shows Coming soon", () => {
     renderWithProviders(<KmsManagePlaceholder />);
     expect(screen.getByTestId("placeholder-kms-manage")).toBeInTheDocument();
-    expect(screen.getByText(/준비 중/)).toBeInTheDocument();
+    expect(screen.getByText(/Coming soon/)).toBeInTheDocument();
   });
 });

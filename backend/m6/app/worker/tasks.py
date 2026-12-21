@@ -1,8 +1,8 @@
-﻿"""5단계 Celery 파이프라인 체인.
+﻿"""5-step Celery pipeline chain.
 
-실행 순서: Prescan -> Crawling -> Extract -> (HITL via API) -> WriteGraph
-PG -> Neo4j 쓰기 순서 고정 (데드락 방지)
-FAILED 클린업: staging DRAFT 삭제 + knowledge_documents state=FAILED
+Execution order: Prescan -> Crawling -> Extract -> (HITL via API) -> WriteGraph
+The write order is fixed as PG -> Neo4j (prevents deadlocks)
+FAILED cleanup: delete staging DRAFT + knowledge_documents state=FAILED
 """
 
 from __future__ import annotations
@@ -35,7 +35,7 @@ from app.domain.models import ConceptExtractionSchema
 _PG_DSN = pg_dsn()
 logger = logging.getLogger(__name__)
 
-# crawling-chunking-guide-v2.md §3 — Gemini가 ConceptExtractionSchema 구조를 벗어나지 않도록 강제하는 포맷 지시문
+# crawling-chunking-guide-v2.md §3 — format instructions that force Gemini to stay within the ConceptExtractionSchema structure
 _FORMAT_INSTRUCTIONS = (
     "다음 JSON 스키마를 반드시 준수하여 JSON 배열로만 응답하라 (설명 텍스트 금지):\n"
     + json.dumps(ConceptExtractionSchema.model_json_schema(), ensure_ascii=False)
@@ -43,10 +43,10 @@ _FORMAT_INSTRUCTIONS = (
 
 
 def _run_async(coro: Coroutine[Any, Any, Any]) -> Any:
-    """코루틴 실행 - LOCAL_DEBUG(task_always_eager) 모드에서 FastAPI 이벤트 루프 내부 호출 대응.
+    """Runs a coroutine - handles calls from inside the FastAPI event loop in LOCAL_DEBUG (task_always_eager) mode.
 
-    이미 실행 중인 이벤트 루프가 있으면(asyncio.run 호출 불가) 별도 스레드에서
-    새 루프를 만들어 실행한다.
+    If an event loop is already running (asyncio.run cannot be called), creates and runs
+    a new loop in a separate thread.
     """
     try:
         asyncio.get_running_loop()
@@ -75,7 +75,7 @@ def _log(session_id: str, agent: str, message: str) -> None:
 
 @celery_app.task(name="m6.prescan", bind=True, max_retries=3, queue="m6_graph")
 def prescan_task(self, session_id: str, url: str) -> dict:
-    """URL 메타 분석 + ETag/hash 중복 검증 + knowledge_documents PENDING 생성."""
+    """Analyzes URL metadata + checks ETag/hash duplicates + creates knowledge_documents PENDING."""
     _emit(session_id, {"type": "step_update", "step": "Input", "status": "RUNNING"})
     try:
         ctx = _run_async(_prescan_async(session_id, url))
@@ -100,10 +100,10 @@ def prescan_task(self, session_id: str, url: str) -> dict:
 
 
 def _make_doc_id(url: str, content_hash: str) -> str:
-    """doc_id 생성 - EXT_<URL 슬러그>_<content_hash> 형식.
+    """Creates a doc_id - format EXT_<URL slug>_<content_hash>.
 
-    URL의 fragment(#...)는 제거하고, 영숫자가 아닌 모든 문자를 '-'로 치환한다.
-    예) https://react.dev/reference/react-dom/preloadModule#parameters
+    Removes the URL fragment (#...) and replaces every non-alphanumeric character with '-'.
+    e.g. https://react.dev/reference/react-dom/preloadModule#parameters
         -> EXT_https---react-dev-reference-react-dom-preloadModule_<hash>
     """
     slug = re.sub(r"[^A-Za-z0-9]", "-", url.split("#", 1)[0])
@@ -152,7 +152,7 @@ async def _prescan_async(session_id: str, url: str) -> dict:
                 "doc_id": doc_id, "url": url, "session_id": session_id,
                 "suggestions": suggestions, **meta,
             }
-        logger.debug("[Prescan] etag:%s, 문서언어:%s, 프레임워크: %s, 언어: %s", etag, content_lang, meta.get("framework"), meta.get("lang"))   
+        logger.debug("[Prescan] etag:%s, document language:%s, framework: %s, language: %s", etag, content_lang, meta.get("framework"), meta.get("lang"))   
         return {"skip": False, "doc_id": doc_id, "url": url, "session_id": session_id, **meta}
     finally:
         await conn.close()
@@ -164,7 +164,7 @@ async def _list_frameworks(conn: asyncpg.Connection) -> list[str]:
 
 
 def _normalize_etag(raw: str | None) -> str | None:
-    """ETag 헤더 값을 정규화한다 (W/ 약한 검증 접두사 및 둘러싼 따옴표 제거)."""
+    """Normalizes an ETag header value (removes the W/ weak validation prefix and surrounding quotes)."""
     if not isinstance(raw, str) or not raw:
         return None
     if raw.startswith("W/"):
@@ -174,14 +174,14 @@ def _normalize_etag(raw: str | None) -> str | None:
 
 async def _fetch_meta(url: str) -> tuple[str | None, str, str]:
     etag: str | None = None
-    content_lang = ""  # 기본값은 한국어로 간주 - HEAD 실패 시에도 정의되어야 함
+    content_lang = ""  # Assume Korean by default - must be defined even if HEAD fails
     async with httpx.AsyncClient(timeout=30, follow_redirects=True) as client:
         try:
             head = await client.head(url)
             etag = _normalize_etag(head.headers.get("etag"))
             header_lang = head.headers.get("Content-Language", "").lower()
 
-            # 헤더에 언어 설정이 있다면 1차 획득
+            # If the header has a language setting, use it first
             if "en" in header_lang:
                 content_lang = "en"
             elif "ko" in header_lang:
@@ -191,7 +191,7 @@ async def _fetch_meta(url: str) -> tuple[str | None, str, str]:
         try:
             resp = await client.get(url)
             content = resp.content
-            # HEAD가 etag를 제공하지 않는 서버/CDN을 위한 GET 응답 폴백
+            # GET response fallback for servers/CDNs that do not provide an etag on HEAD
             if etag is None:
                 etag = _normalize_etag(resp.headers.get("etag"))
         except Exception:
@@ -215,7 +215,7 @@ async def _match_framework(conn: asyncpg.Connection, url: str) -> dict:
 
 @celery_app.task(name="m6.crawl", bind=True, max_retries=3, queue="m6_graph")
 def crawl_task(self, ctx: dict) -> dict:
-    """DOM 정제 텍스트 추출 스마트 청킹."""
+    """Smart chunking that extracts cleaned text from the DOM."""
     if ctx.get("skip") or ctx.get("awaiting_metadata"):
         return ctx
     session_id = ctx["session_id"]
@@ -242,9 +242,9 @@ async def _crawl_async(ctx: dict) -> dict:
     
     
     logger.debug("%s crawling page START %s", "=" * 10, "=" * 10)
-    logger.debug("[%s 자]원문: %s", len(text), text)
+    logger.debug("[%s chars] original: %s", len(text), text)
     logger.debug("%s crawling page CONVERT %s", "=" * 10, "=" * 10)
-    logger.debug("[%s 자]구조적 청크: %s", len(chunks), chunks)
+    logger.debug("[%s chars] structural chunk: %s", len(chunks), chunks)
     logger.debug("%s crawling page END %s", "=" * 10, "=" * 10)
     _log(session_id, "Crawler", f"구조적 청크 {len(chunks)}개 생성 (헤더/문단 경계 스냅)")
     return {**ctx, "chunks": chunks}
@@ -270,10 +270,10 @@ async def _extract_text(url: str) -> str:
             tag.decompose()
         for tag in soup.find_all(class_=_NOISE_CLASS_PATTERN):
             tag.decompose()
-        # <main>/role=main/<article> 우선 - 사이트 배너/메뉴/버전 알림 등
-        # 본문 외 영역(nextjs.org 등)이 nav/header 태그 밖에 있을 때 본문만 추출
+        # Prefer <main>/role=main/<article> - extracts only the body when areas outside it, such as
+        # site banners/menus/version notices, are outside the nav/header tags (nextjs.org etc.)
         content = soup.find("main") or soup.find(attrs={"role": "main"}) or soup.find("article") or soup
-        # h1~h3을 마크다운 헤더로 변환 - _chunk_text의 헤더 스냅 경계 탐지용
+        # Convert h1~h3 to markdown headers - so _chunk_text can detect header snap boundaries
         for level in (1, 2, 3):
             for heading in content.find_all(f"h{level}"):
                 heading.string = "#" * level + " " + heading.get_text(strip=True)
@@ -284,7 +284,7 @@ async def _extract_text(url: str) -> str:
 
 _HEADER_PATTERN = re.compile(r"(?m)^#{1,3} ")
 
-# 정책 2: RELATED_TO 판정 시 방어책/해결책 명칭 감지 → transplant_as_mechanism 트리거
+# Policy 2: detects defense/solution names on a RELATED_TO decision → triggers transplant_as_mechanism
 _DEFENSE_NAME_PATTERN = re.compile(r"(Protection|Defense|Mitigation|Guard|Filter|Handler)$")
 
 
@@ -294,13 +294,13 @@ def _chunk_text(
     max_len: int = 40000,
     overlap: int = 2500,
 ) -> list[str]:
-    """구조적 청킹 - 헤더/문단 경계 스냅 + 컨텍스트 오버랩 보존.
+    """Structural chunking - snaps to header/paragraph boundaries + keeps context overlap.
 
-    1. len(text) <= max_len: 단일 청크 반환
-    2. [start+min_len, start+max_len] 윈도우 내에서 가장 가까운 마크다운 헤더
-       (#, ##, ###) 직전, 없으면 빈 줄(문단 경계) 직후에서 컷
-    3. 적절한 경계가 없으면 max_len에서 강제 컷
-    4. 다음 청크 상단에 이전 청크의 마지막 overlap자를 중복 적재
+    1. len(text) <= max_len: returns a single chunk
+    2. within the [start+min_len, start+max_len] window, cuts just before the nearest markdown header
+       (#, ##, ###), or just after a blank line (paragraph boundary) if there is none
+    3. if there is no suitable boundary, forces a cut at max_len
+    4. repeats the last overlap characters of the previous chunk at the top of the next one
     """
     if not text:
         return [""]
@@ -339,13 +339,13 @@ def _chunk_text(
     return [c for c in chunks if c]
 
 
-# crawling-chunking-guide §2 — 본문 전체가 노이즈로 판정되어 적재 가능한 개념이
-# 하나도 없을 때 프론트엔드 팝업/단계 표시에 사용하는 안내 메시지
+# crawling-chunking-guide §2 — message used for the frontend popup/step display when the whole
+# body is judged to be noise and there is no concept to store
 _NO_CONCEPTS_FOUND_MESSAGE = "해당 페이지의 본문에서 분석 가능한 핵심 개념(안티패턴/약점)을 찾지 못했습니다."
 
 
 def _classify_error(exc: Exception) -> str:
-    """Celery 태스크 예외를 사용자 친화적 메시지로 변환."""
+    """Converts a Celery task exception to a user-friendly message."""
     if isinstance(exc, httpx.HTTPStatusError):
         code = exc.response.status_code
         if code == 503:
@@ -362,7 +362,7 @@ def _classify_error(exc: Exception) -> str:
 
 @celery_app.task(name="m6.extract", bind=True, max_retries=3, queue="m6_graph")
 def extract_task(self, ctx: dict) -> dict:
-    """LLM 개념 추출 + 벡터 임베딩 + staging DRAFT 적재."""
+    """LLM concept extraction + vector embedding + staging DRAFT storage."""
     if ctx.get("skip") or ctx.get("awaiting_metadata"):
         return ctx
     session_id = ctx["session_id"]
@@ -480,7 +480,7 @@ async def _extract_async(ctx: dict) -> dict:
 
 
 async def _list_allowed_domains(conn: asyncpg.Connection) -> list[str]:
-    """Layer 0 - 활성 도메인 레지스트리 조회 (LLM 추출 시 domains 분류 컨텍스트로 주입)."""
+    """Layer 0 - gets the active domain registry (injected as context for classifying domains during LLM extraction)."""
     rows = await conn.fetch(
         "SELECT name FROM domain_registry WHERE is_active = true ORDER BY name"
     )
@@ -488,7 +488,7 @@ async def _list_allowed_domains(conn: asyncpg.Connection) -> list[str]:
 
 
 def _ensure_domains(concept: dict, ctx: dict, allowed_domains: list[str]) -> None:
-    """[Checkpoint] 도메인 배지 누락 검증 - Layer 0 allowed_domains 기준으로 정규화한다."""
+    """[Checkpoint] checks for missing domain badges - normalizes against the Layer 0 allowed_domains."""
     raw = concept.get("domains") or []
     if allowed_domains:
         domains = [d for d in raw if d in allowed_domains]
@@ -500,12 +500,12 @@ def _ensure_domains(concept: dict, ctx: dict, allowed_domains: list[str]) -> Non
 
 
 def _validate_concepts(concepts: list[dict], session_id: str, doc_id: str) -> list[dict]:
-    """[Checkpoint] Pydantic 강제 파싱 + 논리 무결성 검증 (crawling-chunking-guide-v2.md §1, §2).
+    """[Checkpoint] Pydantic forced parsing + logical integrity check (crawling-chunking-guide-v2.md §1, §2).
 
-    description_ko 노이즈 위반은 "이 청크에는 분석 가능한 본문이 없다"는 신호로 보고
-    해당 개념만 건너뛴다 (취약점/안티패턴과 무관한 페이지일 수 있음). 그 외 스키마/온톨로지
-    위반은 ValidationError를 그대로 전파하여 extract_task의 except 블록이 staging 적재를
-    차단하고 세션을 FAILED로 전이시키도록 한다.
+    A description_ko noise violation is treated as a sign that "this chunk has no body to analyze",
+    so only that concept is skipped (the page may be unrelated to weaknesses/anti-patterns). For any other schema/ontology
+    violation, ValidationError propagates unchanged so that the except block of extract_task blocks
+    staging storage and moves the session to FAILED.
     """
     validated: list[dict] = []
     for concept in concepts:
@@ -541,15 +541,15 @@ async def _llm_extract(chunk: str, ctx: dict, metadata: dict | None = None) -> l
 def _mock_extract(chunk: str, ctx: dict, metadata: dict | None = None) -> list[dict]:
     short_hash = hashlib.md5(chunk[:50].encode()).hexdigest()[:6]
     fw = ctx.get("framework") or "unknown"
-    # crawling-chunking-guide-v3.md §2 — concept_name은 ^[A-Z][a-zA-Z0-9]+$ PascalCase 강제
-    # (concept_ 접두사/해시 접미사/프레임워크 원형(예: "Next.js") 금지)
+    # crawling-chunking-guide-v3.md §2 — concept_name must be PascalCase, ^[A-Z][a-zA-Z0-9]+$
+    # (no concept_ prefix, hash suffix or raw framework name (e.g. "Next.js"))
     fw_pascal = re.sub(r"[^A-Za-z0-9+-]", "", fw) or "Unknown"
     fw_pascal = fw_pascal[0].upper() + fw_pascal[1:]
     allowed_domains = (metadata or {}).get("allowed_domains") or []
     domains = [allowed_domains[0]] if allowed_domains else [ctx.get("source_prefix", "external")]
     return [{
         "concept_name": f"{fw_pascal}Concept{short_hash.capitalize()}",
-        "concept_type": "antipattern",  # ◄ 형님의 결정 반영 (antipattern 고정)
+        "concept_type": "antipattern",  # ◄ Reflects the team's decision (fixed to antipattern)
         "cwe_id": "CWE-000",
         "owasp_id": None,
         "severity": "medium",
@@ -573,7 +573,7 @@ def _mock_extract(chunk: str, ctx: dict, metadata: dict | None = None) -> list[d
                 ]
             }
         ],
-        "config_properties": []  # ◄ 스키마 구조 싱크용 추가
+        "config_properties": []  # ◄ Added to keep the schema structure in sync
     }]
 
 async def _gemini_extract(chunk: str, ctx: dict, metadata: dict | None = None) -> list[dict]:
@@ -624,7 +624,7 @@ async def _gemini_extract(chunk: str, ctx: dict, metadata: dict | None = None) -
     )
     
     logger.debug("%s gemini_raw_request START %s", "=" * 10, "=" * 10)
-    logger.debug("[%s 자] %s", len(prompt), prompt)
+    logger.debug("[%s chars] %s", len(prompt), prompt)
     logger.debug("%s gemini_raw_request END %s", "=" * 10, "=" * 10)
     async with httpx.AsyncClient(timeout=60) as client:
         resp = await client.post(
@@ -635,7 +635,7 @@ async def _gemini_extract(chunk: str, ctx: dict, metadata: dict | None = None) -
         resp.raise_for_status()
         text = resp.json()["candidates"][0]["content"]["parts"][0]["text"]
     logger.debug("%s gemini_raw_response START %s", "=" * 10, "=" * 10)
-    logger.debug("[%s 자] %s", len(text), text)
+    logger.debug("[%s chars] %s", len(text), text)
     logger.debug("%s gemini_raw_response END %s", "=" * 10, "=" * 10)
     logger.debug("gemini_raw_response chunk_len=%d response=%s", len(chunk), text)
     try:
@@ -649,7 +649,7 @@ async def _gemini_extract(chunk: str, ctx: dict, metadata: dict | None = None) -
 
 @celery_app.task(name="m6.write_graph", bind=True, max_retries=3, queue="m6_graph")
 def write_graph_task(self, session_id: str) -> dict:
-    """APPROVED staging_concepts -> Neo4j 쓰기 -> COMMITTED."""
+    """APPROVED staging_concepts -> Neo4j write -> COMMITTED."""
     _emit(session_id, {"type": "step_update", "step": "Writer", "status": "RUNNING"})
     try:
         result = _run_async(_write_graph_async(session_id))
@@ -703,7 +703,7 @@ async def _write_graph_async(session_id: str) -> dict:
                         and row["target_concept_name"]
                         and _DEFENSE_NAME_PATTERN.search(concept.concept_name)
                     ):
-                        # 정책 2: 방어책 오기출 → target의 L3 Mechanism으로 격하 이식
+                        # Policy 2: wrongly extracted defense → demoted to an L3 Mechanism of target
                         await repo.transplant_as_mechanism(concept, row["target_concept_name"])
                     else:
                         await repo.merge_concept(concept)
@@ -765,12 +765,12 @@ async def _update_doc_state_conn(conn: asyncpg.Connection, doc_id: str, state: s
 
 
 def trigger_pipeline(session_id: str, url: str) -> None:
-    """prescan -> crawl -> extract 체인 비동기 실행."""
+    """Runs the prescan -> crawl -> extract chain asynchronously."""
     chain = prescan_task.s(session_id, url) | crawl_task.s() | extract_task.s()
     chain.apply_async()
 
 
 def resume_pipeline(ctx: dict) -> None:
-    """HITL 메타데이터 입력(또는 skip) 완료 후 crawl -> extract 체인 재개."""
+    """Resumes the crawl -> extract chain after HITL metadata input (or skip)."""
     chain = crawl_task.s(ctx) | extract_task.s()
     chain.apply_async()

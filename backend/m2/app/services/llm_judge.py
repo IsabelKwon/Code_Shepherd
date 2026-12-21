@@ -1,22 +1,22 @@
-"""LLM-judge 레이어 — 도구가 뽑은 이슈의 severity/suggestion을 LLM이 재판단.
+"""LLM-judge layer — the LLM re-judges severity/suggestion of the issues found by the tools.
 
-dev2/nodes/llm_judge.py 청사진을 app/ 계약(IssueItem)에 맞춰 자립형으로 미러링.
-context(architecture_docs / coding_conventions / previous_pr_issues)를 프롬프트에
-주입해 판단 근거를 보강한다.
+Mirrors the dev2/nodes/llm_judge.py blueprint as a self-contained version for the app/ contract (IssueItem).
+Injects context (architecture_docs / coding_conventions / previous_pr_issues) into the prompt
+to strengthen the basis for the judgment.
 
-설계 불변식:
-  - **mock = 무해 no-op**: USE_MOCK_LLM=true(현재 운영 기본값)에서는 원본 이슈를
-    그대로 반환한다. app/은 라이브 스텁이므로 mock placeholder로 출력을 오염시키지
-    않는다. 실제 재판단은 USE_MOCK_LLM=false일 때만 수행한다.
-  - **graceful**: 타임아웃·파싱실패·개별 이슈 예외 시 원본 severity/suggestion 유지
-    (CLAUDE.md §6·§12). LLM 실패가 분석을 중단시키지 않는다.
-  - **lazy import**: langchain_anthropic는 실제 호출 경로에서만 import한다
-    (mock/미설치 환경에서 모듈 로드가 깨지지 않도록).
+Design invariants:
+  - **mock = harmless no-op**: with USE_MOCK_LLM=true (the current production default) the original issues
+    are returned unchanged. app/ is a live stub, so it does not pollute the output with mock
+    placeholders. Real re-judging happens only with USE_MOCK_LLM=false.
+  - **graceful**: keeps the original severity/suggestion on a timeout, parsing failure or per-issue exception
+    (CLAUDE.md §6·§12). An LLM failure does not stop the analysis.
+  - **lazy import**: langchain_anthropic is imported only in the real call path
+    (so that loading the module does not break in mock environments or when it is not installed).
 
-모델 라우팅(비용 최적화):
-  Critical → claude-sonnet-4-6   (보안/품질 직접 영향)
-  Major    → claude-haiku-4-5    (빠르고 저렴)
-  Minor    → LLM 생략             (CLI 도구 판단 신뢰)
+Model routing (cost optimization):
+  Critical → claude-sonnet-4-6   (direct impact on security/quality)
+  Major    → claude-haiku-4-5    (fast and cheap)
+  Minor    → LLM skipped          (trust the CLI tool's judgment)
 """
 
 from __future__ import annotations
@@ -34,13 +34,13 @@ log = logging.getLogger(__name__)
 MODEL_ROUTING: dict[str, str | None] = {
     "Critical": "claude-sonnet-4-6",
     "Major": "claude-haiku-4-5-20251001",
-    "Minor": None,  # LLM 생략 — CLI 도구 판단 신뢰
+    "Minor": None,  # LLM skipped — trust the CLI tool's judgment
 }
 
 VALID_SEVERITIES = frozenset({"Critical", "Major", "Minor"})
 LLM_TIMEOUT_SEC = 30.0
 
-# 모델별 ChatAnthropic 인스턴스 캐시
+# Cache of ChatAnthropic instances per model
 _llm_cache: dict[str, object] = {}
 
 
@@ -49,7 +49,7 @@ def _use_mock() -> bool:
 
 
 def summarize(issues: list[IssueItem]) -> IssueSummary:
-    """재판단 후 issues로부터 severity 요약을 다시 계산한다."""
+    """Recalculates the severity summary from issues after re-judging."""
     summary = IssueSummary()
     for issue in issues:
         if issue.severity == "Critical":
@@ -61,7 +61,7 @@ def summarize(issues: list[IssueItem]) -> IssueSummary:
     return summary
 
 
-# ── 프롬프트 빌더 ──────────────────────────────────────────────────────────
+# ── prompt builder ─────────────────────────────────────────────────────────
 
 def build_judge_prompt(
     issue: IssueItem,
@@ -69,11 +69,11 @@ def build_judge_prompt(
     developer_level: str,
     tech_stack: list[str],
 ) -> str:
-    """context 3필드를 주입한 severity 재판단 프롬프트를 만든다.
+    """Builds the severity re-judging prompt with the 3 context fields injected.
 
-    - coding_conventions  → 컨벤션 위반이면 가중
-    - previous_pr_issues  → 반복 실수면 severity 상향/강조
-    - architecture_docs   → 아키텍처 맥락 근거
+    - coding_conventions  → more weight for convention violations
+    - previous_pr_issues  → raise/emphasize severity for repeated mistakes
+    - architecture_docs   → evidence from the architecture context
     """
     parts: list[str] = []
     if context.coding_conventions:
@@ -109,10 +109,10 @@ def build_judge_prompt(
     )
 
 
-# ── LLM 응답 파싱 ──────────────────────────────────────────────────────────
+# ── LLM response parsing ───────────────────────────────────────────────────
 
 def _extract_json_object(content: object) -> str:
-    """LLM 응답에서 json.loads에 넘길 JSON 본문을 추출(코드펜스/잡텍스트 제거)."""
+    """Extracts the JSON body for json.loads from the LLM response (removes code fences/extra text)."""
     if isinstance(content, list):
         text = "".join(
             b.get("text", "") if isinstance(b, dict) else str(b) for b in content
@@ -133,20 +133,20 @@ def _extract_json_object(content: object) -> str:
 
 
 def _get_llm(model_id: str):
-    """ChatAnthropic 인스턴스(캐시). langchain_anthropic은 여기서만 lazy import."""
+    """ChatAnthropic instance (cached). langchain_anthropic is lazily imported only here."""
     if model_id not in _llm_cache:
-        from langchain_anthropic import ChatAnthropic  # lazy — 실제 호출 경로에서만
+        from langchain_anthropic import ChatAnthropic  # lazy — only in the real call path
 
         _llm_cache[model_id] = ChatAnthropic(
             model=model_id,
-            temperature=0,  # severity 분류는 결정적 출력 필요
+            temperature=0,  # Severity classification needs deterministic output
             api_key=os.getenv("ANTHROPIC_API_KEY"),
         )
     return _llm_cache[model_id]
 
 
 async def _call_llm_with_retry(prompt: str, model_id: str, max_retries: int = 1) -> dict:
-    """LLM 호출 + JSON 파싱 + 재시도(CLAUDE.md §12). 전부 실패 시 {} 반환."""
+    """LLM call + JSON parsing + retries (CLAUDE.md §12). Returns {} if everything fails."""
     from langchain_core.messages import HumanMessage  # lazy
 
     llm = _get_llm(model_id)
@@ -179,9 +179,9 @@ async def _judge_single_issue(
     developer_level: str,
     tech_stack: list[str],
 ) -> IssueItem:
-    """단일 이슈 재판단. Minor 생략, 실패/타임아웃 시 원본 유지."""
+    """Re-judges a single issue. Minor is skipped; the original is kept on failure/timeout."""
     model_id = MODEL_ROUTING.get(issue.severity)
-    if model_id is None:  # Minor — LLM 생략
+    if model_id is None:  # Minor — LLM skipped
         return issue
 
     prompt = build_judge_prompt(issue, context, developer_level, tech_stack)
@@ -190,10 +190,10 @@ async def _judge_single_issue(
             _call_llm_with_retry(prompt, model_id), timeout=LLM_TIMEOUT_SEC
         )
     except asyncio.TimeoutError:
-        log.warning("llm_judge: %s 타임아웃 — 원본 유지", issue.severity)
+        log.warning("llm_judge: %s timed out — keeping the original", issue.severity)
         llm_result = {}
 
-    if not llm_result:  # 파싱 실패·타임아웃 → 원본 유지
+    if not llm_result:  # Parsing failure or timeout → keep the original
         return issue
 
     new_severity = llm_result.get("severity", issue.severity)
@@ -206,10 +206,10 @@ async def judge_issues(
     context: AnalysisContext,
     developer: DeveloperProfile | None,
 ) -> list[IssueItem]:
-    """이슈 목록에 LLM severity 재판단을 적용한다.
+    """Applies LLM severity re-judging to the issue list.
 
-    USE_MOCK_LLM=true(기본)이면 원본 그대로 반환(no-op). 실제 LLM은 false일 때만.
-    개별 이슈 예외는 원본으로 fallback(CLAUDE.md §12) — 전체 중단 없음.
+    With USE_MOCK_LLM=true (default) returns the originals unchanged (no-op). The real LLM runs only when false.
+    A per-issue exception falls back to the original (CLAUDE.md §12) — never stops the whole run.
     """
     if not issues or _use_mock():
         return issues
@@ -226,7 +226,7 @@ async def judge_issues(
     judged: list[IssueItem] = []
     for idx, result in enumerate(results):
         if isinstance(result, Exception):
-            log.error("llm_judge: 이슈 %d 예외 — %s | 원본 유지", idx, result)
+            log.error("llm_judge: issue %d exception — %s | keeping the original", idx, result)
             judged.append(issues[idx])
         else:
             judged.append(result)

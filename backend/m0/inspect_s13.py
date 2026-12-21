@@ -7,7 +7,7 @@ PPTX = r"D:\Code-Shepherd\presentation\kms_presentation_v2(수정중).pptx"
 prs  = Presentation(PPTX)
 sl   = prs.slides[12]  # S13 (0-based)
 
-print("=== S13 전체 shape 목록 ===")
+print("=== All shapes on S13 ===")
 for i, sh in enumerate(sl.shapes):
     if sh.has_text_frame:
         texts = [p.text.strip() for p in sh.text_frame.paragraphs if p.text.strip()]

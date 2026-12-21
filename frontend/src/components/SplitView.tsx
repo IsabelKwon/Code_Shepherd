@@ -108,7 +108,7 @@ export function SplitView({ markdown, pageImages, rawText }: SplitViewProps) {
           <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 3 }}>
             <button
               onClick={() => setZoom(z => Math.max(50, z - 25))}
-              title="축소"
+              title="Zoom out"
               style={zoomBtn}
             >−</button>
             <span style={{ fontSize: 11, color: "#64748b", minWidth: 34, textAlign: "center" }}>
@@ -116,14 +116,14 @@ export function SplitView({ markdown, pageImages, rawText }: SplitViewProps) {
             </span>
             <button
               onClick={() => setZoom(z => Math.min(300, z + 25))}
-              title="확대"
+              title="Zoom in"
               style={zoomBtn}
             >+</button>
             <button
               onClick={() => setZoom(100)}
-              title="너비 맞춤"
+              title="Fit width"
               style={{ ...zoomBtn, padding: "0 7px", minWidth: 36, fontSize: 10 }}
-            >맞춤</button>
+            >Fit</button>
           </div>
         </div>
 
@@ -144,13 +144,13 @@ export function SplitView({ markdown, pageImages, rawText }: SplitViewProps) {
             }}>{rawText}</pre>
           ) : pageImages.length === 0 ? (
             <p style={{ color: "#94a3b8", fontSize: 13, textAlign: "center", margin: "32px 0" }}>
-              페이지 이미지가 없습니다
+              No page images
             </p>
           ) : currentImage ? (
             <img
               data-testid="pdf-page-image"
               src={currentImage.url}
-              alt={`페이지 ${currentPage}`}
+              alt={`Page ${currentPage}`}
               style={{
                 display:     "block",
                 width:       `${zoom}%`,
@@ -199,7 +199,7 @@ export function SplitView({ markdown, pageImages, rawText }: SplitViewProps) {
           background:    "#fff",
         }}
       >
-        {/* 왼쪽 툴바와 높이를 맞추는 헤더 */}
+        {/* Header that matches the height of the left toolbar */}
         <div style={{
           padding:      "5px 14px",
           borderBottom: "1px solid #e2e8f0",
@@ -210,7 +210,7 @@ export function SplitView({ markdown, pageImages, rawText }: SplitViewProps) {
           height:       36,
           boxSizing:    "border-box",
         }}>
-          <span style={{ fontSize: 11, fontWeight: 600, color: "#64748b" }}>파싱 결과</span>
+          <span style={{ fontSize: 11, fontWeight: 600, color: "#64748b" }}>Parsing Result</span>
         </div>
 
         <div style={{ flex: 1, overflowY: "auto", overflowX: "auto", padding: "14px 18px", fontSize: 14, lineHeight: 1.7, color: "#1e293b" }}>

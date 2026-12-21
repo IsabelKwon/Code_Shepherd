@@ -1,4 +1,4 @@
-"""TDD: 팀 초대 — github_id, 수락/거절, 멤버 프로필 enrichment."""
+"""TDD: team invitations — github_id, accept/decline, member profile enrichment."""
 
 from __future__ import annotations
 

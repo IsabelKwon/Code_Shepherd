@@ -1,4 +1,4 @@
-"""PR ingest 및 팀별 조회 — pull_requests + teams."""
+"""PR ingest and per-team queries — pull_requests + teams."""
 
 from __future__ import annotations
 

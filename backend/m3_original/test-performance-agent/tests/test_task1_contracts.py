@@ -1,4 +1,4 @@
-"""Task 1 — contracts.py: Pydantic 모델 검증 테스트."""
+"""Task 1 — contracts.py: Pydantic model validation tests."""
 import pytest
 from pydantic import ValidationError
 
@@ -27,21 +27,21 @@ def test_issue_line_optional():
 
 
 def test_issue_dev2_aligned_columns():
-    """Dev2와 통일한 scan_issues 컬럼: 추가 5개 기본 빈 값, 삭제 2개 없음."""
+    """scan_issues columns unified with Dev2: 5 added with empty defaults, 2 removed."""
     from contracts import Issue
     issue = Issue(severity="Major", file="src/posts.py", line=7,
                   message="N+1", rule_id="PERF-002")
-    # 추가 컬럼 — 기본 빈 값
+    # Added columns — empty by default
     assert issue.github_id == ""
     assert issue.code_snippet == ""
     assert issue.programming_language == ""
     assert issue.framework == ""
     assert issue.framework_version == ""
-    # 유지 컬럼
+    # Kept columns
     assert issue.keyword == ""
     assert issue.sub_category == ""
     assert issue.code_context == ""
-    # 삭제 컬럼 — 모델에 없음
+    # Removed columns — not in the model
     assert not hasattr(issue, "sub_keyword")
     assert not hasattr(issue, "metric_value")
 

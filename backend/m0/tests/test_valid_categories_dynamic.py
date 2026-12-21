@@ -1,20 +1,20 @@
 """
-P0 — VALID_CATEGORIES 동적 로드 테스트
+P0 — dynamic loading tests for VALID_CATEGORIES
 
-현재 버그:
-    stage5_metadata_agent.py 와 stage5b_metadata_validate_agent.py 가
-    `from _category_definitions import VALID_CATEGORIES` 로 임포트하면
-    로컬 바인딩이 생성되어, lifespan 에서 `_category_definitions.VALID_CATEGORIES` 를
-    갱신해도 stage5/5b 는 여전히 원래 frozenset 을 본다.
+Current bug:
+    When stage5_metadata_agent.py and stage5b_metadata_validate_agent.py import with
+    `from _category_definitions import VALID_CATEGORIES`,
+    a local binding is created, so even if lifespan updates `_category_definitions.VALID_CATEGORIES`,
+    stage5/5b still see the original frozenset.
 
-    결과: KB Evolution 으로 "인사정책" 을 추가해도 다음 문서는 또 HITL 트리거.
+    Result: even after "인사정책" is added through KB Evolution, the next document triggers HITL again.
 
-기대 동작:
-    1. `_category_definitions.VALID_CATEGORIES` 를 갱신하면
-       stage5_metadata 함수가 `is_new=False` 를 반환해야 한다.
-    2. stage5b 규칙 검사도 동일하게 동작해야 한다.
-    3. main.py lifespan 이 `get_valid_categories()` 를 호출해
-       `_category_definitions.VALID_CATEGORIES` 를 갱신해야 한다.
+Expected behavior:
+    1. After `_category_definitions.VALID_CATEGORIES` is updated,
+       the stage5_metadata function must return `is_new=False`.
+    2. The stage5b rule check must behave the same way.
+    3. The lifespan in main.py must call `get_valid_categories()` and
+       update `_category_definitions.VALID_CATEGORIES`.
 """
 
 from __future__ import annotations
@@ -27,28 +27,28 @@ import pytest
 import app.pipeline._category_definitions as _cat_defs
 
 
-# ─── 공통 픽스처 ───────────────────────────────────────────────────────────────
+# ─── Shared fixtures ───────────────────────────────────────────────────────────
 
 @pytest.fixture(autouse=True)
 def restore_valid_categories():
-    """각 테스트 후 원래 VALID_CATEGORIES 복원."""
+    """Restores the original VALID_CATEGORIES after each test."""
     original = _cat_defs.VALID_CATEGORIES
     yield
     _cat_defs.VALID_CATEGORIES = original
 
 
-# ─── 테스트 1: stage5 — 모듈 변수 갱신 시 is_new 변경 ─────────────────────────
+# ─── Test 1: stage5 — is_new changes when the module variable is updated ──────
 
 @pytest.mark.asyncio
 async def test_stage5_new_category_recognized_after_module_update():
     """
-    _cat_defs.VALID_CATEGORIES 를 갱신하면 stage5 가 is_new=False 를 반환해야 한다.
+    After _cat_defs.VALID_CATEGORIES is updated, stage5 must return is_new=False.
 
-    현재 구현은 로컬 바인딩을 사용하므로 이 테스트는 RED 다.
+    The current implementation uses a local binding, so this test is RED.
     """
     from app.pipeline.stage5_metadata_agent import stage5_metadata
 
-    # DB 에 "인사정책" 이 추가된 상태 시뮬레이션
+    # Simulate the state where "인사정책" has been added to the DB
     _cat_defs.VALID_CATEGORIES = _cat_defs.VALID_CATEGORIES | {"인사정책"}
 
     mock_metadata = {
@@ -73,26 +73,26 @@ async def test_stage5_new_category_recognized_after_module_update():
         }
         result = await stage5_metadata(state)
 
-    # 핵심 assertion: DB 에 추가된 카테고리는 is_new=False 여야 한다
+    # Key assertion: a category added to the DB must have is_new=False
     assert result["category_is_new"] is False, (
         f"category_is_new={result['category_is_new']} — "
-        "_cat_defs.VALID_CATEGORIES 를 갱신했는데도 stage5 가 is_new=True 반환. "
-        "stage5 가 모듈 변수 대신 로컬 바인딩을 사용 중."
+        "stage5 returns is_new=True even though _cat_defs.VALID_CATEGORIES was updated. "
+        "stage5 is using a local binding instead of the module variable."
     )
 
 
-# ─── 테스트 2: stage5b — 모듈 변수 갱신 시 규칙 검사 통과 ─────────────────────
+# ─── Test 2: stage5b — rule check passes when the module variable is updated ──
 
 @pytest.mark.asyncio
 async def test_stage5b_new_category_passes_rule_check_after_module_update():
     """
-    _cat_defs.VALID_CATEGORIES 를 갱신하면 stage5b 규칙 검사에서 HITL 이 트리거되지 않아야 한다.
+    After _cat_defs.VALID_CATEGORIES is updated, the stage5b rule check must not trigger HITL.
 
-    현재 구현은 로컬 바인딩을 사용하므로 이 테스트는 RED 다.
+    The current implementation uses a local binding, so this test is RED.
     """
     from app.pipeline.stage5b_metadata_validate_agent import stage5b_metadata_validate
 
-    # DB 에 "인사정책" 이 추가된 상태 시뮬레이션
+    # Simulate the state where "인사정책" has been added to the DB
     _cat_defs.VALID_CATEGORIES = _cat_defs.VALID_CATEGORIES | {"인사정책"}
 
     state = {
@@ -115,23 +115,23 @@ async def test_stage5b_new_category_passes_rule_check_after_module_update():
     ):
         result = await stage5b_metadata_validate(state)
 
-    # 핵심 assertion: DB 추가 카테고리는 규칙 검사에서 HITL 트리거 금지
+    # Key assertion: a category added to the DB must not trigger HITL in the rule check
     assert result.get("hitl_required") is False, (
         f"hitl_required={result.get('hitl_required')} — "
-        "stage5b 가 '인사정책' 을 유효하지 않은 카테고리로 판정. "
-        "VALID_CATEGORIES 로컬 바인딩 문제."
+        "stage5b judged '인사정책' to be an invalid category. "
+        "VALID_CATEGORIES local binding problem."
     )
 
 
-# ─── 테스트 3: lifespan — get_valid_categories 호출 후 모듈 변수 갱신 ──────────
+# ─── Test 3: lifespan — updates the module variable after get_valid_categories ─
 
 @pytest.mark.asyncio
 async def test_lifespan_updates_valid_categories_from_db():
     """
-    main.py lifespan 이 DB 에서 카테고리를 읽어 _cat_defs.VALID_CATEGORIES 를
-    갱신해야 한다.
+    The lifespan in main.py must read the categories from the DB and update
+    _cat_defs.VALID_CATEGORIES.
 
-    현재 lifespan 에는 이 코드가 없으므로 이 테스트는 RED 다.
+    The current lifespan does not have this code, so this test is RED.
     """
     db_categories = frozenset({"코딩컨벤션", "아키텍처", "온보딩", "보안", "배포", "기타", "인사정책"})
 
@@ -152,25 +152,25 @@ async def test_lifespan_updates_valid_categories_from_db():
     ), patch(
         "shared.logging.configure_logging",
     ):
-        # lifespan 직접 실행
+        # Run lifespan directly
         from app.main import lifespan
         mock_app = MagicMock()
         async with lifespan(mock_app):
             pass
 
-    # 핵심 assertion: lifespan 종료 후 VALID_CATEGORIES 에 "인사정책" 포함
+    # Key assertion: VALID_CATEGORIES includes "인사정책" after lifespan ends
     assert "인사정책" in _cat_defs.VALID_CATEGORIES, (
-        "lifespan 이 get_valid_categories() 를 호출해 "
-        "_cat_defs.VALID_CATEGORIES 를 갱신하지 않음."
+        "the lifespan does not call get_valid_categories() "
+        "to update _cat_defs.VALID_CATEGORIES."
     )
 
 
-# ─── 테스트 4: 기존 기본 카테고리는 항상 유효 ──────────────────────────────────
+# ─── Test 4: the existing default categories are always valid ──────────────────
 
 def test_default_categories_always_valid():
-    """DB 기본 6개 한국어 카테고리는 항상 VALID_CATEGORIES 에 포함되어야 한다."""
+    """The 6 default Korean categories in the DB must always be in VALID_CATEGORIES."""
     defaults = {"코딩컨벤션", "아키텍처", "온보딩", "보안", "배포", "기타"}
     assert defaults.issubset(_cat_defs.VALID_CATEGORIES), (
-        f"기본 카테고리가 VALID_CATEGORIES 에 없음: "
+        f"default category missing from VALID_CATEGORIES: "
         f"{defaults - _cat_defs.VALID_CATEGORIES}"
     )

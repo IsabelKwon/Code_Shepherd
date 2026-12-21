@@ -1,6 +1,6 @@
-"""analyzer 단위 테스트 — 도구 출력 매핑을 subprocess Mock으로 검증.
+"""analyzer unit tests — checks the tool output mapping with a subprocess Mock.
 
-실제 pylint/bandit 설치 없이 통과해야 한다(루트 가이드 §13).
+Must pass without pylint/bandit actually installed (root guide §13).
 """
 
 import json
@@ -69,7 +69,7 @@ def test_security_maps_bandit_output_and_summary():
     def fake_run(cmd, cwd, capture_output, text, timeout):
         if "bandit" in cmd:
             return _fake_proc(bandit_json)
-        return _fake_proc("")  # semgrep 등 → 빈 출력
+        return _fake_proc("")  # semgrep etc. → empty output
 
     with patch.object(analyzer.subprocess, "run", side_effect=fake_run), patch.object(
         analyzer, "_resolve_semgrep", return_value=["semgrep"]
@@ -101,7 +101,7 @@ def test_static_maps_pylint_output():
     def fake_run(cmd, cwd, capture_output, text, timeout):
         if "pylint" in cmd:
             return _fake_proc(pylint_json)
-        return _fake_proc("")  # radon → 빈 출력
+        return _fake_proc("")  # radon → empty output
 
     with patch.object(analyzer.subprocess, "run", side_effect=fake_run):
         issues, summary, _ = analyze(PY_DIFF, "static_analysis")
@@ -117,7 +117,7 @@ def test_missing_tool_is_graceful_skip():
     assert summary.major == 0
 
 
-# ── 코드 스니펫 / 함수 / 프레임워크 추출 ──
+# ── code snippet / function / framework extraction ──
 
 FW_DIFF = """diff --git a/src/app.py b/src/app.py
 --- a/src/app.py
@@ -135,7 +135,7 @@ def test_code_for_issue_extracts_snippet_and_context():
     code_map = analyzer.extract_code_map(FW_DIFF)
     snippet, context = analyzer.code_for_issue(code_map, "src/app.py", 4)
     assert snippet.strip() == "app = FastAPI()"
-    assert "def create_app():" in context  # 전후 문맥 포함
+    assert "def create_app():" in context  # Includes surrounding context
 
 
 def test_code_for_issue_out_of_range_is_none():
@@ -147,12 +147,12 @@ def test_code_for_issue_out_of_range_is_none():
 def test_function_at_finds_enclosing_def():
     code_map = analyzer.extract_code_map(FW_DIFF)
     assert analyzer.function_at(code_map, "src/app.py", 4) == "create_app"
-    assert analyzer.function_at(code_map, "src/app.py", 3) == "create_app"  # def 라인 자신
+    assert analyzer.function_at(code_map, "src/app.py", 3) == "create_app"  # The def line itself
 
 
 def test_function_at_module_level_is_none():
     code_map = analyzer.extract_code_map(FW_DIFF)
-    assert analyzer.function_at(code_map, "src/app.py", 1) is None  # import 라인
+    assert analyzer.function_at(code_map, "src/app.py", 1) is None  # import line
 
 
 def test_framework_in_detects_fastapi():
@@ -164,7 +164,7 @@ def test_pylint_suggestion_maps_to_korean():
     assert analyzer._pylint_suggestion("missing-module-docstring", "Missing module docstring") == (
         "모듈 최상단에 docstring을 추가하세요."
     )
-    # 미등록 심볼 → 한글 폴백 문장
+    # Unregistered symbol → Korean fallback sentence
     fb = analyzer._pylint_suggestion("some-unknown-rule", "Some message")
     assert fb.endswith("수정하세요.")
     assert "pylint:" not in fb
@@ -173,7 +173,7 @@ def test_pylint_suggestion_maps_to_korean():
 def test_bandit_suggestion_maps_to_korean():
     assert "MD5" in analyzer._bandit_suggestion("B324", "Use of weak MD5 hash")
     assert "파라미터 바인딩" in analyzer._bandit_suggestion("B608", "sql")
-    # 미등록 → 한글 폴백
+    # Unregistered → Korean fallback
     fb = analyzer._bandit_suggestion("B999", "Some risk")
     assert fb.endswith("수정하세요.")
 
@@ -181,6 +181,6 @@ def test_bandit_suggestion_maps_to_korean():
 def test_semgrep_suggestion_maps_to_korean():
     assert "SQL" in analyzer._semgrep_suggestion("python.lang.security.sql-injection", "")
     assert "XSS" in analyzer._semgrep_suggestion("rules.xss.reflected", "")
-    # 미매칭 → 한글 폴백
+    # No match → Korean fallback
     fb = analyzer._semgrep_suggestion("some.unknown.rule", "Generic finding")
     assert fb.endswith("수정하세요.")

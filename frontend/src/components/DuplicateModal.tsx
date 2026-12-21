@@ -47,16 +47,16 @@ export function DuplicateModal(props: DuplicateModalProps) {
       <div style={MODAL}>
         {props.type === "identical" ? (
           <>
-            <div style={{ fontSize: 20, marginBottom: 4 }}>⚠️ 중복 파일 감지</div>
+            <div style={{ fontSize: 20, marginBottom: 4 }}>⚠️ Duplicate file detected</div>
             <p style={{ fontSize: 14, color: "#475569", margin: "0 0 16px" }}>
-              이미 동일한 파일이 KMS에 저장되어 있습니다.
+              The same file is already stored in the KMS.
             </p>
             <div style={{ background: "#f8fafc", borderRadius: 8, padding: "10px 14px", marginBottom: 20, fontSize: 13 }}>
               <div style={{ fontWeight: 600, color: "#1e293b", marginBottom: 4 }}>
-                {existingDoc.original_filename ?? "알 수 없음"}
+                {existingDoc.original_filename ?? "Unknown"}
               </div>
               <div style={{ color: "#64748b" }}>
-                상태: {existingDoc.upload_status ?? "-"}
+                Status: {existingDoc.upload_status ?? "-"}
                 {formattedDate && ` · ${formattedDate}`}
               </div>
             </div>
@@ -65,34 +65,34 @@ export function DuplicateModal(props: DuplicateModalProps) {
                 style={{ ...BTN_BASE, background: "#6366f1", color: "#fff" }}
                 onClick={props.onKeepExisting}
               >
-                기존 문서 보기
+                View existing document
               </button>
               <button
                 style={{ ...BTN_BASE, background: "#f1f5f9", color: "#475569" }}
                 onClick={props.onReupload}
               >
-                그래도 재업로드
+                Upload anyway
               </button>
               <button
                 style={{ ...BTN_BASE, flex: "0 0 auto", background: "transparent", color: "#94a3b8" }}
                 onClick={onCancel}
               >
-                취소
+                Cancel
               </button>
             </div>
           </>
         ) : (
           <>
-            <div style={{ fontSize: 20, marginBottom: 4 }}>🔄 수정본 감지</div>
+            <div style={{ fontSize: 20, marginBottom: 4 }}>🔄 Revised version detected</div>
             <p style={{ fontSize: 14, color: "#475569", margin: "0 0 16px" }}>
-              같은 파일명이지만 수정된 내용이 감지되었습니다.
+              A file with the same name but different content was detected.
             </p>
             <div style={{ background: "#f8fafc", borderRadius: 8, padding: "10px 14px", marginBottom: 20, fontSize: 13 }}>
               <div style={{ fontWeight: 600, color: "#1e293b", marginBottom: 4 }}>
-                기존: {existingDoc.original_filename ?? "알 수 없음"}
+                Existing: {existingDoc.original_filename ?? "Unknown"}
               </div>
               <div style={{ color: "#64748b" }}>
-                상태: {existingDoc.upload_status ?? "-"}
+                Status: {existingDoc.upload_status ?? "-"}
                 {formattedDate && ` · ${formattedDate}`}
               </div>
             </div>
@@ -101,19 +101,19 @@ export function DuplicateModal(props: DuplicateModalProps) {
                 style={{ ...BTN_BASE, background: "#ef4444", color: "#fff" }}
                 onClick={props.onReplace}
               >
-                기존 버전 교체
+                Replace existing version
               </button>
               <button
                 style={{ ...BTN_BASE, background: "#6366f1", color: "#fff" }}
                 onClick={props.onAddNew}
               >
-                새 버전으로 추가
+                Add as a new version
               </button>
               <button
                 style={{ ...BTN_BASE, flex: "0 0 auto", background: "transparent", color: "#94a3b8" }}
                 onClick={onCancel}
               >
-                취소
+                Cancel
               </button>
             </div>
           </>

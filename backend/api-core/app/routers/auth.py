@@ -1,4 +1,4 @@
-"""인증 라우터 — GitHub OAuth authorize/callback, /me, logout, refresh."""
+"""Auth router — GitHub OAuth authorize/callback, /me, logout, refresh."""
 
 from __future__ import annotations
 
@@ -40,7 +40,7 @@ class RefreshRequest(BaseModel):
 
 @router.get("/authorize")
 async def github_authorize():
-    """GitHub OAuth 시작 — authorization URL로 리다이렉트."""
+    """Start GitHub OAuth — redirect to the authorization URL."""
     settings = get_settings()
     from urllib.parse import quote
 
@@ -60,7 +60,7 @@ async def github_callback(
     code: str,
     db: AsyncSession = Depends(get_session),
 ):
-    """GitHub OAuth 콜백 — code → access_token → 프로필 → upsert → JWT 발급."""
+    """GitHub OAuth callback — code → access_token → profile → upsert → issue JWT."""
     try:
         token_data = await github_exchange_code(code)
     except Exception as exc:
@@ -108,7 +108,7 @@ async def get_me(
     payload: dict = Depends(get_current_active_user),
     db: AsyncSession = Depends(get_session),
 ):
-    """현재 인증된 사용자 정보."""
+    """Information about the currently authenticated user."""
     from ..models.user import User
     from sqlalchemy import select
 
@@ -133,7 +133,7 @@ async def logout(
     payload: dict = Depends(get_current_active_user),
     db: AsyncSession = Depends(get_session),
 ):
-    """현재 세션 무효화 — 이후 같은 토큰으로 보호 라우트 접근 시 401."""
+    """Invalidate the current session — later access to protected routes with the same token gets 401."""
     jti = payload.get("jti")
     if jti:
         await revoke_session(db, jti)
@@ -146,7 +146,7 @@ async def refresh_token(
     body: RefreshRequest,
     db: AsyncSession = Depends(get_session),
 ):
-    """refresh 토큰으로 새 access 토큰 발급."""
+    """Issue a new access token from a refresh token."""
     try:
         payload = decode_token(body.refresh_token)
     except ValueError as exc:

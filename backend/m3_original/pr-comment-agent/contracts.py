@@ -1,11 +1,11 @@
-"""pr-comment-agent 데이터 계약 — Pydantic v2."""
+"""pr-comment-agent data contracts — Pydantic v2."""
 from __future__ import annotations
 
 from typing import Literal, Optional
 
 from pydantic import BaseModel, field_validator, model_validator
 
-# ── Dev3 AgentOutput 미러 (test-performance-agent/contracts.py 동일 스키마) ──
+# ── Mirror of Dev3 AgentOutput (same schema as test-performance-agent/contracts.py) ──
 
 class Issue(BaseModel):
     severity: Literal["Critical", "Major", "Minor"]
@@ -14,7 +14,7 @@ class Issue(BaseModel):
     message: str
     rule_id: str
     suggestion: str = ""
-    rag_context: str = ""  # Dev3가 채운 사내 가이드 인용 (정성, 선택) — RAG §6
+    rag_context: str = ""  # In-house guide citation filled by Dev3 (qualitative, optional) — RAG §6
 
 
 class SummaryCount(BaseModel):
@@ -46,7 +46,7 @@ class Developer(BaseModel):
         return v
 
 
-# ── pr-comment-agent 자체 모델 ──
+# ── pr-comment-agent's own models ──
 
 Verdict = Literal["lgtm", "rework", "escalate"]
 
@@ -59,7 +59,7 @@ class CombinedIssue(BaseModel):
     rule_id: str
     suggestion: str = ""
     source_agent: Optional[str] = None
-    rag_context: str = ""  # 검색된 사내 가이드 인용 (정성, 코멘트용) — RAG §6
+    rag_context: str = ""  # Citation of the retrieved in-house guide (qualitative, for comments) — RAG §6
 
 
 class ReviewSummary(BaseModel):

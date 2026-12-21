@@ -1,7 +1,7 @@
 """④ judge — chunks, pr_context → findings[]
 
-단일 CoT 프롬프트: [검사계획→조항-코드 대조→오탐 점검].
-검증 불변 조건: rule_quote ⊂ Chunk.text, evidence_lines 각 줄 ⊂ diff (string-match).
+Single CoT prompt: [check plan→clause-to-code comparison→false positive check].
+Verification invariants: rule_quote ⊂ Chunk.text, each line of evidence_lines ⊂ diff (string-match).
 """
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from contracts import Chunk, Finding, ReviewState
 from src.config import MAX_JUDGE_CHUNKS
 from src.llm import call_llm
 
-# 모델이 스키마 외 값을 반환할 경우 정규화 (ValidationError 방지)
+# Normalize when the model returns a value outside the schema (prevents ValidationError)
 _VERDICT_MAP: dict[str, str] = {
     "pass": "no_violation",
     "no violation": "no_violation",

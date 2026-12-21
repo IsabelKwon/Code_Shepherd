@@ -1,1 +1,1 @@
-"""enrich — 탐지된 이슈에 부가 정보를 채우는 미들웨어 (출력 계약 불변)."""
+"""enrich — middleware that adds extra information to detected issues (the output contract does not change)."""

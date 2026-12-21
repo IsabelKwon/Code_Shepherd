@@ -1,33 +1,33 @@
-"""T2 파이프라인 수동 실행 스크립트 — Cloud SQL의 review_issue 1건을 실제로 가져와
-RAG 검색 + 카드 생성을 거쳐 curriculum_plan에 저장까지 end-to-end로 확인한다.
+"""Script to run the T2 pipeline manually — fetches one real review_issue from Cloud SQL and
+checks the flow end-to-end: RAG search + card generation, through to saving in curriculum_plan.
 
-단위 테스트(tests/test_pipeline.py)는 mock 기반이라 실제 Cloud SQL/Ollama/Gemini를 타지 않는다.
-이 스크립트는 그 파이프라인이 실제 환경에서도 동작하는지 손으로 한 번 돌려보기 위한 것이다.
+The unit tests (tests/test_pipeline.py) are mock-based, so they never touch the real Cloud SQL/Ollama/Gemini.
+This script is for running the pipeline once by hand to confirm it also works in a real environment.
 
-사용 전 준비물:
-  - Ollama 로컬 실행 + bge-m3 모델 (embed_query가 호출)
-  - .env에 GEMINI_API_KEY 설정 (build_card가 Gemini 호출)
-  - Cloud SQL 접속 정보(.env의 DB_HOST/DB_NAME/DB_USER/DB_PASSWORD 등)
+Prerequisites:
+  - Ollama running locally + the bge-m3 model (called by embed_query)
+  - GEMINI_API_KEY set in .env (build_card calls Gemini)
+  - Cloud SQL connection settings (DB_HOST/DB_NAME/DB_USER/DB_PASSWORD etc. in .env)
 
-사용법:
-  python scripts/run_pipeline_for_issue.py                     # 가장 최근 review_issue로 실행
-  python scripts/run_pipeline_for_issue.py <review_issue_id>   # 특정 이슈 UUID로 실행
+Usage:
+  python scripts/run_pipeline_for_issue.py                     # run with the most recent review_issue
+  python scripts/run_pipeline_for_issue.py <review_issue_id>   # run with a specific issue UUID
 """
 
 import asyncio
 import json
 import sys
 import uuid
-from pathlib import Path  # m4 스크립트에서 루트 .env 경로를 계산하기 위해 필요
+from pathlib import Path  # Needed to compute the root .env path from the m4 script
 
-# m4 스크립트 전용 처리: Windows 콘솔(cp1252)이 한글/특수문자를 못 찍어서 나는 UnicodeEncodeError 방지 (embed_kms_docs.py와 동일 패턴)
+# For m4 scripts only: prevents the UnicodeEncodeError raised when the Windows console (cp1252) cannot print Korean/special characters (same pattern as embed_kms_docs.py)
 sys.stdout.reconfigure(encoding="utf-8")
 sys.stderr.reconfigure(encoding="utf-8")
 
-from dotenv import load_dotenv  # m4 스크립트가 공통 .env를 직접 로드하기 위해 필요 (embed_kms_docs.py와 동일 패턴)
+from dotenv import load_dotenv  # Needed so the m4 script can load the shared .env directly (same pattern as embed_kms_docs.py)
 from sqlalchemy import select
 
-# m4 스크립트 전용 처리: cwd가 backend/m4일 때도 루트 .env(DB_HOST 등 공통 설정)를 찾도록 경로를 명시
+# For m4 scripts only: states the path explicitly so the root .env (shared settings such as DB_HOST) is found even when cwd is backend/m4
 load_dotenv(Path(__file__).resolve().parents[3] / ".env")
 
 from app.kms.search_adapter import PgvectorAdapter
@@ -54,22 +54,22 @@ async def main(issue_id: uuid.UUID | None) -> None:
     async with session_factory() as session:
         issue = await _load_issue(session, issue_id)
         if issue is None:
-            print("review_issue를 찾지 못했습니다 — Cloud SQL에 mock 데이터가 있는지 확인하세요.")
+            print("No review_issue found — check that Cloud SQL contains mock data.")
             await engine.dispose()
             return
 
-        print(f"[1/3] review_issue 로드 — id={issue.id} keyword={issue.keyword} severity={issue.severity}")
+        print(f"[1/3] review_issue loaded — id={issue.id} keyword={issue.keyword} severity={issue.severity}")
 
         adapter = PgvectorAdapter(session)
         plan = await generate_card(issue, adapter)
-        print(f"[2/3] generate_card 완료 — status={plan.status} llm_fallback={plan.llm_fallback}")
+        print(f"[2/3] generate_card done — status={plan.status} llm_fallback={plan.llm_fallback}")
 
         session.add(plan)
         await session.commit()
         await session.refresh(plan)
-        print(f"[3/3] curriculum_plan 저장 완료 — plan_id={plan.id}")
+        print(f"[3/3] curriculum_plan saved — plan_id={plan.id}")
 
-        print("\n--- 결과 ---")
+        print("\n--- Result ---")
         print(f"status:        {plan.status}")
         print(f"llm_fallback:  {plan.llm_fallback}")
         print(f"error_message: {plan.error_message}")

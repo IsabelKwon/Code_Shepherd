@@ -19,7 +19,7 @@ const mockNode: GraphNode = {
 };
 
 describe("GraphConceptInspector", () => {
-  it("node가 null이면 '노드를 클릭하세요' 가이드 텍스트 표시", () => {
+  it("shows the 'Click a node' guide text when node is null", () => {
     // Arrange / Act
     render(
       <GraphConceptInspector
@@ -31,10 +31,10 @@ describe("GraphConceptInspector", () => {
       />
     );
     // Assert
-    expect(screen.getByText("노드를 클릭하세요")).toBeInTheDocument();
+    expect(screen.getByText("Click a node")).toBeInTheDocument();
   });
 
-  it("노드 정보 렌더링 — 이름, CWE, OWASP, 설명", () => {
+  it("renders node info — name, CWE, OWASP, description", () => {
     // Arrange / Act
     render(
       <GraphConceptInspector
@@ -52,7 +52,7 @@ describe("GraphConceptInspector", () => {
     expect(screen.getByText(/SQL 삽입 공격/)).toBeInTheDocument();
   });
 
-  it("신뢰도 바가 infer_confidence * 100 % 너비로 렌더링", () => {
+  it("renders the confidence bar with a width of infer_confidence * 100 %", () => {
     // Arrange / Act
     render(
       <GraphConceptInspector
@@ -67,7 +67,7 @@ describe("GraphConceptInspector", () => {
     expect(screen.getByText("95.0%")).toBeInTheDocument();
   });
 
-  it("isDraft=true일 때 승인/거부 버튼 노출", () => {
+  it("shows the Approve/Reject buttons when isDraft=true", () => {
     // Arrange / Act
     render(
       <GraphConceptInspector
@@ -79,11 +79,11 @@ describe("GraphConceptInspector", () => {
       />
     );
     // Assert
-    expect(screen.getByText("승인")).toBeInTheDocument();
-    expect(screen.getByText("거부")).toBeInTheDocument();
+    expect(screen.getByText("Approve")).toBeInTheDocument();
+    expect(screen.getByText("Reject")).toBeInTheDocument();
   });
 
-  it("닫기 버튼 클릭 시 onClose 호출", async () => {
+  it("calls onClose when the close button is clicked", async () => {
     // Arrange
     const onClose = vi.fn();
     render(
@@ -96,12 +96,12 @@ describe("GraphConceptInspector", () => {
       />
     );
     // Act
-    await userEvent.click(screen.getByLabelText("닫기"));
+    await userEvent.click(screen.getByLabelText("Close"));
     // Assert
     expect(onClose).toHaveBeenCalledOnce();
   });
 
-  it("mechanisms가 빈 배열이면 '코드 예제 없음' 표시", () => {
+  it("shows 'No code examples' when mechanisms is an empty array", () => {
     // Arrange / Act
     render(
       <GraphConceptInspector
@@ -113,10 +113,10 @@ describe("GraphConceptInspector", () => {
       />
     );
     // Assert
-    expect(screen.getByText("코드 예제 없음")).toBeInTheDocument();
+    expect(screen.getByText("No code examples")).toBeInTheDocument();
   });
 
-  it("Concept 노드의 근본 원인, 메커니즘, 코드 예제 뱃지 렌더링", () => {
+  it("renders the root cause, mechanism and code example badges of a Concept node", () => {
     // Arrange
     const conceptNode: GraphNode = {
       ...mockNode,
@@ -170,7 +170,7 @@ describe("GraphConceptInspector", () => {
     expect(screen.getByText("python/django")).toBeInTheDocument();
   });
 
-  it("allNodes/edges로 연결된 CodeExample 노드에 code가 있으면 코드 블록으로 렌더링", () => {
+  it("renders a code block when a CodeExample node connected through allNodes/edges has code", () => {
     // Arrange
     const conceptNode: GraphNode = {
       ...mockNode,
@@ -195,7 +195,7 @@ describe("GraphConceptInspector", () => {
         lang: "python",
         framework: "django",
         code: "escape(user_input)",
-        description: "사용자 입력을 이스케이프 처리",
+        description: "Escape user input",
       } as GraphNode,
     ];
     const edges: GraphEdge[] = [
@@ -224,10 +224,10 @@ describe("GraphConceptInspector", () => {
     expect(screen.getByText("output_encoding")).toBeInTheDocument();
     expect(screen.getByText("python/django")).toBeInTheDocument();
     expect(screen.getByText("escape(user_input)")).toBeInTheDocument();
-    expect(screen.getByText("사용자 입력을 이스케이프 처리")).toBeInTheDocument();
+    expect(screen.getByText("Escape user input")).toBeInTheDocument();
   });
 
-  it("mechanisms에 code_examples가 있으면 코드 블록으로 렌더링", () => {
+  it("renders code blocks when mechanisms have code_examples", () => {
     // Arrange
     const nodeWithCode: GraphNode = {
       ...mockNode,
@@ -241,7 +241,7 @@ describe("GraphConceptInspector", () => {
               lang_version: "3.11",
               framework: "django",
               code: "escape(user_input)",
-              description: "사용자 입력을 이스케이프 처리",
+              description: "Escape user input",
             },
           ],
         },
@@ -263,10 +263,10 @@ describe("GraphConceptInspector", () => {
     expect(screen.getByText("output_encoding")).toBeInTheDocument();
     expect(screen.getByText("escape(user_input)")).toBeInTheDocument();
     expect(screen.getByText("python/django")).toBeInTheDocument();
-    expect(screen.getByText("사용자 입력을 이스케이프 처리")).toBeInTheDocument();
+    expect(screen.getByText("Escape user input")).toBeInTheDocument();
   });
 
-  it("node.is_new=true이면 'NEW' 배지 렌더링", () => {
+  it("renders the 'NEW' badge when node.is_new=true", () => {
     // Arrange / Act
     render(
       <GraphConceptInspector
@@ -281,7 +281,7 @@ describe("GraphConceptInspector", () => {
     expect(screen.getByText("NEW")).toBeInTheDocument();
   });
 
-  it("node.is_new=false/undefined이면 'NEW' 배지 미표시", () => {
+  it("does not show the 'NEW' badge when node.is_new=false/undefined", () => {
     // Arrange / Act
     render(
       <GraphConceptInspector
@@ -296,7 +296,7 @@ describe("GraphConceptInspector", () => {
     expect(screen.queryByText("NEW")).not.toBeInTheDocument();
   });
 
-  it("Concept 노드에 MITIGATED_BY 엣지가 없으면 안내 문구 표시", () => {
+  it("shows a message when a Concept node has no MITIGATED_BY edge", () => {
     // Arrange
     const conceptNode: GraphNode = {
       ...mockNode,
@@ -319,6 +319,6 @@ describe("GraphConceptInspector", () => {
     );
 
     // Assert
-    expect(screen.getByText("등록된 메커니즘이 없습니다")).toBeInTheDocument();
+    expect(screen.getByText("No mechanisms registered")).toBeInTheDocument();
   });
 });

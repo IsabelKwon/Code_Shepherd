@@ -1,20 +1,20 @@
 # TODOS
 
-## KMS 문서 관리 패널 — 기술 정보 탭 제거 (완료)
+## KMS Document Management Panel — Technical Info Tab Removed (Done)
 
-~~`[기술 정보]` 탭 역할 기반 노출 제어~~ → **불필요 판단으로 탭 자체 제거 (2026-06-12)**
+~~Role-based visibility for the `[Technical Info]` tab~~ → **judged unnecessary, so the tab itself was removed (2026-06-12)**
 
-청크 분석(`DocumentAnalyzer`) + 파이프라인(`PipelineFlow`)은 일반 사용자 불필요.
-현재 탭 구조: **문서 현황 | 활용 & 연관** (2탭)
+Regular users do not need the chunk analysis (`DocumentAnalyzer`) + pipeline (`PipelineFlow`).
+Current tabs: **Document Status | Usage & Related** (2 tabs)
 
 ---
 
-## StoredDocsList 페이지네이션 버그
+## StoredDocsList Pagination Bug
 
-**What:** `StoredDocsList`에서 `stored` + `stored_partial` 두 목록을 같은 `offset/limit`으로 각각 조회한 뒤 클라이언트에서 병합·재정렬한다. 결과적으로 "2페이지" 버튼을 누르면 각 상태의 2페이지가 병합되는 것이지, 전체 통합 목록의 2페이지가 아니다.
+**What:** `StoredDocsList` fetches the `stored` and `stored_partial` lists separately with the same `offset/limit`, then merges and re-sorts them on the client. As a result, clicking "page 2" merges page 2 of each status instead of showing page 2 of the combined list.
 
-**Why 지금은 OK:** 총 문서 수가 적고 사용자가 페이지를 잘 넘기지 않아 체감 버그가 없다. 그러나 문서 현황 탭을 통해 적극적으로 문서를 관리하는 시나리오에서 노출될 수 있다.
+**Why it is OK for now:** There are few documents and users rarely change pages, so nobody notices the bug. It could show up when users actively manage documents through the document status tab.
 
-**Fix:** 백엔드에서 두 상태를 하나의 쿼리로 통합 (`upload_status IN ('stored', 'stored_partial')`)하거나, 프론트에서 전체 목록을 한 번에 받아 클라이언트 페이지네이션으로 전환.
+**Fix:** Combine the two statuses into one backend query (`upload_status IN ('stored', 'stored_partial')`), or fetch the whole list at once in the frontend and switch to client-side pagination.
 
-**Context:** `/plan-eng-review` 외부 검토에서 식별됨 (2026-06-12).
+**Context:** Identified in the `/plan-eng-review` external review (2026-06-12).

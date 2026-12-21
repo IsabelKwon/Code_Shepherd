@@ -1,4 +1,4 @@
-"""AgentOutput 조립 — 이슈 목록 → severity 집계 → AgentOutput 반환."""
+"""Builds AgentOutput — issue list → severity counts → returns AgentOutput."""
 from __future__ import annotations
 
 from typing import Optional

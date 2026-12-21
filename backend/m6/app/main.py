@@ -1,4 +1,4 @@
-"""M6 외부 문서 지식 그래프 서비스."""
+"""M6 external document knowledge graph service."""
 
 from contextlib import asynccontextmanager
 

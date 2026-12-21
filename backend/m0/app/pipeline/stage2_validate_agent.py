@@ -1,14 +1,14 @@
 """
-Stage 2: Markdown 검증 Agent (trc_0002)
+Stage 2: Markdown validation Agent (trc_0002)
 
-Gemini 2.5 Flash를 사용해 변환된 Markdown의 품질을 점수화한다.
-품질 점수 < 0.8 또는 표/이미지 구조 손실 감지 시 HITL 큐에 등록하고 파이프라인을 일시 중단.
+Scores the quality of the converted Markdown with Gemini 2.5 Flash.
+If the quality score < 0.8 or table/image structure loss is detected, adds to the HITL queue and pauses the pipeline.
 
-출력:
-    state["validated_markdown"]  검증 통과한 Markdown (hitl_required=False일 때)
+Output:
+    state["validated_markdown"]  Markdown that passed validation (when hitl_required=False)
     state["quality_score"]       0.0 ~ 1.0
-    state["quality_issues"]      발견된 품질 문제 목록
-    state["hitl_required"]       True이면 파이프라인 일시 중단
+    state["quality_issues"]      list of quality problems found
+    state["hitl_required"]       if True, the pipeline pauses
 """
 
 from __future__ import annotations
@@ -64,10 +64,10 @@ PDF, DOCX, PPTX에서 Markdown으로 변환된 결과물의 구조적 완전성�
 
 
 def _sample_markdown(markdown: str, max_chars: int = 3000) -> str:
-    """긴 Markdown에서 앞/중간/끝을 균등 샘플링한다.
+    """Sample the beginning/middle/end of long Markdown evenly.
 
-    max_chars 이하이면 그대로 반환.
-    초과 시 각 max_chars//3 글자씩 앞·중간·끝을 '...(중략)...'로 연결해 반환.
+    Returned as-is if max_chars or shorter.
+    If longer, joins max_chars//3 characters each from the beginning, middle and end with '...(중략)...'.
     """
     if len(markdown) <= max_chars:
         return markdown
@@ -83,7 +83,7 @@ def _sample_markdown(markdown: str, max_chars: int = 3000) -> str:
 
 
 # ---------------------------------------------------------------------------
-# 품질 평가 프롬프트
+# Quality evaluation prompt
 # ---------------------------------------------------------------------------
 
 _QUALITY_PROMPT = """\
@@ -118,14 +118,14 @@ _QUALITY_PROMPT = """\
 
 
 # ---------------------------------------------------------------------------
-# Stage 2 노드 함수
+# Stage 2 node function
 # ---------------------------------------------------------------------------
 
 async def stage2_validate(state: "DocPipelineState") -> dict:
-    """LangGraph 노드: Markdown 품질 검증 (Agent — retry loop 포함).
+    """LangGraph node: Markdown quality validation (Agent — includes a retry loop).
 
-    품질 미달 시 _apply_targeted_fix()로 수정 후 재평가한다.
-    STAGE2_MAX_FIX_ATTEMPTS 이내에 통과하지 못하면 HITL로 전환.
+    If quality is insufficient, fixes it with _apply_targeted_fix() and re-evaluates.
+    Switches to HITL if it does not pass within STAGE2_MAX_FIX_ATTEMPTS.
     """
     markdown = state.get("raw_markdown") or ""
     doc_id = state["doc_id"]
@@ -133,7 +133,7 @@ async def stage2_validate(state: "DocPipelineState") -> dict:
     threshold = _get_quality_threshold(file_type)
 
     if not markdown:
-        logger.warning("Stage 2: raw_markdown이 비어있음", extra={"doc_id": doc_id})
+        logger.warning("Stage 2: raw_markdown is empty", extra={"doc_id": doc_id})
         return {
             "validated_markdown": None,
             "quality_score": 0.0,
@@ -151,7 +151,7 @@ async def stage2_validate(state: "DocPipelineState") -> dict:
         last_score, last_issues = score, issues
 
         if not hitl:
-            logger.info("Stage 2 완료", extra={"doc_id": doc_id, "score": score, "attempt": attempt})
+            logger.info("Stage 2 done", extra={"doc_id": doc_id, "score": score, "attempt": attempt})
             return {
                 "validated_markdown": markdown,
                 "quality_score": score,
@@ -164,13 +164,13 @@ async def stage2_validate(state: "DocPipelineState") -> dict:
             break
 
         logger.info(
-            "Stage 2: 품질 미달 — 수정 재시도",
+            "Stage 2: below the quality bar — fixing and retrying",
             extra={"doc_id": doc_id, "score": score, "attempt": attempt, "issues": issues},
         )
         markdown = await _apply_targeted_fix(markdown, issues, data)
 
     logger.warning(
-        "Stage 2: 최대 재시도 초과 — HITL 큐 등록",
+        "Stage 2: maximum retries exceeded — added to the HITL queue",
         extra={"doc_id": doc_id, "score": last_score, "issues": last_issues},
     )
     return {
@@ -207,7 +207,7 @@ _KEYWORD_FALLBACK_TOOLS = {
 
 
 def _keyword_rule_select(issues: list[str], data: dict, markdown: str) -> str:
-    """기존 키워드 룰 도구 선택 — LLM 실패 시 폴백."""
+    """Original keyword-rule tool selection — fallback when the LLM fails."""
     issues_text = " ".join(issues).lower()
     if data.get("table_loss") or "table" in issues_text or "표" in issues_text or "<table" in markdown:
         return "post_process"
@@ -217,12 +217,12 @@ def _keyword_rule_select(issues: list[str], data: dict, markdown: str) -> str:
 
 
 async def _select_fix_tool_with_llm(issues: list[str], data: dict) -> str:
-    """LLM이 issues와 data를 보고 수정 도구를 직접 선택한다.
+    """The LLM looks at issues and data and picks the fix tool itself.
 
-    반환: "post_process" | "normalize_heading" | "format_correct"
+    Returns: "post_process" | "normalize_heading" | "format_correct"
 
-    USE_MOCK_LLM=true 또는 JSON 파싱 실패 시 → 키워드 룰 폴백.
-    이 함수 자체가 실패해도 파이프라인은 중단되지 않는다.
+    With USE_MOCK_LLM=true or on JSON parse failure → falls back to keyword rules.
+    The pipeline does not stop even if this function itself fails.
     """
     if os.getenv("USE_MOCK_LLM", "false").lower() == "true":
         return _keyword_rule_select(issues, data, "")
@@ -238,28 +238,28 @@ async def _select_fix_tool_with_llm(issues: list[str], data: dict) -> str:
         parsed = parse_gemini_json(response.content)
         tool = parsed.get("tool", "")
         if tool in ("post_process", "normalize_heading", "format_correct"):
-            logger.debug(f"_select_fix_tool_with_llm: LLM 선택 → {tool}")
+            logger.debug(f"_select_fix_tool_with_llm: LLM selected → {tool}")
             return tool
-        logger.warning(f"_select_fix_tool_with_llm: 알 수 없는 도구 '{tool}' → 키워드 룰 폴백")
+        logger.warning(f"_select_fix_tool_with_llm: unknown tool '{tool}' → falling back to keyword rules")
     except (json.JSONDecodeError, Exception) as e:
-        logger.warning(f"_select_fix_tool_with_llm: LLM 실패 ({e}) → 키워드 룰 폴백")
+        logger.warning(f"_select_fix_tool_with_llm: LLM failed ({e}) → falling back to keyword rules")
 
     return _keyword_rule_select(issues, data, "")
 
 
 async def _apply_targeted_fix(markdown: str, issues: list[str], data: dict) -> str:
-    """LLM이 선택한 도구로 Markdown을 수정한다.
+    """Fix the Markdown with the tool chosen by the LLM.
 
-    도구 선택: _select_fix_tool_with_llm (LLM 우선, 실패 시 키워드 룰 폴백)
-    <table 태그가 본문에 있으면 항상 post_process 우선 적용.
+    Tool selection: _select_fix_tool_with_llm (LLM first, keyword-rule fallback on failure)
+    If the body contains a <table tag, post_process is always applied first.
     """
-    # HTML 표 태그가 직접 포함된 경우 — LLM 판단과 무관하게 post_process 필수
+    # HTML table tags included directly — post_process is required regardless of the LLM's judgment
     if "<table" in markdown:
-        logger.debug("_apply_targeted_fix: <table 태그 감지 → post_process 강제")
+        logger.debug("_apply_targeted_fix: <table tag detected → forcing post_process")
         return _post_process_upstage_markdown(markdown)
 
     tool = await _select_fix_tool_with_llm(issues, data)
-    logger.debug(f"_apply_targeted_fix: 선택된 도구 → {tool}")
+    logger.debug(f"_apply_targeted_fix: selected tool → {tool}")
 
     if tool == "post_process":
         return _post_process_upstage_markdown(markdown)
@@ -272,10 +272,10 @@ async def _evaluate_quality(
     markdown: str, doc_id: str, threshold: float = QUALITY_THRESHOLD
 ) -> tuple[float, list[str], bool, dict]:
     """
-    Gemini로 Markdown 품질 점수를 평가한다.
-    반환: (score, issues, hitl_required, data)
-      data: LLM 응답의 구조 플래그 딕셔너리 (table_loss, structure_loss, image_loss)
-            파싱 실패 또는 Mock 경로에서는 빈 딕셔너리 {}
+    Evaluate the Markdown quality score with Gemini.
+    Returns: (score, issues, hitl_required, data)
+      data: dictionary of structure flags from the LLM response (table_loss, structure_loss, image_loss)
+            Empty dictionary {} on parse failure or the Mock path
     """
     if os.getenv("USE_MOCK_LLM", "false").lower() == "true":
         return 1.0, [], False, {}
@@ -290,14 +290,14 @@ async def _evaluate_quality(
         data = parse_gemini_json(response.content)
     except json.JSONDecodeError as e:
         logger.error(
-            "Stage 2: LLM 응답 JSON 파싱 실패",
+            "Stage 2: failed to parse the LLM response JSON",
             extra={"doc_id": doc_id, "error": str(e)},
         )
-        # 파싱 실패 → 안전하게 HITL 처리
+        # Parse failure → handle safely as HITL
         return 0.0, ["LLM 응답 파싱 실패 — 수동 검토 필요"], True, {}
     except Exception as e:
         logger.error(
-            "Stage 2: Gemini API 호출 실패",
+            "Stage 2: Gemini API call failed",
             extra={"doc_id": doc_id, "error": str(e)},
         )
         return 0.0, [f"품질 평가 실패: {e}"], True, {}
@@ -305,7 +305,7 @@ async def _evaluate_quality(
     score: float = float(data.get("score", 0.0))
     issues: list[str] = data.get("issues", [])
 
-    # 구조 손실은 issues에 기록만 함 — HITL 결정은 score 기준만 사용
+    # Structure loss is only recorded in issues — the HITL decision uses the score alone
     structure_loss = data.get("structure_loss", False) or data.get("table_loss", False)
     hitl_required = score < threshold
 

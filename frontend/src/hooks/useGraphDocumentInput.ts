@@ -27,7 +27,7 @@ export function useGraphDocumentInput({
 
   const handleSubmit = useCallback(async () => {
     if (!isValidUrl(url)) {
-      onToast("error", "유효한 URL을 입력해 주세요.");
+      onToast("error", "Enter a valid URL.");
       return;
     }
 
@@ -41,10 +41,10 @@ export function useGraphDocumentInput({
 
       const docId = dupRes.data.doc_id ?? url;
       const trigRes = await graphPipelineApi.triggerPipeline(docId);
-      onToast("info", "파이프라인을 시작합니다...");
+      onToast("info", "Starting the pipeline...");
       onPipelineStarted(trigRes.data.session_id, docId);
     } catch {
-      onToast("error", "파이프라인 시작에 실패했습니다.");
+      onToast("error", "Failed to start the pipeline.");
     } finally {
       setIsChecking(false);
     }

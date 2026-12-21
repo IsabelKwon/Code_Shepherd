@@ -1,4 +1,4 @@
-"""Alembic env.py 골격 — m0 담당자가 모델 추가 후 채운다."""
+"""Alembic env.py skeleton — the m0 owner fills this in after adding models."""
 
 import asyncio
 import sys
@@ -14,7 +14,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../.."))
 from shared.config import get_settings
 from shared.db import Base
 
-# m0 ORM 모델 — Alembic이 테이블을 감지할 수 있도록 import 필수
+# m0 ORM models — import required so Alembic can detect the tables
 import app.models  # noqa: F401
 
 config = context.config

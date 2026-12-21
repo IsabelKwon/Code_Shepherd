@@ -1,16 +1,16 @@
-"""m2 mini-orchestrator — PR 1건 end-to-end 조율.
+"""m2 mini-orchestrator — end-to-end coordination of one PR.
 
-흐름:
+Flow:
   M2OrchestrateRequest
-    → decision.decide()           어떤 분석을 돌릴지(skip 가능)
-    → analyzer.analyze() × N       static / security (필요한 것만)
-    → result_mapper                AgentResult → M4EvaluateRequest(named 필드)
-    → m4_client.evaluate()         /evaluate (실패·미설정 시 분석결과만)
+    → decision.decide()           which analyses to run (may skip)
+    → analyzer.analyze() × N       static / security (only those needed)
+    → result_mapper                AgentResult → M4EvaluateRequest (named fields)
+    → m4_client.evaluate()         /evaluate (analysis results only if it fails or is not configured)
     → M2OrchestrateResponse
 
-불변식:
-  - 외부 연결(m4) 실패가 m2 분석을 중단시키지 않는다(graceful).
-  - 기존 analyzer/contract 로직을 그대로 재사용한다(중복 구현 없음).
+Invariants:
+  - A failure of the external connection (m4) does not stop the m2 analysis (graceful).
+  - Reuses the existing analyzer/contract logic as-is (no duplicate implementation).
 """
 
 from __future__ import annotations
@@ -36,12 +36,12 @@ from shared.contracts import IssueItem, IssueSummary, M2AnalyzeRequest
 
 log = logging.getLogger(__name__)
 
-# KMS 질의 길이 상한 (변경 파일 경로/diff 요약)
+# Maximum KMS query length (changed file paths/diff summary)
 _KMS_QUERY_MAX = 512
 
 
 def _stage(task_id: str | None, key: str, status: progress.StageStatus, ms: int | None = None) -> None:
-    """task_id가 있으면 진행상태에 단계를 보고한다(없으면 no-op)."""
+    """Reports the stage to the progress store if there is a task_id (no-op otherwise)."""
     if task_id:
         progress.set_stage(task_id, key, status, ms)
 
@@ -51,15 +51,15 @@ def _ms_since(t0: float) -> int:
 
 
 def _context_is_empty(req: M2OrchestrateRequest) -> bool:
-    """context 3필드가 모두 비어 있으면 True (KMS로 채울 대상)."""
+    """True if all 3 context fields are empty (to be filled from the KMS)."""
     ctx = req.context
     return not (ctx.architecture_docs or ctx.coding_conventions or ctx.previous_pr_issues)
 
 
 def _build_kms_query(pr_diff: str) -> str:
-    """pr_diff에서 변경 파일 경로를 뽑아 KMS 검색 질의를 만든다.
+    """Extracts the changed file paths from pr_diff and builds a KMS search query.
 
-    경로가 없으면 diff 앞부분으로 폴백한다.
+    Falls back to the start of the diff if there are no paths.
     """
     paths: list[str] = []
     for line in pr_diff.splitlines():
@@ -70,10 +70,10 @@ def _build_kms_query(pr_diff: str) -> str:
 
 
 async def _fill_context_from_kms(req: M2OrchestrateRequest) -> bool:
-    """context가 비어 있으면 KMS에서 채운다. 채웠으면 True(graceful).
+    """Fills context from the KMS if it is empty. True if filled (graceful).
 
-    검색 결과의 chunk content를 architecture_docs에 담는다(Part 2 LLM-judge 근거).
-    m0 /search 미설정·실패 시 빈 context 그대로 진행한다.
+    Puts the chunk content of the search results in architecture_docs (evidence for the Part 2 LLM-judge).
+    Continues with the empty context if m0 /search is not configured or fails.
     """
     if not _context_is_empty(req):
         return False
@@ -88,7 +88,7 @@ async def _fill_context_from_kms(req: M2OrchestrateRequest) -> bool:
 
 
 def _to_analyze_request(req: M2OrchestrateRequest) -> M2AnalyzeRequest:
-    """오케스트레이터 입력 → 단일 분석 입력(기존 계약)으로 다운캐스트."""
+    """Orchestrator input → downcast to the single-analysis input (existing contract)."""
     return M2AnalyzeRequest(
         task_id=req.task_id,
         pr_id=req.pr_id,
@@ -102,9 +102,9 @@ def _to_analyze_request(req: M2OrchestrateRequest) -> M2AnalyzeRequest:
 async def _analyze_tools(
     payload: M2AnalyzeRequest, agent: Agent
 ) -> tuple[list[IssueItem], IssueSummary, int, str | None]:
-    """도구 실행만 수행. (issues, summary, execution_ms, error) — error None이면 성공.
+    """Only runs the tools. (issues, summary, execution_ms, error) — success if error is None.
 
-    context를 사용하지 않으므로 KMS 채우기 전에 호출해도 안전하다.
+    It does not use context, so it is safe to call before the KMS fill.
     """
     try:
         issues, summary, execution_ms = await asyncio.to_thread(
@@ -118,9 +118,9 @@ async def _analyze_tools(
 async def _judge(
     payload: M2AnalyzeRequest, issues: list[IssueItem]
 ) -> tuple[list[IssueItem], IssueSummary]:
-    """LLM-judge로 severity/suggestion 재판단 후 summary 재계산 (graceful).
+    """Re-judges severity/suggestion with the LLM-judge, then recalculates summary (graceful).
 
-    USE_MOCK_LLM=true(기본)이면 원본 그대로 통과한다.
+    With USE_MOCK_LLM=true (default), the original passes through unchanged.
     """
     issues = await llm_judge.judge_issues(issues, payload.context, payload.developer)
     return issues, llm_judge.summarize(issues)
@@ -133,7 +133,7 @@ async def _persist_scan(
     summary: IssueSummary,
     execution_ms: int,
 ) -> None:
-    """scan_executions / scan_issues / scan_summaries 저장 (graceful)."""
+    """Saves to scan_executions / scan_issues / scan_summaries (graceful)."""
     try:
         issues_as_dict = [i.model_dump() for i in issues]
         summary_dict = {"critical": summary.critical, "major": summary.major, "minor": summary.minor}
@@ -146,10 +146,10 @@ async def _persist_scan(
 
 
 async def run_single_agent(payload: M2AnalyzeRequest, agent: Agent) -> AgentResult:
-    """단일 분석 실행 → AgentResult. 실패 시 빈 결과(파이프라인 비중단).
+    """Runs a single analysis → AgentResult. Empty result on failure (does not stop the pipeline).
 
-    분석 완료 후 scan_executions / scan_issues / scan_summaries 저장(graceful).
-    (/analyze/static·/analyze/security 엔드포인트용 — 분석부터 저장까지 묶음 실행)
+    After the analysis, saves to scan_executions / scan_issues / scan_summaries (graceful).
+    (For the /analyze/static and /analyze/security endpoints — runs everything from analysis to saving)
     """
     issues, summary, execution_ms, error = await _analyze_tools(payload, agent)
     if error:
@@ -164,18 +164,18 @@ async def run_single_agent(payload: M2AnalyzeRequest, agent: Agent) -> AgentResu
 async def run_m2_orchestration(
     req: M2OrchestrateRequest, task_id: str | None = None
 ) -> M2OrchestrateResponse:
-    """PR 1건을 분석하고 m4 판정까지 묶어 반환한다.
+    """Analyzes one PR and returns the result together with the m4 verdict.
 
-    task_id가 주어지면 4단계(run_tools→vector_search→llm_judge→store) 진행상태를
-    progress 모듈에 실측 타이밍으로 보고한다(프론트 실시간 시각화용). task_id가 없으면
-    /orchestrate/review 호출과 동일하게 보고 없이 동작한다.
+    If task_id is given, reports the progress of 4 stages (run_tools→vector_search→llm_judge→store)
+    to the progress module with measured timings (for live visualization in the frontend). Without task_id
+    it behaves the same as a /orchestrate/review call, without reporting.
 
-    단계는 프론트 순서와 일치한다. 도구 실행(run_tools)은 context 불필요하므로 KMS
-    채우기(vector_search)보다 먼저 수행하고, context는 llm_judge 직전에만 채운다.
+    The stages match the frontend order. Running the tools (run_tools) needs no context, so it happens
+    before the KMS fill (vector_search), and context is filled only just before llm_judge.
     """
     try:
         return await _run_orchestration(req, task_id)
-    except Exception as exc:  # noqa: BLE001 — 백그라운드 task 보호
+    except Exception as exc:  # noqa: BLE001 — protects the background task
         if task_id:
             progress.fail(task_id, str(exc))
         raise
@@ -204,9 +204,9 @@ async def _run_orchestration(
     if plan.needs_security:
         agents.append("security_scan")
 
-    # ── Stage 1: run_tools — 정적/보안 도구 실행만 (context 불필요) ──
-    # 두 에이전트를 동시 실행한다 — _analyze_tools가 asyncio.to_thread라 병렬 가능.
-    # 순차(static+security 합) 대신 max(static, security)로 단축 (탐지 결과 동일).
+    # ── Stage 1: run_tools — only runs the static/security tools (no context needed) ──
+    # Run both agents concurrently — _analyze_tools uses asyncio.to_thread, so they can run in parallel.
+    # Shortens the time to max(static, security) instead of static+security in sequence (same detections).
     _stage(task_id, "run_tools", "running")
     t0 = time.perf_counter()
     raw_list = await asyncio.gather(*(_analyze_tools(payload, ag) for ag in agents))
@@ -215,14 +215,14 @@ async def _run_orchestration(
     )
     _stage(task_id, "run_tools", "success", _ms_since(t0))
 
-    # ── Stage 2: vector_search — KMS에서 분석 보조 context 채우기 (graceful) ──
+    # ── Stage 2: vector_search — fill supporting context from the KMS (graceful) ──
     _stage(task_id, "vector_search", "running")
     t0 = time.perf_counter()
     kms_used = await _fill_context_from_kms(req)
-    payload = _to_analyze_request(req)  # 갱신된 context 반영
+    payload = _to_analyze_request(req)  # Apply the updated context
     _stage(task_id, "vector_search", "success", _ms_since(t0))
 
-    # ── Stage 3: llm_judge — context 기반 재판정 + AgentResult 생성 ──
+    # ── Stage 3: llm_judge — context-based re-judging + build AgentResult ──
     _stage(task_id, "llm_judge", "running")
     t0 = time.perf_counter()
     results: dict[Agent, AgentResult] = {}
@@ -232,11 +232,11 @@ async def _run_orchestration(
             results[ag] = make_timeout_result(payload, ag, 0, error)
             continue
         issues, summary = await _judge(payload, issues)
-        raw[ag] = (issues, summary, execution_ms, None)  # 저장 단계용으로 갱신
+        raw[ag] = (issues, summary, execution_ms, None)  # Updated for the store stage
         results[ag] = build_agent_result(payload, ag, issues, summary, execution_ms)
     _stage(task_id, "llm_judge", "success", _ms_since(t0))
 
-    # ── Stage 4: store — scan 테이블 + review_issue 영속화 ──
+    # ── Stage 4: store — persist the scan tables + review_issue ──
     _stage(task_id, "store", "running")
     t0 = time.perf_counter()
     for ag in agents:
@@ -256,7 +256,7 @@ async def _run_orchestration(
     )
     _stage(task_id, "store", "success", _ms_since(t0))
 
-    # status: 실행한 분석 중 fail이 있으면 partial, 모두 성공이면 success
+    # status: partial if any analysis that ran failed, success if all succeeded
     ran_results = [r for r in (static_result, security_result) if r is not None]
     any_fail = any(r.status == "fail" for r in ran_results)
     status = "partial" if any_fail else "success"
@@ -268,7 +268,7 @@ async def _run_orchestration(
     )
     local_verdict = "rework" if critical_n > 0 else ("lgtm" if (static_n + security_n) > 0 else None)
 
-    # 진행상태 완료 보고 — 결과 노출이 m4 호출 지연을 기다리지 않게 store 직후 finish.
+    # Report completion — finish right after store so results do not wait for the m4 call.
     if task_id:
         progress.finish(task_id, {
             "found": (static_n + security_n) > 0,
@@ -277,7 +277,7 @@ async def _run_orchestration(
             "verdict": local_verdict,
         })
 
-    # m4 /evaluate (graceful — 미설정·실패 시 분석 결과만)
+    # m4 /evaluate (graceful — analysis results only if not configured or on failure)
     m4_req = result_mapper.build_m4_request(
         task_id=req.task_id,
         pr_id=req.pr_id,

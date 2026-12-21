@@ -1,13 +1,13 @@
-"""LangGraph 1.2.4 공식 문법 레퍼런스 — 이 파일의 문법만 사용한다 (버전 함정 방지).
+"""LangGraph 1.2.4 official syntax reference — use only the syntax in this file (avoids version traps).
 
-실행 검증: `.venv\\Scripts\\python examples\\langgraph_reference.py` → 3개 예제 전부 OK 출력.
-다른 버전(0.x 블로그/기억 속 API) 문법 금지. 여기 없는 패턴이 필요하면 먼저 이 파일에
-실행 가능한 예제를 추가·검증한 뒤 사용한다.
+Verify by running: `.venv\\Scripts\\python examples\\langgraph_reference.py` → prints OK for all 3 examples.
+Do not use syntax from other versions (0.x blogs/APIs from memory). If a pattern that is not here is needed, first add and
+verify a runnable example in this file, then use it.
 
-예제 구성:
-  A) 직선 그래프 — D2 파이프라인 골조 (StateGraph / add_node / add_edge / START / END)
-  B) Command 라우팅 — ③ check_sufficiency 의 proceed/requery(1회)/gap 분기 패턴 그대로
-  C) interrupt()/Command(resume=...) — human-in-the-loop (체크포인터 필요)
+Examples:
+  A) Linear graph — D2 pipeline skeleton (StateGraph / add_node / add_edge / START / END)
+  B) Command routing — the exact proceed/requery(once)/gap branching pattern of ③ check_sufficiency
+  C) interrupt()/Command(resume=...) — human-in-the-loop (requires a checkpointer)
 """
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, interrupt
 
 
-# ── A) 직선 그래프 (D2 ⓪→⑤ 골조) ────────────────────────────────────────
+# ── A) Linear graph (D2 ⓪→⑤ skeleton) ────────────────────────────────────
 
 class LinearState(TypedDict, total=False):
     text: str
@@ -26,7 +26,7 @@ class LinearState(TypedDict, total=False):
 
 
 def step_a(state: LinearState) -> dict:
-    # 노드는 "변경분 dict"만 반환한다 (state 전체를 반환하지 않는다)
+    # A node returns only a "dict of changes" (it does not return the whole state)
     return {"steps": state.get("steps", []) + ["a"]}
 
 
@@ -44,29 +44,29 @@ def build_linear():
     return builder.compile()
 
 
-# ── B) Command 라우팅 — ③ check_sufficiency 분기 패턴 ───────────────────
+# ── B) Command routing — ③ check_sufficiency branching pattern ──────────
 
 class RouteState(TypedDict, total=False):
     chunks: list[str]
-    requery_count: int        # 전 파이프라인 합산 상한 1 (contracts.ReviewState 와 동일)
+    requery_count: int        # At most 1 in total across the pipeline (same as contracts.ReviewState)
     route_log: list[str]
 
 
 def retrieve(state: RouteState) -> dict:
-    # 재질의면 두 번째엔 결과가 생기는 시나리오 흉내
+    # Simulates the scenario where the re-query gets results the second time
     found = ["chunk-1"] if state.get("requery_count", 0) > 0 else []
     return {"chunks": found, "route_log": state.get("route_log", []) + ["retrieve"]}
 
 
 def check_sufficiency(state: RouteState) -> Command[Literal["retrieve", "judge", "gap"]]:
-    """Command(update=..., goto=...) 로 상태 갱신과 라우팅을 한 번에.
+    """Updates the state and routes in one step with Command(update=..., goto=...).
 
-    add_conditional_edges 대신 이 패턴을 표준으로 쓴다 (카운터 갱신과 분기가 원자적).
+    This pattern is the standard instead of add_conditional_edges (counter update and branching are atomic).
     """
     log = state.get("route_log", []) + ["check"]
     if state.get("chunks"):
         return Command(update={"route_log": log}, goto="judge")
-    if state.get("requery_count", 0) < 1:                      # 재질의 1회 상한
+    if state.get("requery_count", 0) < 1:                      # At most 1 re-query
         return Command(
             update={"requery_count": state.get("requery_count", 0) + 1, "route_log": log},
             goto="retrieve",
@@ -85,7 +85,7 @@ def gap(state: RouteState) -> dict:
 def build_router():
     builder = StateGraph(RouteState)
     builder.add_node("retrieve", retrieve)
-    builder.add_node("check", check_sufficiency)   # Command 반환 노드 — 나가는 edge 등록 불필요
+    builder.add_node("check", check_sufficiency)   # Node that returns a Command — no need to register an outgoing edge
     builder.add_node("judge", judge)
     builder.add_node("gap", gap)
     builder.add_edge(START, "retrieve")
@@ -103,8 +103,8 @@ class HilState(TypedDict, total=False):
 
 
 def ask_human(state: HilState) -> dict:
-    # interrupt()는 그래프를 멈추고 페이로드를 밖으로 던진다.
-    # 재개 시 Command(resume=값) 의 값이 interrupt() 의 반환값이 된다.
+    # interrupt() stops the graph and throws the payload outside.
+    # On resume, the value of Command(resume=value) becomes the return value of interrupt().
     answer = interrupt({"question": "이 코멘트 승인?", "draft": state["draft"]})
     return {"approved": answer}
 
@@ -114,11 +114,11 @@ def build_hil():
     builder.add_node("ask_human", ask_human)
     builder.add_edge(START, "ask_human")
     builder.add_edge("ask_human", END)
-    # interrupt 사용 시 체크포인터 필수 + invoke 에 thread_id config 필수
+    # interrupt requires a checkpointer + a thread_id config in invoke
     return builder.compile(checkpointer=InMemorySaver())
 
 
-# ── 실행 검증 ─────────────────────────────────────────────────────────────
+# ── run checks ───────────────────────────────────────────────────────────
 
 if __name__ == "__main__":
     # A
@@ -126,13 +126,13 @@ if __name__ == "__main__":
     assert out["steps"] == ["a", "b"], out
     print("A) linear OK:", out["steps"])
 
-    # B — 첫 검색 빈 결과 → requery 1회 → 성공 → judge (gap 아님)
+    # B — first search is empty → requery once → success → judge (not gap)
     out = build_router().invoke({})
     assert out["requery_count"] == 1, out
     assert out["route_log"] == ["retrieve", "check", "retrieve", "check", "judge"], out
     print("B) command routing OK:", out["route_log"])
 
-    # C — interrupt 발생 → __interrupt__ 확인 → resume
+    # C — interrupt raised → check __interrupt__ → resume
     graph = build_hil()
     config = {"configurable": {"thread_id": "demo-1"}}
     out = graph.invoke({"draft": "LGTM"}, config)
@@ -142,4 +142,4 @@ if __name__ == "__main__":
     assert out["approved"] == "approve", out
     print("C) resume OK:", out["approved"])
 
-    print("\n전부 OK: 이 문법이 이 repo의 LangGraph 기준이다 (langgraph==1.2.4)")
+    print("\nAll OK: this syntax is the LangGraph reference for this repo (langgraph==1.2.4)")

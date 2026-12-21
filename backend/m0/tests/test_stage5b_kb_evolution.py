@@ -1,20 +1,20 @@
 """
-TDD Cycle P1: Stage 5b KB Evolution HITL 감지 보강
+TDD Cycle P1: strengthen Stage 5b KB Evolution HITL detection
 
-문제:
-  - hitl_02 (양자컴퓨팅 기반 암호화 기술 가이드) 가 Stage 5에서 "보안"으로 분류됨
-  - category_is_new=False 이므로 Stage 5b KB Evolution 분기가 발동하지 않음
-  - 결과: HITL Recall FN=1, 탐지율 66.7% (목표 ≥ 80%)
+Problem:
+  - hitl_02 (guide to quantum-computing-based encryption) is classified as "보안" in Stage 5
+  - category_is_new=False, so the KB Evolution branch of Stage 5b is not triggered
+  - Result: HITL Recall FN=1, detection rate 66.7% (target ≥ 80%)
 
-목표:
-  - Stage 5b가 category_is_new 와 무관하게, 신규 기술 도메인 키워드를
-    문서 내용(태그/제목/markdown)에서 탐지하면 KB Evolution HITL을 발동한다.
-  - 키워드: 양자컴퓨팅, 양자 컴퓨팅, Post-Quantum, PQC, QKD, 블록체인, Web3,
-            뇌-컴퓨터 인터페이스, BCI, 메타버스 도메인 분류 등
+Goal:
+  - Regardless of category_is_new, Stage 5b triggers the KB Evolution HITL when it finds
+    new technology domain keywords in the document content (tags/title/markdown).
+  - Keywords: 양자컴퓨팅, 양자 컴퓨팅 (quantum computing), Post-Quantum, PQC, QKD, 블록체인 (blockchain), Web3,
+            뇌-컴퓨터 인터페이스 (brain-computer interface), BCI, metaverse domain classification etc.
 
-대상 함수:
+Target functions:
   - app.pipeline.stage5b_metadata_validate_agent.detect_emerging_domain_keywords()
-  - stage5b_metadata_validate() 의 KB Evolution 분기 로직
+  - the KB Evolution branch logic of stage5b_metadata_validate()
 """
 
 import pytest
@@ -29,10 +29,10 @@ from app.pipeline.stage5b_metadata_validate_agent import (
 # ────────────────────────────────────────────────────────────────
 
 class TestDetectEmergingDomainKeywords:
-    """신규 도메인 키워드 감지 함수."""
+    """Function that detects new domain keywords."""
 
     def test_detects_quantum_computing_korean(self):
-        """'양자컴퓨팅' 키워드 감지."""
+        """Detects the keyword '양자컴퓨팅' (quantum computing)."""
         assert detect_emerging_domain_keywords(
             title="양자컴퓨팅 기반 암호화 기술 가이드",
             tags=["양자컴퓨팅", "QKD", "Post-Quantum"],
@@ -40,7 +40,7 @@ class TestDetectEmergingDomainKeywords:
         ) is True
 
     def test_detects_pqc_keyword(self):
-        """'Post-Quantum', 'PQC' 키워드 감지."""
+        """Detects the keywords 'Post-Quantum' and 'PQC'."""
         assert detect_emerging_domain_keywords(
             title="PQC 표준화 동향",
             tags=["PQC", "NIST"],
@@ -48,7 +48,7 @@ class TestDetectEmergingDomainKeywords:
         ) is True
 
     def test_detects_qkd_keyword(self):
-        """'QKD' 키워드 감지."""
+        """Detects the keyword 'QKD'."""
         assert detect_emerging_domain_keywords(
             title="QKD 보안 프로토콜",
             tags=["QKD"],
@@ -56,7 +56,7 @@ class TestDetectEmergingDomainKeywords:
         ) is True
 
     def test_no_false_positive_for_regular_security_doc(self):
-        """일반 보안 문서는 신규 도메인으로 감지하지 않는다."""
+        """A general security document is not detected as a new domain."""
         assert detect_emerging_domain_keywords(
             title="사내 네트워크 보안 정책",
             tags=["TLS", "방화벽", "VPN"],
@@ -64,7 +64,7 @@ class TestDetectEmergingDomainKeywords:
         ) is False
 
     def test_no_false_positive_for_ai_ml_doc(self):
-        """AI/ML 문서는 신규 도메인으로 감지하지 않는다."""
+        """An AI/ML document is not detected as a new domain."""
         assert detect_emerging_domain_keywords(
             title="RAG 시스템 설계 가이드",
             tags=["RAG", "LLM", "벡터DB"],
@@ -72,7 +72,7 @@ class TestDetectEmergingDomainKeywords:
         ) is False
 
     def test_detects_keyword_in_tags_only(self):
-        """제목/markdown에 없어도 태그에 있으면 감지한다."""
+        """Detected when it appears in the tags even if not in the title/markdown."""
         assert detect_emerging_domain_keywords(
             title="신기술 동향 보고서",
             tags=["PQC", "CRYSTALS-Kyber"],
@@ -80,7 +80,7 @@ class TestDetectEmergingDomainKeywords:
         ) is True
 
     def test_detects_quantum_with_space(self):
-        """'양자 컴퓨팅' (띄어쓰기 있는 형태) 도 감지한다."""
+        """Also detects '양자 컴퓨팅' (the form with a space)."""
         assert detect_emerging_domain_keywords(
             title="양자 컴퓨팅 입문",
             tags=["보안"],
@@ -89,19 +89,19 @@ class TestDetectEmergingDomainKeywords:
 
 
 # ────────────────────────────────────────────────────────────────
-# Integration: stage5b_metadata_validate() KB Evolution 분기
+# Integration: stage5b_metadata_validate() KB Evolution branch
 # ────────────────────────────────────────────────────────────────
 
 class TestStage5bKbEvolutionHitl:
-    """stage5b 가 category_is_new=False 이더라도 신규 도메인 키워드 감지 시 HITL 발동."""
+    """stage5b triggers HITL on new domain keywords even when category_is_new=False."""
 
     @pytest.mark.asyncio
     async def test_hitl_triggered_for_quantum_doc_even_if_category_is_not_new(self):
         """
-        hitl_02 시나리오:
-        - Stage5 가 category='보안' 으로 분류 (기존 카테고리) → category_is_new=False
-        - 하지만 문서 내용/태그에 '양자컴퓨팅', 'PQC', 'QKD' 키워드 있음
-        - Stage5b 는 HITL 을 발동해야 한다.
+        hitl_02 scenario:
+        - Stage5 classifies it as category='보안' (an existing category) → category_is_new=False
+        - but the content/tags contain the keywords '양자컴퓨팅', 'PQC', 'QKD'
+        - Stage5b must trigger HITL.
         """
         import os
         os.environ["USE_MOCK_LLM"] = "true"
@@ -121,7 +121,7 @@ class TestStage5bKbEvolutionHitl:
                 "NIST는 CRYSTALS-Kyber, CRYSTALS-Dilithium을 PQC 표준으로 선정했다.\n"
             ),
             "neo4j_entities": [{"name": "CRYSTALS-Kyber"}, {"name": "BB84"}],
-            "category_is_new": False,       # Stage5 가 기존 카테고리로 분류
+            "category_is_new": False,       # Stage5 classifies it into an existing category
             "category_reasoning": "",
             "category_alternatives": [],
         }
@@ -129,17 +129,17 @@ class TestStage5bKbEvolutionHitl:
         result = await stage5b_metadata_validate(state)
 
         assert result["hitl_required"] is True, (
-            "양자컴퓨팅 도메인 키워드가 있는 문서는 category_is_new=False 여도 HITL 발동해야 함"
+            "a document with quantum computing domain keywords must trigger HITL even if category_is_new=False"
         )
         assert result["status"] == "hitl_pending"
         assert any("양자" in issue or "KB Evolution" in issue or "신규 도메인" in issue
                    for issue in result["metadata_issues"]), (
-            "issues 에 신규 도메인 감지 이유가 포함되어야 함"
+            "issues must contain the reason for the new domain detection"
         )
 
     @pytest.mark.asyncio
     async def test_normal_security_doc_not_triggered(self):
-        """일반 보안 문서는 KB Evolution HITL이 발동되지 않아야 한다."""
+        """A general security document must not trigger the KB Evolution HITL."""
         import os
         os.environ["USE_MOCK_LLM"] = "true"
 
@@ -165,5 +165,5 @@ class TestStage5bKbEvolutionHitl:
         result = await stage5b_metadata_validate(state)
 
         assert result.get("hitl_required", False) is False, (
-            "일반 보안 문서는 KB Evolution HITL이 발동되면 안 됨"
+            "a normal security document must not trigger KB Evolution HITL"
         )

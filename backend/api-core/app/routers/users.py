@@ -1,4 +1,4 @@
-"""사용자 라우터 — GET /users 검색."""
+"""User router — GET /users search."""
 
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -17,7 +17,7 @@ async def list_users(
     payload: dict = Depends(get_current_active_user),
     db: AsyncSession = Depends(get_session),
 ):
-    """login/name 부분일치 검색 — 팀원 추가 UI에서 사용. 민감정보 제외."""
+    """Partial-match search on login/name — used by the add-team-member UI. Excludes sensitive information."""
     users = await search_users(db, search)
     return [
         {

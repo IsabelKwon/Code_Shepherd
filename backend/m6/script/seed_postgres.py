@@ -1,6 +1,6 @@
 """
-PostgreSQL 시드 스크립트 — 로컬 BGE-M3 (1024차원) 임베딩 엔진 완전 통합본.
-멱등성: IF NOT EXISTS / ON CONFLICT UPSERT 기반 초기화 — 중복 실행 완전 안전.
+PostgreSQL seed script — full version with the local BGE-M3 (1024-dimension) embedding engine.
+Idempotency: initialization based on IF NOT EXISTS / ON CONFLICT UPSERT — fully safe to run repeatedly.
 """
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ from pathlib import Path
 
 import asyncpg
 
-# 로컬 패키지 인입 경로 정밀 바인딩
+# Bind the local package import path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from app.infrastructure.embeddings import BgeEmbeddingClient
@@ -24,18 +24,18 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
-# BGE-M3 로드는 main() 내부에서 수행 — 모듈 import 시 2분 블로킹 방지
+# BGE-M3 is loaded inside main() — prevents a 2-minute block on module import
 _embedder = None
 
 
 def _vec_str(vec: list[float]) -> str:
-    """pgvector 적재용 직렬화 텍스트 포맷터 (1024차원 배열 스트링 가공)."""
+    """Formats a vector as text for pgvector (string of a 1024-dimension array)."""
     return "[" + ",".join(f"{v:.6f}" for v in vec) + "]"
 
 
-# ── 경로 상수 명세화
+# ── path constants
 SCRIPTS_DIR = Path(__file__).parent
-SCHEMA_SQL = SCRIPTS_DIR / "schema.sql"   # schema.sql은 script/ 루트 (seed/ 하위 아님)
+SCHEMA_SQL = SCRIPTS_DIR / "schema.sql"   # schema.sql is in the script/ root (not under seed/)
 SEC_JSON = SCRIPTS_DIR / "seed" / "security" / "security_concepts.json"
 PERF_JSON = SCRIPTS_DIR / "seed" / "performance" / "performance_concepts.json"
 
@@ -46,7 +46,7 @@ def _dsn() -> str:
     host = os.getenv("DB_HOST", "localhost")
     port = os.getenv(
         "DB_PORT", "5432"
-    )  # 🎯 구형 5433 포트를 상용 인프라 표준인 5432로 단일화 보정
+    )  # 🎯 Changed the old port 5433 to the standard 5432
     name = os.getenv("DB_NAME", "postgres")
     user = os.getenv("DB_USER", "postgres")
     pw = os.getenv("DB_PASSWORD", "postgres")
@@ -54,7 +54,7 @@ def _dsn() -> str:
 
 
 async def _apply_schema(conn: asyncpg.Connection) -> None:
-    """schema.sql 파일 내의 1024차원 HNSW 벡터 DDL 및 인프라 구조 정렬 적용."""
+    """Applies the 1024-dimension HNSW vector DDL and infrastructure structure in schema.sql."""
     sql = SCHEMA_SQL.read_text(encoding="utf-8")
     statements = [s.strip() for s in sql.split(";") if s.strip()]
     for stmt in statements:
@@ -65,26 +65,26 @@ async def _apply_schema(conn: asyncpg.Connection) -> None:
         try:
             await conn.execute(body)
         except Exception as exc:
-            logger.error(f"  [Schema] DDL 실패 — {exc}\n  SQL: {body[:120]}")
+            logger.error(f"  [Schema] DDL failed — {exc}\n  SQL: {body[:120]}")
             raise
     logger.info(
-        f"  [Schema] {SCHEMA_SQL.name} 1024차원 pgvector 확장판 원자적 적용 완공"
+        f"  [Schema] {SCHEMA_SQL.name} 1024-dimension pgvector version applied atomically"
     )
 
 
 async def _upsert_concepts(conn: asyncpg.Connection, concepts: list[dict]) -> int:
-    """1024차원 로컬 BGE-M3 의미론 수렴 데이터 주도형 UPSERT 커널 엔진."""
+    """Data-driven UPSERT engine using 1024-dimension local BGE-M3 embeddings."""
     inserted = 0
     for c in concepts:
         severity = c.get("severity")
         if severity == "info":
             severity = "low"
 
-        # 🎯 owasp_category ➔ owasp_id 명칭 불일치 예외 케이스 방어벽 조립
+        # 🎯 Guard against the owasp_category ➔ owasp_id naming mismatch
         owasp = c.get("owasp_id") or c.get("owasp_category")
 
-        # 🎯 기존 행의 누적 aliases 조회 — name_vector 재계산 시 파이프라인이
-        # centroid shifting으로 확장한 alias 풀을 보존 (재시드 회귀 방지)
+        # 🎯 Get the accumulated aliases of the existing row — when recalculating name_vector, keeps the alias
+        # pool the pipeline expanded through centroid shifting (prevents regression on re-seeding)
         existing = await conn.fetchrow(
             "SELECT aliases FROM concepts WHERE concept_name = $1", c["concept_name"]
         )
@@ -94,23 +94,23 @@ async def _upsert_concepts(conn: asyncpg.Connection, concepts: list[dict]) -> in
         seed_aliases: list[str] = c.get("aliases", [])
         merged_aliases = list(dict.fromkeys(existing_aliases + seed_aliases))
 
-        # 🎯 [BGE-M3 로컬 추론 및 L2 정규화 직렬화 연동부]
+        # 🎯 [Local BGE-M3 inference and L2-normalized serialization]
         name_vec_str: str | None = None
         desc_vec_str: str | None = None
 
         if _embedder is not None:
             name_corpus = " ".join([c["concept_name"]] + merged_aliases)
 
-            # 1) 이름 + 동의어(기존 누적분 포함) 융합형 키워드 풀 컨텍스트 임베딩 연산 (1024차원)
+            # 1) Embed the combined keyword pool of name + synonyms (including accumulated ones) (1024 dimensions)
             name_vec_str = _vec_str(_embedder.get_embedding(name_corpus))
 
-            # 2) 한국어 개념 요약 설명문 시맨틱 임베딩 연산 (1024차원)
+            # 2) Embed the Korean concept summary (1024 dimensions)
             desc_ko = c.get("description_ko", "")
             desc_vec_str = (
                 _vec_str(_embedder.get_embedding(desc_ko)) if desc_ko else None
             )
 
-        # 멱등성 보장형 중복 방지 자성 UPSERT 트랜잭션 집행
+        # Run the idempotent UPSERT transaction that prevents duplicates
         await conn.execute(
             """
             INSERT INTO concepts
@@ -157,33 +157,33 @@ async def main() -> None:
     global _embedder
     dsn = _dsn()
     logger.info(
-        f"PostgreSQL 1024차원 BGE-M3 로컬 임베딩 연동 시드 파이프라인 기동: {dsn.split('@')[-1]}"
+        f"Starting the PostgreSQL seed pipeline with 1024-dimension local BGE-M3 embeddings: {dsn.split('@')[-1]}"
     )
 
     conn = await asyncpg.connect(dsn)
     try:
-        # logger.info("[1/4] 통합 1024차원 pgvector + HNSW 스키마 DDL 레이어 빌드...")
+        # logger.info("[1/4] Building the combined 1024-dimension pgvector + HNSW schema DDL layer...")
         # await _apply_schema(conn)
 
-        logger.info("[2/4] BGE-M3 로컬 임베딩 클라이언트 초기화...")
+        logger.info("[2/4] Initializing the local BGE-M3 embedding client...")
         _embedder = BgeEmbeddingClient()
 
         logger.info(
-            "[3/4] 보안 도메인 수렴 개념 마스터 시드 적재 (Aliases 파스칼 풀네임 자동 임베딩)..."
+            "[3/4] Loading the security domain concept master seed (aliases and PascalCase full names embedded automatically)..."
         )
         sec_data: list[dict] = json.loads(SEC_JSON.read_text(encoding="utf-8"))
         n_sec = await _upsert_concepts(conn, sec_data)
-        logger.info(f"  → 보안 도메인 {n_sec}건 원자적 UPSERT 마감")
+        logger.info(f"  → security domain: {n_sec} atomic UPSERTs done")
 
         logger.info(
-            "[4/4] 성능 도메인 안티패턴 개념 마스터 시드 적재 (1024차원 BGE 로컬 연산)..."
+            "[4/4] Loading the performance domain anti-pattern concept master seed (1024-dimension local BGE)..."
         )
         perf_data: list[dict] = json.loads(PERF_JSON.read_text(encoding="utf-8"))
         n_perf = await _upsert_concepts(conn, perf_data)
-        logger.info(f"  → 성능 도메인 {n_perf}건 원자적 UPSERT 마감")
+        logger.info(f"  → performance domain: {n_perf} atomic UPSERTs done")
 
         logger.info(
-            f"\n[완료] 총 {n_sec + n_perf}건 통합 적재 수렴 성공 — 1024차원 구조 무결성 보장"
+            f"\n[done] {n_sec + n_perf} loaded in total — 1024-dimension structural integrity guaranteed"
         )
     finally:
         await conn.close()

@@ -4,15 +4,15 @@ Revision ID: 004
 Revises: 003
 Create Date: 2026-06-10
 
-기존 컬럼은 변경하지 않는다. 아래 컬럼만 추가한다:
+Existing columns are not changed. Only the columns below are added:
   documents: department_id, user_id, permission_level, visibility
   chunks:    department_id, permission_level
 
-기본값:
-  permission_level = 'public'  (기존 문서 하위호환 — RAG 검색 유지)
-  visibility       = 'all'     (기존 문서 검색 노출 유지)
-  department_id    = NULL      (전사 공개)
-  user_id          = NULL      (시스템 업로드)
+Defaults:
+  permission_level = 'public'  (backward compatible with existing documents — keeps RAG search)
+  visibility       = 'all'     (keeps existing documents visible in search)
+  department_id    = NULL      (open company-wide)
+  user_id          = NULL      (uploaded by the system)
 """
 from alembic import op
 import sqlalchemy as sa
@@ -24,7 +24,7 @@ depends_on = None
 
 
 def upgrade() -> None:
-    # documents — 4개 추가
+    # documents — add 4
     op.add_column(
         "documents",
         sa.Column("department_id", sa.String(100), nullable=True),
@@ -52,7 +52,7 @@ def upgrade() -> None:
         ),
     )
 
-    # chunks — 2개 추가 (user_id 없음 — 청크 단위 소유자 불필요)
+    # chunks — add 2 (no user_id — chunk-level owner not needed)
     op.add_column(
         "chunks",
         sa.Column("department_id", sa.String(100), nullable=True),
@@ -67,7 +67,7 @@ def upgrade() -> None:
         ),
     )
 
-    # 검색 필터링 성능을 위한 인덱스
+    # Indexes for search filtering performance
     op.create_index(
         "ix_documents_department_id",
         "documents",

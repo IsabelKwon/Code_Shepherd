@@ -4,8 +4,8 @@ Revision ID: 008
 Revises: 007
 Create Date: 2026-06-13
 
-파이프라인 예외 발생 시 에러 메시지를 documents 테이블에 직접 저장한다.
-기존 방식(agent_traces 역추적)으로는 첫 trace 작성 전 크래시 시 에러 원인을 알 수 없었다.
+Saves the error message directly in the documents table when a pipeline exception occurs.
+With the old approach (tracing back through agent_traces), the cause was unknown if it crashed before the first trace was written.
 """
 
 from alembic import op

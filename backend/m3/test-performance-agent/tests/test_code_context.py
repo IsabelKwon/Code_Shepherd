@@ -1,11 +1,11 @@
-"""Dev4 요청 — Issue.code_context(함수 한 줄 설명) TDD 테스트.
+"""Dev4 request — Issue.code_context (one-line function description) TDD tests.
 
-흐름: 이슈가 가리키는 함수 소스를 추출(AST=사실) → LLM이 한 줄 설명(판단) →
-issue.code_context에 채움. 출력 계약(AgentOutput)은 불변, 선택 필드만 채움.
+Flow: extract the source of the function an issue points to (AST = fact) → the LLM describes it in one line (judgment) →
+fill issue.code_context. The output contract (AgentOutput) does not change; only an optional field is filled.
 
-- GOOGLE_API_KEY 없으면 비활성(dormant): code_context는 빈 문자열로 남음.
-- 같은 함수의 여러 이슈는 LLM 1회만 호출(캐시).
-- 테스트에서는 describe를 주입(mock)하거나 _has_llm_key를 monkeypatch.
+- Dormant without GOOGLE_API_KEY: code_context stays an empty string.
+- Several issues in the same function call the LLM only once (cache).
+- Tests inject (mock) describe or monkeypatch _has_llm_key.
 """
 import textwrap
 from pathlib import Path
@@ -25,21 +25,21 @@ def _write(tmp_path, code: str) -> str:
     return str(tmp_path)
 
 
-# ─── 0) 모델 기본값 ───────────────────────────────────────────────────────────
+# ─── 0) model default ─────────────────────────────────────────────────────────
 def test_issue_code_context_default_empty():
-    """Issue.code_context 기본 빈 문자열 (기존 호출 호환)."""
+    """Issue.code_context is an empty string by default (compatible with existing calls)."""
     i = Issue(severity="Minor", file="x.py", message="m", rule_id="R")
     assert i.code_context == ""
 
 
-# ─── 1) 키 없으면 describe_function은 빈 문자열 (안전) ─────────────────────────
+# ─── 1) without a key, describe_function returns an empty string (safe) ───────
 def test_describe_function_empty_without_key(monkeypatch):
     monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
     from enrich.code_context import describe_function
     assert describe_function("def f(): pass") == ""
 
 
-# ─── 2) 키 없으면 augment는 비활성(이슈 그대로) ───────────────────────────────
+# ─── 2) without a key, augment is inactive (issues unchanged) ─────────────────
 def test_augment_dormant_without_key(tmp_path, monkeypatch):
     from enrich import code_context
     monkeypatch.setattr(code_context, "_has_llm_key", lambda: False)
@@ -54,7 +54,7 @@ def test_augment_dormant_without_key(tmp_path, monkeypatch):
     assert issue.code_context == ""
 
 
-# ─── 3) 키 있으면 함수 설명을 code_context에 채움 ─────────────────────────────
+# ─── 3) with a key, fills code_context with the function description ──────────
 def test_augment_sets_code_context(tmp_path, monkeypatch):
     from enrich import code_context
     monkeypatch.setattr(code_context, "_has_llm_key", lambda: True)
@@ -70,7 +70,7 @@ def test_augment_sets_code_context(tmp_path, monkeypatch):
     assert issue.code_context == "장바구니 항목 불러오는 함수"
 
 
-# ─── 4) line=None 이슈(커버리지 전체)는 건너뜀 ────────────────────────────────
+# ─── 4) skips line=None issues (overall coverage) ─────────────────────────────
 def test_augment_skips_issue_without_line(tmp_path, monkeypatch):
     from enrich import code_context
     monkeypatch.setattr(code_context, "_has_llm_key", lambda: True)
@@ -81,7 +81,7 @@ def test_augment_skips_issue_without_line(tmp_path, monkeypatch):
     assert issue.code_context == ""
 
 
-# ─── 5) 같은 함수의 두 이슈 → LLM 1회만 호출(캐시) ───────────────────────────
+# ─── 5) two issues in the same function → the LLM is called once (cache) ──────
 def test_augment_caches_same_function(tmp_path, monkeypatch):
     from enrich import code_context
     monkeypatch.setattr(code_context, "_has_llm_key", lambda: True)
@@ -106,10 +106,10 @@ def test_augment_caches_same_function(tmp_path, monkeypatch):
     code_context.augment_issues([i1, i2], repo, describe=fake)
     assert i1.code_context == "바쁜 함수"
     assert i2.code_context == "바쁜 함수"
-    assert calls["n"] == 1  # 같은 함수 → 1회만
+    assert calls["n"] == 1  # Same function → only once
 
 
-# ─── 6) 모듈 레벨(함수 밖) 줄은 함수 못 찾음 → 빈 문자열 ──────────────────────
+# ─── 6) module-level line (outside a function) → not found → empty string ─────
 def test_augment_module_level_line_no_function(tmp_path, monkeypatch):
     from enrich import code_context
     monkeypatch.setattr(code_context, "_has_llm_key", lambda: True)
@@ -120,7 +120,7 @@ def test_augment_module_level_line_no_function(tmp_path, monkeypatch):
     assert issue.code_context == ""
 
 
-# ─── 7) main.run() 끝까지 연결 (mock describe) ────────────────────────────────
+# ─── 7) connected through to the end of main.run() (mock describe) ────────────
 def test_main_run_populates_code_context(monkeypatch):
     from enrich import code_context
     from main import run
@@ -135,10 +135,10 @@ def test_main_run_populates_code_context(monkeypatch):
     outputs = run(inp, str(SAMPLE_REPO))
     all_issues = [i for o in outputs for i in o.issues]
     enriched = [i for i in all_issues if i.code_context == "설명됨"]
-    assert enriched, "함수 안 이슈는 code_context가 채워져야 함"
+    assert enriched, "an issue inside a function must have code_context filled"
 
 
-# ─── 7b) code_snippet: 함수 전체 소스 (AST=사실, 키 없이도 채움) ──────────────
+# ─── 7b) code_snippet: full function source (AST = fact, filled without a key) ─
 def test_code_snippet_filled_without_key(tmp_path, monkeypatch):
     from enrich import code_context
     monkeypatch.setattr(code_context, "_has_llm_key", lambda: False)
@@ -150,14 +150,14 @@ def test_code_snippet_filled_without_key(tmp_path, monkeypatch):
     issue = Issue(severity="Major", file="src/f.py", line=3,
                   message="N+1", rule_id="PERF-002")
     code_context.augment_issues([issue], repo, describe=lambda s: "안 불림")
-    # 함수 전체 소스가 code_snippet에 그대로 (LLM 키 불필요)
+    # The full function source is in code_snippet unchanged (no LLM key needed)
     assert "def load_cart_items(uid):" in issue.code_snippet
     assert "db.query(x)" in issue.code_snippet
-    # LLM 설명(code_context)은 키 없으니 빈 값
+    # The LLM description (code_context) is empty without a key
     assert issue.code_context == ""
 
 
-# ─── 7c) main.run: code_context·code_snippet 둘 다 성능(PERF) 이슈에만 ─────────
+# ─── 7c) main.run: code_context and code_snippet only on performance (PERF) issues ─
 def test_main_run_enriches_perf_only(monkeypatch):
     from enrich import code_context
     from main import run
@@ -171,20 +171,20 @@ def test_main_run_enriches_perf_only(monkeypatch):
     )
     outputs = run(inp, str(SAMPLE_REPO))
 
-    # test_verification 이슈는 절대 안 채워짐 (성능 한정)
+    # test_verification issues are never filled (performance only)
     for o in outputs:
         if o.agent == "test_verification":
             for i in o.issues:
                 assert i.code_context == ""
                 assert i.code_snippet == ""
 
-    # performance 이슈 중 함수 안에 있는 건 둘 다 채워짐
+    # Performance issues inside a function have both filled
     perf_issues = [i for o in outputs if o.agent == "performance" for i in o.issues]
-    assert any(i.code_snippet for i in perf_issues), "PERF 함수 이슈엔 code_snippet"
-    assert any(i.code_context == "설명됨" for i in perf_issues), "PERF 함수 이슈엔 code_context"
+    assert any(i.code_snippet for i in perf_issues), "a PERF function issue needs code_snippet"
+    assert any(i.code_context == "설명됨" for i in perf_issues), "a PERF function issue needs code_context"
 
 
-# ─── 8) 로컬 SQLite persist 라운드트립 ─────────────────────────────────────────
+# ─── 8) local SQLite persist round trip ───────────────────────────────────────
 def test_persist_sqlite_roundtrips_code_context(tmp_path):
     import sqlite3
 

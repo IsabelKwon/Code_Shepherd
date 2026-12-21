@@ -1,8 +1,8 @@
-"""로컬 HMAC 프리플라이트 — 데모 PR#4 페이로드를 서명해 m1 /triggers/pr 로 전송.
+"""Local HMAC preflight — signs the demo PR#4 payload and sends it to m1 /triggers/pr.
 
-용도: m1 의 github_webhook_secret 가 맞는지(=401 아님) + ingest 경로가 도는지 확인.
-팀 미등록 상태에서는 200 skipped 가 정상(서명은 통과, ingest 가 404 skip).
-사용자가 웹사이트에서 레포 등록 후 다시 돌리면 dispatched 로 흐른다.
+Purpose: check that m1's github_webhook_secret is right (= not 401) + that the ingest path works.
+While the team is not registered, 200 skipped is normal (the signature passes, ingest skips on 404).
+Once the user registers the repo on the website, running it again goes through as dispatched.
 """
 import hashlib
 import hmac

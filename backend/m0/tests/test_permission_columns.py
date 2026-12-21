@@ -18,7 +18,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 
 # ---------------------------------------------------------------------------
-# 1. ORM 모델 — Document 컬럼 존재
+# 1. ORM model — Document columns exist
 # ---------------------------------------------------------------------------
 
 def test_document_model_has_permission_columns():
@@ -52,7 +52,7 @@ def test_document_permission_defaults():
 
 
 # ---------------------------------------------------------------------------
-# 2. ORM 모델 — Chunk 컬럼 존재 (user_id 없어야 함)
+# 2. ORM model — Chunk columns exist (must not have user_id)
 # ---------------------------------------------------------------------------
 
 def test_chunk_model_has_permission_columns():
@@ -77,7 +77,7 @@ def test_chunk_permission_defaults():
 
 
 # ---------------------------------------------------------------------------
-# 3. DocPipelineState 권한 필드 존재
+# 3. DocPipelineState permission fields exist
 # ---------------------------------------------------------------------------
 
 def test_pipeline_state_has_permission_fields():
@@ -92,12 +92,12 @@ def test_pipeline_state_has_permission_fields():
 
 
 # ---------------------------------------------------------------------------
-# 4. _save_document() 권한 필드를 INSERT에 포함
+# 4. _save_document() includes the permission fields in the INSERT
 # ---------------------------------------------------------------------------
 
 @pytest.mark.asyncio
 async def test_save_document_stores_permission_fields():
-    """state에 권한 필드가 있으면 INSERT SQL에 포함되어야 한다."""
+    """If state has permission fields, they must be included in the INSERT SQL."""
     from app.pipeline.stage6_store import _save_document
 
     session = MagicMock()
@@ -138,12 +138,12 @@ async def test_save_document_stores_permission_fields():
 
 
 # ---------------------------------------------------------------------------
-# 5. _save_document() 권한 필드 없으면 기본값 적용
+# 5. _save_document() applies defaults without permission fields
 # ---------------------------------------------------------------------------
 
 @pytest.mark.asyncio
 async def test_save_document_defaults_when_no_permission_fields():
-    """state에 권한 필드가 없으면 'public' / 'all' / None으로 기본값 처리."""
+    """If state has no permission fields, default to 'public' / 'all' / None."""
     from app.pipeline.stage6_store import _save_document
 
     session = MagicMock()
@@ -160,7 +160,7 @@ async def test_save_document_defaults_when_no_permission_fields():
         "quality_score": 0.85,
         "metadata": {"title": "Test2", "category": "보안"},
         "page_image_paths": None,
-        # permission 필드 없음
+        # no permission fields
     }
 
     await _save_document(session, state, "/md/test2.md", "/files/test2.md")
@@ -175,15 +175,15 @@ async def test_save_document_defaults_when_no_permission_fields():
 
 
 # ---------------------------------------------------------------------------
-# 6. 업로드 엔드포인트 Form 파라미터 확인
+# 6. Check the upload endpoint's Form parameters
 # ---------------------------------------------------------------------------
 
 def test_upload_endpoint_accepts_permission_form_fields():
-    """Security Guardrail 적용 후 업로드 엔드포인트 파라미터 검증.
+    """Verify the upload endpoint parameters after the Security Guardrail.
 
-    - permission_level, visibility: 클라이언트 지정 가능 (공개 범위)
-    - department_id, user_id: 서버에서 JWT 토큰으로 자동 주입 (클라이언트 지정 불가)
-    - current_user: JWT Depends 파라미터 존재
+    - permission_level, visibility: can be set by the client (disclosure scope)
+    - department_id, user_id: injected by the server from the JWT (cannot be set by the client)
+    - current_user: the JWT Depends parameter exists
     """
     from app.routes.kms_routes import upload_document
 
@@ -193,6 +193,6 @@ def test_upload_endpoint_accepts_permission_form_fields():
     assert "permission_level" in param_names, "upload_document must accept permission_level"
     assert "visibility" in param_names, "upload_document must accept visibility"
     assert "current_user" in param_names, "upload_document must have current_user (JWT Depends)"
-    # department_id, user_id는 토큰에서 서버 자동 주입 — Form 파라미터 아님
+    # department_id and user_id are injected by the server from the token — not Form parameters
     assert "department_id" not in param_names, "department_id must be injected from token, not Form"
     assert "user_id" not in param_names, "user_id must be injected from token, not Form"

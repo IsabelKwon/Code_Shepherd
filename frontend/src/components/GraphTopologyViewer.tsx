@@ -20,9 +20,9 @@ const LEGEND_DOMAINS = [
   { label: "security",     color: DOMAIN_COLOR.security },
   { label: "performance",  color: DOMAIN_COLOR.performance },
   // { label: "both",         color: DOMAIN_COLOR.both },
-  // { label: "draft (점선)", color: DOMAIN_COLOR.default },
-  // { label: "new (주황 링)", color: NEW_NODE_RING_COLOR },
-  // { label: "HITL 대상 (파란 점선)", color: HITL_FOCUS_RING_COLOR },
+  // { label: "draft (dashed)", color: DOMAIN_COLOR.default },
+  // { label: "new (orange ring)", color: NEW_NODE_RING_COLOR },
+  // { label: "HITL target (blue dashed)", color: HITL_FOCUS_RING_COLOR },
 ];
 
 const LEGEND_EDGES = [
@@ -44,9 +44,9 @@ function nodeColor(node: GraphNode): string {
 }
 
 /**
- * focusNodeId에서 BFS로 연결된 노드 id 집합을 구한다.
- * Domain 노드는 도착 시 포함만 하고 더 확장하지 않는다 —
- * 같은 도메인의 무관한 다른 Concept까지 켜지는 것을 방지.
+ * Collects the set of node ids connected to focusNodeId by BFS.
+ * Domain nodes are included when reached but not expanded further —
+ * this keeps unrelated Concepts in the same domain from lighting up.
  */
 function buildFocusSet(
   focusNodeId: string | null | undefined,
@@ -286,7 +286,7 @@ export function GraphTopologyViewer({ nodes, edges, onNodeClick, focusNodeId }: 
       />
       <div className="absolute top-3 right-3 z-10">
         <GraphButton variant="outline" onClick={handleRelayout} className="bg-white/90 shadow">
-          배치 정렬
+          Arrange layout
         </GraphButton>
       </div>
       <div className="absolute bottom-3 left-3 z-10 flex flex-col gap-1

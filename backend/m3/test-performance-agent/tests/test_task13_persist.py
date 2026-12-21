@@ -1,7 +1,7 @@
-"""Task 13 — persist.py TDD 테스트.
+"""Task 13 — persist.py TDD tests.
 
-단위 테스트: SQLite (in-memory / temp DB)
-통합 테스트: GCP Postgres 트랜잭션 + 롤백 (POSTGRES_URL 필요, psycopg2 필요)
+Unit tests: SQLite (in-memory / temp DB)
+Integration tests: GCP Postgres transaction + rollback (requires POSTGRES_URL and psycopg2)
 """
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from contracts import AgentOutput, Issue, SummaryCount
 
 
-# ─── 픽스처 헬퍼 ────────────────────────────────────────────────────────────────
+# ─── fixture helpers ────────────────────────────────────────────────────────────
 
 def _make_outputs(scan_id: int = 1) -> list[AgentOutput]:
     """5 issues (3 test_verification + 2 performance) + 2 summaries."""
@@ -47,10 +47,10 @@ def _make_outputs(scan_id: int = 1) -> list[AgentOutput]:
     return [out_tv, out_perf]
 
 
-# ─── 단위 테스트 (SQLite) ────────────────────────────────────────────────────────
+# ─── unit tests (SQLite) ─────────────────────────────────────────────────────────
 
 class TestPersistSQLite:
-    """persist() 함수 — 로컬 SQLite 경로를 임시 파일로 격리해 테스트."""
+    """persist() function — tested with the local SQLite path isolated in a temporary file."""
 
     def setup_method(self):
         self._tf = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
@@ -88,14 +88,14 @@ class TestPersistSQLite:
         return issues, summaries
 
     def test_persist_creates_scan_issues(self):
-        """5개 이슈가 scan_issues에 INSERT된다."""
+        """5 issues are INSERTed into scan_issues."""
         outputs = _make_outputs(scan_id=1)
         self._persist(1, outputs)
         issues, _ = self._readback(1)
         assert len(issues) == 5
 
     def test_persist_creates_scan_summaries(self):
-        """2개 agent의 집계가 scan_summaries에 생성된다."""
+        """Aggregates of the 2 agents are created in scan_summaries."""
         outputs = _make_outputs(scan_id=1)
         self._persist(1, outputs)
         _, summaries = self._readback(1)
@@ -116,7 +116,7 @@ class TestPersistSQLite:
         assert perf[3] == 1  # minor
 
     def test_persist_roundtrips_dev2_aligned_columns(self):
-        """Dev2 통일 신규 5컬럼이 scan_issues에 저장·복원된다."""
+        """The 5 new columns unified with Dev2 are saved to and restored from scan_issues."""
         issue = Issue(
             severity="Major", file="src/cart.py", line=8, message="N+1",
             rule_id="PERF-002",
@@ -143,7 +143,7 @@ class TestPersistSQLite:
                        "python", "django", "4.2.1")
 
     def test_persist_metrics_stored_as_json(self):
-        """test_verification metrics가 JSON 텍스트로 저장된다."""
+        """test_verification metrics are saved as JSON text."""
         outputs = _make_outputs(scan_id=1)
         self._persist(1, outputs)
         _, summaries = self._readback(1)
@@ -154,7 +154,7 @@ class TestPersistSQLite:
         assert abs(parsed["coverage_line"] - 0.20) < 0.001
 
     def test_persist_performance_metrics_none(self):
-        """performance metrics는 NULL."""
+        """performance metrics are NULL."""
         outputs = _make_outputs(scan_id=1)
         self._persist(1, outputs)
         _, summaries = self._readback(1)
@@ -162,16 +162,16 @@ class TestPersistSQLite:
         assert by_agent["performance"][4] is None
 
     def test_persist_idempotent_rerun(self):
-        """같은 scan_id+agent로 두 번 persist해도 이슈가 중복되지 않는다 (DELETE+INSERT 멱등성)."""
+        """Persisting twice with the same scan_id+agent does not duplicate issues (DELETE+INSERT idempotency)."""
         outputs = _make_outputs(scan_id=2)
         self._persist(2, outputs)
-        self._persist(2, outputs)  # 재실행
+        self._persist(2, outputs)  # Run again
         issues, summaries = self._readback(2)
-        assert len(issues) == 5   # 중복 없음
+        assert len(issues) == 5   # No duplicates
         assert len(summaries) == 2
 
     def test_persist_empty_issues(self):
-        """이슈 없는 AgentOutput도 summary 행은 생성된다."""
+        """A summary row is created even for an AgentOutput without issues."""
         out = AgentOutput(
             task_id="t", scan_id=3, pr_id="P",
             agent="performance", issues=[],
@@ -183,7 +183,7 @@ class TestPersistSQLite:
         assert len(summaries) == 1
 
 
-# ─── 통합 테스트 (GCP Postgres, 트랜잭션+롤백) ───────────────────────────────────
+# ─── integration tests (GCP Postgres, transaction+rollback) ──────────────────────
 
 psycopg2 = pytest.importorskip("psycopg2", reason="psycopg2 미설치 — 통합 테스트 스킵")
 
@@ -214,13 +214,13 @@ def pg_conn():
 
 
 class TestPersistPGIntegration:
-    """GCP Postgres — 완전 롤백으로 공유 DB 변경 0 보장."""
+    """GCP Postgres — a full rollback guarantees 0 changes to the shared DB."""
 
     def test_persist_pg_five_issues_two_summaries(self, pg_conn):
-        """persist_pg → scan_issues 5행 + scan_summaries 2행 확인, 롤백으로 흔적 0."""
+        """persist_pg → checks 5 scan_issues rows + 2 scan_summaries rows, leaving no trace after the rollback."""
         from persist import persist_pg
 
-        outputs = _make_outputs(scan_id=0)  # scan_id는 아래서 대체
+        outputs = _make_outputs(scan_id=0)  # scan_id is replaced below
         uid = str(uuid.uuid4())
 
         with pg_conn.cursor() as cur:
@@ -235,7 +235,7 @@ class TestPersistPGIntegration:
             )
             scan_id = cur.fetchone()[0]
 
-        # AgentOutput의 scan_id를 실제 발급된 값으로 교체
+        # Replace the scan_id in AgentOutput with the one actually issued
         real_outputs = _make_outputs(scan_id=scan_id)
 
         persist_pg(scan_id, real_outputs, conn=pg_conn)
@@ -254,18 +254,18 @@ class TestPersistPGIntegration:
             )
             summaries = cur.fetchall()
 
-        pg_conn.rollback()  # 공유 DB 변경 0
+        pg_conn.rollback()  # 0 changes to the shared DB
 
-        # 검증
-        assert len(issues) == 5, f"scan_issues 5행 기대, 실제 {len(issues)}행"
-        assert len(summaries) == 2, f"scan_summaries 2행 기대, 실제 {len(summaries)}행"
+        # Verify
+        assert len(issues) == 5, f"expected 5 scan_issues rows, actual {len(issues)}"
+        assert len(summaries) == 2, f"expected 2 scan_summaries rows, actual {len(summaries)}"
         agents_in_issues = {r[0] for r in issues}
         assert agents_in_issues == {"test_verification", "performance"}
         agents_in_summaries = {r[0] for r in summaries}
         assert agents_in_summaries == {"test_verification", "performance"}
 
     def test_persist_pg_summary_values(self, pg_conn):
-        """persist_pg → summary critical/major/minor + metrics 값 정확성."""
+        """persist_pg → correct summary critical/major/minor + metrics values."""
         from persist import persist_pg
 
         uid = str(uuid.uuid4())

@@ -1,10 +1,10 @@
-"""m3 /review (집계→코멘트→게시→저장) + GET /review 조회 계약 테스트.
+"""Contract tests for m3 /review (aggregate→comment→post→save) + GET /review.
 
-외부 의존(github_poster·llm_refiner·persist)은 app.main seam 을 monkeypatch 해 고립한다.
-- 판정(verdict)은 실제 pr-comment-agent aggregator 를 통해 산출되는지 검증(재사용).
-- 게시 호출됨/저장 호출됨/verdict 반환 검증.
-- 토큰 없음/게시 실패 → comment_posted=false + 사유, 예외 안 터짐(정직).
-- GET /review: 저장된 결과 반환 / 없으면 빈 결과.
+External dependencies (github_poster, llm_refiner, persist) are isolated by monkeypatching the app.main seams.
+- Checks that the verdict is produced by the real pr-comment-agent aggregator (reuse).
+- Checks that posting and saving are called and the verdict is returned.
+- No token/posting failure → comment_posted=false + reason, no exception (honest).
+- GET /review: returns the saved result / empty result if there is none.
 """
 import sys
 
@@ -16,11 +16,11 @@ from app.main import app
 
 
 def test_review_aggregate_survives_tp_at_path_front():
-    """순서 회귀: persist/get 가 _TP(test-performance-agent)를 sys.path 앞에 꽂아둔 상태에서도
-    _review_aggregate 가 pr-comment-agent 의 contracts(CombinedIssue)를 올바로 import 해야 한다.
-    (이전엔 _TP 가 앞에 있으면 'from contracts import CombinedIssue' 가 _TP/contracts.py 로 풀려
-     ImportError → /review 500 이 났다.)"""
-    sys.path.insert(0, appmain._TP)  # 오염 재현
+    """Order regression: even when persist/get have put _TP (test-performance-agent) first in sys.path,
+    _review_aggregate must import contracts (CombinedIssue) of pr-comment-agent correctly.
+    (Previously, with _TP first, 'from contracts import CombinedIssue' resolved to _TP/contracts.py and caused
+     ImportError → /review 500.)"""
+    sys.path.insert(0, appmain._TP)  # Reproduce the pollution
     try:
         verdict, combined = appmain._review_aggregate(
             [
@@ -47,7 +47,7 @@ def test_review_aggregate_survives_tp_at_path_front():
 
 
 def _result(agent, issues):
-    """M2AnalyzeResponse / M3VerifyResponse 모양의 dict."""
+    """dict in the shape of M2AnalyzeResponse / M3VerifyResponse."""
     return {
         "task_id": "t-1",
         "agent": agent,
@@ -65,7 +65,7 @@ def _issue(severity, rule_id, file="src/a.py", line=10, message="문제", sugges
 
 
 def _request(**results):
-    """results: static_analysis/security_scan/test_verification/performance 중 일부."""
+    """results: some of static_analysis/security_scan/test_verification/performance."""
     body = {
         "task_id": "task-1",
         "pr_id": "5",
@@ -85,7 +85,7 @@ async def client():
 
 @pytest.fixture
 def spies(monkeypatch):
-    """refine·post·persist seam 을 spy 로 교체. 판정(aggregate)은 실제 로직 유지."""
+    """Replaces the refine, post and persist seams with spies. The verdict (aggregate) keeps its real logic."""
     calls = {"refine": [], "post": [], "persist": []}
 
     def fake_refine(combined, verdict, skill):
@@ -108,31 +108,31 @@ def spies(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_review_escalate_on_critical(client, spies):
-    """Critical 1개 → escalate. 게시·저장 호출됨, comment_posted/url/persisted 반영."""
+    """1 Critical → escalate. Posting and saving are called; comment_posted/url/persisted are set."""
     payload = _request(security_scan=_result("security_scan", [_issue("Critical", "SEC-001")]))
     resp = await client.post("/review", json=payload)
     assert resp.status_code == 200
     data = resp.json()
     assert data["task_id"] == "task-1"
     assert data["pr_id"] == "5"
-    assert data["verdict"] == "escalate"          # 실제 aggregator 판정
+    assert data["verdict"] == "escalate"          # Verdict of the real aggregator
     assert data["comment_posted"] is True
     assert data["comment_url"].endswith("#issuecomment-1")
     assert data["persisted"] is True
 
-    # 게시 호출됨 — owner/repo/pr_number + 생성된 코멘트 본문 전달
+    # Posting called — passes owner/repo/pr_number + the generated comment body
     assert len(spies["post"]) == 1
     owner, repo, pr_number, body = spies["post"][0]
     assert (owner, repo, pr_number) == ("octocat", "hello", 5)
     assert body == "## 자동 리뷰\n본문"
-    # 저장 호출됨 — verdict + 코멘트 + 이슈
+    # Saving called — verdict + comment + issues
     assert len(spies["persist"]) == 1
     assert spies["persist"][0][3] == "escalate"
 
 
 @pytest.mark.asyncio
 async def test_review_rework_on_three_major(client, spies):
-    """서로 다른 Major 3개 → rework."""
+    """3 different Majors → rework."""
     issues = [_issue("Major", f"PERF-{n}", line=n) for n in (1, 2, 3)]
     payload = _request(performance=_result("performance", issues))
     resp = await client.post("/review", json=payload)
@@ -142,7 +142,7 @@ async def test_review_rework_on_three_major(client, spies):
 
 @pytest.mark.asyncio
 async def test_review_lgtm_on_minor_only(client, spies):
-    """Minor 만 → lgtm."""
+    """Only Minor → lgtm."""
     payload = _request(test_verification=_result("test_verification", [_issue("Minor", "TEST-001")]))
     resp = await client.post("/review", json=payload)
     assert resp.status_code == 200
@@ -151,7 +151,7 @@ async def test_review_lgtm_on_minor_only(client, spies):
 
 @pytest.mark.asyncio
 async def test_review_no_results_lgtm(client, spies):
-    """결과 4개 전부 없음 → 빈 이슈 → lgtm, 예외 없음."""
+    """All 4 results missing → empty issues → lgtm, no exception."""
     resp = await client.post("/review", json=_request())
     assert resp.status_code == 200
     assert resp.json()["verdict"] == "lgtm"
@@ -159,10 +159,10 @@ async def test_review_no_results_lgtm(client, spies):
 
 @pytest.mark.asyncio
 async def test_review_post_failure_is_honest(client, monkeypatch):
-    """게시 실패/토큰 없음 → comment_posted=False + 사유, 예외 안 터짐.
+    """Posting failure/no token → comment_posted=False + reason, no exception.
 
-    실제 _review_post_comment seam 을 쓰되, 내부 GitHub 호출(_gh_post)만 실패시켜
-    seam 의 정직-skip 로직을 검증한다. (refine·persist 는 가볍게 spy)
+    Uses the real _review_post_comment seam, but makes only the inner GitHub call (_gh_post) fail
+    to check the seam's honest-skip logic. (refine and persist are lightweight spies)
     """
     def failing_gh_post(owner, repo, pr_number, body):
         raise RuntimeError("GitHub 인증 실패 (401)")
@@ -181,7 +181,7 @@ async def test_review_post_failure_is_honest(client, monkeypatch):
 
 
 def test_gh_post_dry_run_not_counted_as_posted(monkeypatch):
-    """토큰 없어 dry_run 이면 실제 게시 아님 → posted False (가짜 게시 금지)."""
+    """Without a token, dry_run is not a real post → posted False (never fakes a post)."""
     monkeypatch.setattr(appmain, "_gh_post", lambda o, r, n, b: {"mode": "dry_run", "path": "x"})
     res = appmain._review_post_comment("octocat", "hello", 5, "본문")
     assert res["posted"] is False
@@ -189,7 +189,7 @@ def test_gh_post_dry_run_not_counted_as_posted(monkeypatch):
 
 
 def test_gh_post_github_builds_comment_url(monkeypatch):
-    """실제 게시(mode=github) → posted True + issuecomment URL 구성."""
+    """Real post (mode=github) → posted True + builds the issuecomment URL."""
     monkeypatch.setattr(appmain, "_gh_post", lambda o, r, n, b: {"mode": "github", "comment_id": 999})
     res = appmain._review_post_comment("octocat", "hello", 5, "본문")
     assert res["posted"] is True
@@ -198,7 +198,7 @@ def test_gh_post_github_builds_comment_url(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_get_review_returns_stored(client, monkeypatch):
-    """GET /review/{owner}/{repo}/{pr} → 저장된 {verdict, comment, issues} 반환."""
+    """GET /review/{owner}/{repo}/{pr} → returns the saved {verdict, comment, issues}."""
     stored = {"verdict": "rework", "comment": "본문", "issues": [{"rule_id": "PERF-1"}]}
     monkeypatch.setattr(appmain, "_get_stored_review", lambda o, r, n: stored)
     resp = await client.get("/review/octocat/hello/5")
@@ -212,7 +212,7 @@ async def test_get_review_returns_stored(client, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_get_review_empty_when_missing(client, monkeypatch):
-    """저장 없음 → 빈 결과(found False), 200."""
+    """Nothing saved → empty result (found False), 200."""
     monkeypatch.setattr(appmain, "_get_stored_review", lambda o, r, n: None)
     resp = await client.get("/review/octocat/hello/404")
     assert resp.status_code == 200

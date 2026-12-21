@@ -1,4 +1,4 @@
-"""Alembic env.py 골격 — m0 담당자가 모델 추가 후 채운다."""
+"""Alembic env.py skeleton — the m0 owner fills this in after adding models."""
 
 import asyncio
 import sys

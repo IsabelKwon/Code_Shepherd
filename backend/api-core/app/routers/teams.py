@@ -1,4 +1,4 @@
-"""팀 라우터 — teams / team_members + GitHub repo."""
+"""Team router — teams / team_members + GitHub repo."""
 
 from __future__ import annotations
 
@@ -184,7 +184,7 @@ async def add_team_member(
     payload: dict = Depends(get_current_active_user),
     db: AsyncSession = Depends(get_session),
 ):
-    """하위 호환 — 즉시 가입 대신 초대 생성."""
+    """Backward compatible — creates an invitation instead of joining immediately."""
     inv = await create_invitation(
         db,
         team_id,

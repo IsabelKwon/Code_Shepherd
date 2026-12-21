@@ -1,5 +1,5 @@
 /**
- * TDD: 학습 시작 팝업 모달 — 표시/숨김, 예/아니오 콜백 호출 (T9, FRONTEND_SPEC Section 1/10).
+ * TDD: start learning popup modal — show/hide, Yes/No callbacks (T9, FRONTEND_SPEC Section 1/10).
  */
 
 import { render, screen } from "@testing-library/react";
@@ -9,39 +9,39 @@ import { describe, expect, it, vi } from "vitest";
 import LearningModal from "../pages/learning/components/LearningModal";
 
 describe("LearningModal", () => {
-  it("open이 true이면 안내 문구와 예/아니오 버튼을 표시한다", () => {
+  it("shows the prompt and the Yes/No buttons when open is true", () => {
     render(<LearningModal open onConfirm={vi.fn()} onCancel={vi.fn()} />);
 
-    expect(screen.getByText("학습을 시작하겠습니까?")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "예" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "아니오" })).toBeInTheDocument();
+    expect(screen.getByText("Would you like to start learning?")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Yes" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "No" })).toBeInTheDocument();
   });
 
-  it("open이 false이면 아무것도 렌더링하지 않는다", () => {
+  it("renders nothing when open is false", () => {
     render(<LearningModal open={false} onConfirm={vi.fn()} onCancel={vi.fn()} />);
 
-    expect(screen.queryByText("학습을 시작하겠습니까?")).not.toBeInTheDocument();
+    expect(screen.queryByText("Would you like to start learning?")).not.toBeInTheDocument();
   });
 
-  it("예 클릭 시 onConfirm만 1번 호출된다", async () => {
+  it("calls only onConfirm, once, when Yes is clicked", async () => {
     const user = userEvent.setup();
     const onConfirm = vi.fn();
     const onCancel = vi.fn();
     render(<LearningModal open onConfirm={onConfirm} onCancel={onCancel} />);
 
-    await user.click(screen.getByRole("button", { name: "예" }));
+    await user.click(screen.getByRole("button", { name: "Yes" }));
 
     expect(onConfirm).toHaveBeenCalledTimes(1);
     expect(onCancel).not.toHaveBeenCalled();
   });
 
-  it("아니오 클릭 시 onCancel만 1번 호출된다", async () => {
+  it("calls only onCancel, once, when No is clicked", async () => {
     const user = userEvent.setup();
     const onConfirm = vi.fn();
     const onCancel = vi.fn();
     render(<LearningModal open onConfirm={onConfirm} onCancel={onCancel} />);
 
-    await user.click(screen.getByRole("button", { name: "아니오" }));
+    await user.click(screen.getByRole("button", { name: "No" }));
 
     expect(onCancel).toHaveBeenCalledTimes(1);
     expect(onConfirm).not.toHaveBeenCalled();

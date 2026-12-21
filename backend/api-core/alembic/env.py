@@ -1,4 +1,4 @@
-"""Alembic 환경 설정 — async SQLAlchemy 지원."""
+"""Alembic environment configuration — async SQLAlchemy support."""
 
 import asyncio
 import sys
@@ -8,14 +8,14 @@ from logging.config import fileConfig
 from alembic import context
 from sqlalchemy.ext.asyncio import create_async_engine
 
-# shared 및 app 경로를 sys.path에 추가
+# Add the shared and app paths to sys.path
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../.."))
 
 from shared.config import get_settings
 from shared.db import Base
 
-# 모든 모델을 임포트해 Base.metadata에 등록
+# Import every model to register it with Base.metadata
 from app.models import AuthSession, User  # noqa: F401
 
 config = context.config

@@ -1,14 +1,14 @@
 """
-TDD Cycle 4: neo4j_synced_rate KPI 추가
+TDD Cycle 4: add the neo4j_synced_rate KPI
 
-문제:
-  - Neo4j 동기화 여부를 평가 리포트에서 확인할 수 없음
-  - pipeline_output.json의 entities 필드로 proxy 측정 (file mode)
+Problem:
+  - The evaluation report cannot show whether documents were synced to Neo4j
+  - Measure by proxy with the entities field of pipeline_output.json (file mode)
 
-목표:
-  - stored 문서 중 entities dict가 비어 있지 않은 비율 = neo4j_synced_rate
-  - compute_neo4j_kpis() 함수 추가
-  - 목표 임계값: ≥ 0.80
+Goal:
+  - Share of stored documents with a non-empty entities dict = neo4j_synced_rate
+  - Add the compute_neo4j_kpis() function
+  - Target threshold: ≥ 0.80
 """
 
 import sys
@@ -42,10 +42,10 @@ _SAMPLE_ENTITIES = {"Technology": ["GPT-4", "Claude"], "Concept": ["LLM"]}
 
 
 class TestNeo4jSyncedRate:
-    """compute_neo4j_kpis() 단위 테스트."""
+    """Unit tests for compute_neo4j_kpis()."""
 
     def test_all_stored_with_entities_returns_1(self):
-        """모든 stored 문서에 엔티티가 있으면 rate = 1.0."""
+        """If every stored document has entities, rate = 1.0."""
         results = [
             _make_result("md_01", entities=_SAMPLE_ENTITIES),
             _make_result("md_02", entities={"Pattern": ["RAG"]}),
@@ -54,7 +54,7 @@ class TestNeo4jSyncedRate:
         assert kpis["neo4j_synced_rate"] == 1.0
 
     def test_half_stored_with_entities_returns_half(self):
-        """stored 2개 중 1개만 엔티티 있으면 rate = 0.5."""
+        """If only 1 of 2 stored documents has entities, rate = 0.5."""
         results = [
             _make_result("md_01", entities=_SAMPLE_ENTITIES),
             _make_result("md_02", entities={}),
@@ -63,19 +63,19 @@ class TestNeo4jSyncedRate:
         assert kpis["neo4j_synced_rate"] == pytest.approx(0.5)
 
     def test_hitl_and_error_excluded_from_denominator(self):
-        """hitl_pending / error 문서는 분모에서 제외."""
+        """hitl_pending / error documents are excluded from the denominator."""
         results = [
             _make_result("md_01", entities=_SAMPLE_ENTITIES),
             _make_result("md_02", status="hitl_pending", entities=_SAMPLE_ENTITIES),
             _make_result("md_03", status="error", entities=_SAMPLE_ENTITIES),
         ]
         kpis = compute_neo4j_kpis(results)
-        # stored = md_01만 → 1/1 = 1.0
+        # stored = md_01 only → 1/1 = 1.0
         assert kpis["neo4j_synced_rate"] == 1.0
         assert kpis["stored_count"] == 1
 
     def test_no_stored_docs_returns_zero(self):
-        """stored 문서가 하나도 없으면 rate = 0.0."""
+        """With no stored documents, rate = 0.0."""
         results = [
             _make_result("md_01", status="error"),
             _make_result("md_02", status="hitl_pending"),
@@ -84,20 +84,20 @@ class TestNeo4jSyncedRate:
         assert kpis["neo4j_synced_rate"] == 0.0
 
     def test_empty_entities_dict_counts_as_not_synced(self):
-        """entities가 빈 dict {}이면 미동기화로 처리."""
+        """An empty entities dict {} counts as not synced."""
         results = [_make_result("md_01", entities={})]
         kpis = compute_neo4j_kpis(results)
         assert kpis["neo4j_synced_rate"] == 0.0
 
     def test_returns_required_keys(self):
-        """반환 dict에 필수 키가 모두 포함되어야 한다."""
+        """The returned dict must contain all required keys."""
         results = [_make_result("md_01", entities=_SAMPLE_ENTITIES)]
         kpis = compute_neo4j_kpis(results)
         for key in ("neo4j_synced_rate", "synced_count", "stored_count"):
-            assert key in kpis, f"키 누락: {key}"
+            assert key in kpis, f"missing key: {key}"
 
     def test_synced_count_matches_docs_with_entities(self):
-        """synced_count가 엔티티 있는 stored 문서 수와 일치해야 한다."""
+        """synced_count must equal the number of stored documents with entities."""
         results = [
             _make_result("md_01", entities=_SAMPLE_ENTITIES),
             _make_result("md_02", entities={}),
@@ -108,6 +108,6 @@ class TestNeo4jSyncedRate:
         assert kpis["stored_count"] == 3
 
     def test_empty_input_returns_zero(self):
-        """입력 리스트가 비어있으면 rate = 0.0."""
+        """If the input list is empty, rate = 0.0."""
         kpis = compute_neo4j_kpis([])
         assert kpis["neo4j_synced_rate"] == 0.0

@@ -1,8 +1,8 @@
-"""R4 — coverage.py × 사내 기준(conventions) 연동 TDD 테스트.
+"""R4 — TDD tests for coverage.py × in-house criteria (conventions).
 
-설계 의도(RAG 설계서 §5ⓐ): 바뀐 파일의 모듈을 판별해 사내 커버리지 기준 적용.
-- payment/auth 등 기본(80%)보다 엄격한 모듈만 파일별 추가 판정 (중복 방지)
-- changed 미제공 시 기존 전체-집계 동작 그대로 (하위호환)
+Design intent (RAG design doc §5ⓐ): detect the module of a changed file and apply the in-house coverage criterion.
+- only modules stricter than the default (80%), such as payment/auth, are additionally judged per file (avoids duplicates)
+- without changed, the existing whole-aggregate behavior stays the same (backward compatible)
 """
 import json
 
@@ -26,7 +26,7 @@ def _payment_file(pct: float):
 
 
 def test_payment_file_below_90_flagged(tmp_path):
-    """payment 파일 85% (< 사내 90%) → 파일별 TEST-001 1건 (전체는 90%라 무이슈)."""
+    """payment file at 85% (< in-house 90%) → 1 per-file TEST-001 (no overall issue at 90%)."""
     _write_cov(tmp_path, {"src/payment/billing.py": _payment_file(85.0)}, totals_pct=90.0)
     from test_verification.coverage import measure
     issues, _ = measure(str(tmp_path), {"src/payment/billing.py": {1, 2}})
@@ -40,7 +40,7 @@ def test_payment_file_below_90_flagged(tmp_path):
 
 
 def test_payment_file_at_95_not_flagged(tmp_path):
-    """payment 파일 95% (≥ 90%) → 무이슈."""
+    """payment file at 95% (≥ 90%) → no issue."""
     _write_cov(tmp_path, {"src/payment/billing.py": _payment_file(95.0)}, totals_pct=95.0)
     from test_verification.coverage import measure
     issues, _ = measure(str(tmp_path), {"src/payment/billing.py": {1}})
@@ -48,7 +48,7 @@ def test_payment_file_at_95_not_flagged(tmp_path):
 
 
 def test_default_module_not_individually_flagged(tmp_path):
-    """일반 파일(기본 모듈)은 파일별 판정 안 함 (전체 집계가 담당 → 중복 방지)."""
+    """Regular files (default module) are not judged per file (the overall aggregate covers them → avoids duplicates)."""
     _write_cov(tmp_path, {"src/cart.py": _payment_file(50.0)}, totals_pct=90.0)
     from test_verification.coverage import measure
     issues, _ = measure(str(tmp_path), {"src/cart.py": {1}})
@@ -56,15 +56,15 @@ def test_default_module_not_individually_flagged(tmp_path):
 
 
 def test_backward_compatible_without_changed(tmp_path):
-    """changed 미제공 → 파일별 판정 없음 (기존 동작 보존)."""
+    """Without changed → no per-file verdict (existing behavior preserved)."""
     _write_cov(tmp_path, {"src/payment/billing.py": _payment_file(85.0)}, totals_pct=90.0)
     from test_verification.coverage import measure
-    issues, _ = measure(str(tmp_path))   # changed 없음
+    issues, _ = measure(str(tmp_path))   # No changed
     assert issues == []
 
 
 def test_whole_repo_and_payment_both_reported(tmp_path):
-    """전체 80% 미달 + payment 90% 미달 → 두 이슈 (전체 1 + 파일별 1)."""
+    """Overall below 80% + payment below 90% → two issues (1 overall + 1 per file)."""
     _write_cov(tmp_path, {"src/payment/billing.py": _payment_file(85.0)}, totals_pct=50.0)
     from test_verification.coverage import measure
     issues, _ = measure(str(tmp_path), {"src/payment/billing.py": {1}})

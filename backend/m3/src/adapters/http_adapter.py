@@ -1,11 +1,11 @@
-"""m3 drop-in HTTP 어댑터 — FastAPI, 포트 8004.
+"""m3 drop-in HTTP adapter — FastAPI, port 8004.
 
-엔드포인트:
-  POST /review  — m1(Orchestrator) 호출. diff fetch → pipeline → comment 게시 → M3ReviewResponse.
-  GET  /review/{owner}/{repo}/{pr_number}  — 프론트 조회. 저장된 결과 반환.
+Endpoints:
+  POST /review  — called by m1 (Orchestrator). diff fetch → pipeline → post comment → M3ReviewResponse.
+  GET  /review/{owner}/{repo}/{pr_number}  — frontend lookup. Returns the saved result.
 
-m3 계약 정본: docs/FRONTEND_INTEGRATION.md
-실행: uvicorn src.adapters.http_adapter:app --port 8004
+Source of truth for the m3 contract: docs/FRONTEND_INTEGRATION.md
+Run: uvicorn src.adapters.http_adapter:app --port 8004
 """
 from __future__ import annotations
 
@@ -50,16 +50,16 @@ async def _warmup_embedding() -> None:
         log.warning("http_adapter: warmup failed (non-fatal): %s", exc)
 
 
-# ── 인메모리 결과 저장소 — GET /review가 읽는다 ──────────────────────────────
+# ── in-memory result store — read by GET /review ─────────────────────────────
 _result_store: dict[str, dict[str, Any]] = {}
 
-# ── SSE 스트림 저장소 — /review/stream/{} SSE 구독자가 읽는다 ────────────────
+# ── SSE stream store — read by /review/stream/{} SSE subscribers ─────────────
 
 class _PrStream:
-    """webhook 파이프라인 이벤트를 버퍼링해서 SSE 구독자에게 전달한다.
+    """Buffers webhook pipeline events and delivers them to SSE subscribers.
 
-    push()는 asyncio 이벤트 루프 스레드에서만 호출(call_soon_threadsafe 경유).
-    subscribe()는 async generator — 새 이벤트 대기 후 순서대로 yield.
+    push() is called only on the asyncio event loop thread (through call_soon_threadsafe).
+    subscribe() is an async generator — waits for new events and yields them in order.
     """
 
     def __init__(self) -> None:
@@ -82,7 +82,7 @@ class _PrStream:
             if self._done:
                 break
             self._signal.clear()
-            # double-check: clear() 사이에 이벤트가 도착했을 수 있음
+            # double-check: an event may have arrived in between clear()
             if pos < len(self._events):
                 continue
             await self._signal.wait()
@@ -95,7 +95,7 @@ def _pr_key(owner: str, repo: str, pr_number: int) -> str:
     return f"{owner}/{repo}/{pr_number}"
 
 
-# ── verdict 매핑 ──────────────────────────────────────────────────────────────
+# ── verdict mapping ───────────────────────────────────────────────────────────
 _KEYWORD_MAP: dict[str, str] = {
     "CONV-API-001": "동기 HTTP 호출",
     "CONV-TIME-002": "타임존 불일치",
@@ -111,9 +111,9 @@ _KEYWORD_MAP: dict[str, str] = {
 }
 
 
-# ── Pydantic 계약 모델 (shared/contracts 미참조 — 독립 스키마) ────────────────
+# ── Pydantic contract models (does not use shared/contracts — separate schema) ─
 
-# 팀 /verify/tests + /analyze/performance 스텁용 (m1이 /review 전에 호출)
+# For the team /verify/tests + /analyze/performance stubs (m1 calls them before /review)
 class _TeamVerifyRequest(BaseModel):
     task_id: str
     pr_id: str
@@ -160,11 +160,11 @@ class M3ReviewResponse(BaseModel):
     comment_posted: bool
     comment_url: str | None
     persisted: bool
-    # 옵셔널 추가 필드 — 팀 정본엔 없음. m1 pydantic 은 unknown 필드를 무시하므로 G1 안전.
+    # Extra optional fields — not in the team's source of truth. m1 pydantic ignores unknown fields, so G1 is safe.
     trace: list[dict] | None = None
 
 
-# ── 내부 헬퍼 ────────────────────────────────────────────────────────────────
+# ── internal helpers ─────────────────────────────────────────────────────────
 
 def _map_verdict(output: ReviewOutput) -> Literal["lgtm", "rework", "escalate"]:
     if output.gap_report is not None:
@@ -256,7 +256,7 @@ async def _fetch_pr_diff(owner: str, repo: str, pr_number: int) -> str:
 
 
 async def _fetch_pr_author(owner: str, repo: str, pr_number: int) -> str | None:
-    """PR 작성자의 GitHub login을 반환한다. 실패 시 None."""
+    """Returns the GitHub login of the PR author. None on failure."""
     token = os.getenv("GITHUB_TOKEN", "")
     headers: dict[str, str] = {
         "Accept": "application/vnd.github.v3+json",
@@ -298,7 +298,7 @@ async def _post_github_comment(owner: str, repo: str, pr_number: int, body: str)
     return False, None
 
 
-# ── 엔드포인트 ────────────────────────────────────────────────────────────────
+# ── endpoints ─────────────────────────────────────────────────────────────────
 
 @app.post("/review", response_model=M3ReviewResponse)
 async def post_review(payload: M3ReviewRequest) -> M3ReviewResponse:
@@ -315,7 +315,7 @@ async def post_review(payload: M3ReviewRequest) -> M3ReviewResponse:
         file_paths=[],
         repo_meta={"pr_number": payload.pr_number, "repository": payload.repository},
     )
-    # SSE 스트림 생성 — /review/stream 구독자가 실시간으로 붙을 수 있도록
+    # Create the SSE stream — so /review/stream subscribers can attach in real time
     key = _pr_key(owner, repo, payload.pr_number)
     stream = _PrStream()
     _pr_streams[key] = stream
@@ -377,13 +377,13 @@ async def get_review(owner: str, repo: str, pr_number: int) -> dict[str, Any]:
 
 @app.post("/verify/tests", response_model=_TeamVerifyResponse)
 async def verify_tests(payload: _TeamVerifyRequest) -> _TeamVerifyResponse:
-    """팀 m1 파이프라인 호환 스텁 — 실 테스트 분석 없이 빈 pass 반환."""
+    """Compatibility stub for the team m1 pipeline — returns an empty pass without real test analysis."""
     return _TeamVerifyResponse(task_id=payload.task_id, agent="test_verification")
 
 
 @app.post("/analyze/performance", response_model=_TeamVerifyResponse)
 async def analyze_performance(payload: _TeamVerifyRequest) -> _TeamVerifyResponse:
-    """팀 m1 파이프라인 호환 스텁 — 실 성능 분석 없이 빈 pass 반환."""
+    """Compatibility stub for the team m1 pipeline — returns an empty pass without real performance analysis."""
     return _TeamVerifyResponse(task_id=payload.task_id, agent="performance")
 
 
@@ -393,19 +393,19 @@ async def health() -> dict[str, str]:
 
 
 # ── GitHub Webhook (FastAPI) ──────────────────────────────────────────────────
-# ngrok 터널을 포트 8004로 연결하면 webhook + SSE가 같은 프로세스에서 동작한다.
+# With the ngrok tunnel connected to port 8004, webhook + SSE run in the same process.
 
 async def _run_with_stream(
     owner: str, repo: str, pr_number: int, full_name: str, pr_author: str | None,
 ) -> None:
-    """webhook 이벤트를 _PrStream에 push하면서 파이프라인을 실행한다."""
+    """Runs the pipeline while pushing webhook events to _PrStream."""
     key = _pr_key(owner, repo, pr_number)
     stream = _PrStream()
     _pr_streams[key] = stream
     loop = asyncio.get_running_loop()
 
     def emit(event: dict) -> None:
-        # asyncio.to_thread 내부(sync 스레드) → 이벤트 루프로 안전하게 전달
+        # Passes safely from inside asyncio.to_thread (sync thread) → to the event loop
         loop.call_soon_threadsafe(stream.push, event)
 
     try:
@@ -451,7 +451,7 @@ async def _run_with_stream(
 
 @app.post("/webhook")
 async def webhook_handler(request: Request) -> dict[str, Any]:
-    """GitHub pull_request 웹훅 수신 → 파이프라인 실행 + SSE 스트리밍."""
+    """Receives the GitHub pull_request webhook → runs the pipeline + SSE streaming."""
     raw = await request.body()
     sig = request.headers.get("X-Hub-Signature-256", "")
     secret = os.getenv("GITHUB_WEBHOOK_SECRET", "")
@@ -475,23 +475,23 @@ async def webhook_handler(request: Request) -> dict[str, Any]:
     return {"status": "ignored", "event": event_type}
 
 
-# ── SSE 스트리밍 엔드포인트 ───────────────────────────────────────────────────
+# ── SSE streaming endpoint ────────────────────────────────────────────────────
 
 @app.get("/review/stream/{owner}/{repo}/{pr_number}")
 async def stream_review_events(owner: str, repo: str, pr_number: int) -> StreamingResponse:
-    """웹훅 트리거 파이프라인의 노드 진행 상황을 SSE로 실시간 전달한다.
+    """Delivers the node progress of a webhook-triggered pipeline in real time over SSE.
 
-    이벤트 타입:
-      waiting   — 파이프라인 시작 대기 중 (1초 간격)
-      node_start — 노드 실행 시작 {node, label}
-      node_done  — 노드 완료 {node, label, ms, summary, ok}
-      done       — 파이프라인 완료 {result: {verdict, comment, issues, trace}}
-      error      — 오류 {message}
+    Event types:
+      waiting   — waiting for the pipeline to start (every second)
+      node_start — node started {node, label}
+      node_done  — node finished {node, label, ms, summary, ok}
+      done       — pipeline finished {result: {verdict, comment, issues, trace}}
+      error      — error {message}
     """
     async def generate():
         key = _pr_key(owner, repo, pr_number)
 
-        # 이미 완료된 결과가 캐시에 있고 활성 스트림이 없으면 즉시 반환
+        # If a finished result is in the cache and there is no active stream, return immediately
         stored = _result_store.get(key)
         if stored and key not in _pr_streams:
             payload = {
@@ -507,7 +507,7 @@ async def stream_review_events(owner: str, repo: str, pr_number: int) -> Streami
             yield f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
             return
 
-        # 활성 스트림이 없으면 최대 60초 대기 (webhook 아직 미도착)
+        # If there is no active stream, wait up to 60 seconds (webhook not here yet)
         if key not in _pr_streams:
             for _ in range(60):
                 yield f"data: {json.dumps({'type': 'waiting'})}\n\n"

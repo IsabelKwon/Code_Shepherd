@@ -1,70 +1,70 @@
 
 
-# crawling-chunking-guide-v2.md: Pydantic 기반 온톨로지 데이터 무결성 강제 지침 개선안
+# crawling-chunking-guide-v2.md: Improved Guide to Enforcing Ontology Data Integrity With Pydantic
 
-> 목적: 강력한 검증 로직과 프롬프트 엔지니어링 기법(Few-Shot, 부정 지시어)이 완벽하게 반영되도록 업데이트
-
----
-
-## 1. 데이터 검증 아키텍처 (Validation Architecture)
-
-데이터 정제 파이프라인은 단순한 문자열 포매팅에 의존하지 않고, [원시 HTML 파싱 ➔ 3~4만 자 구조적 청킹 ➔ Pydantic 강제 파싱 ➔ 논리 무결성 검증 ➔ Staging 적재]의 5단계 방어벽 아키텍처를 추종한다. LLM이 스키마 규칙을 단 1바이트라도 위반할 경우, 디스크 적재를 차단하고 즉시 파이프라인 세션을 `FAILED`로 전이시킨다.
+> Purpose: updated so that strong validation logic and prompt engineering techniques (few-shot, negative instructions) are fully reflected
 
 ---
 
-## 2. 무결성 강제형 Pydantic 온톨로지 스키마 설계 (`models.py`)
+## 1. Validation Architecture
 
-LLM이 컨셉 유형(`concept_type`)에 따라 필요한 하위 관계 필드들을 모순 없이 채우도록 유도하고, 본문 외 노이즈를 걸러내는 밸리데이터 계층을 도메인 모델에 주입한다.
+The data cleaning pipeline does not rely on simple string formatting. It follows a 5-step defense: [raw HTML parsing ➔ structural chunking of 30,000-40,000 characters ➔ forced Pydantic parsing ➔ logical integrity check ➔ staging storage]. If the LLM violates the schema rules in any way, writing to disk is blocked and the pipeline session moves to `FAILED` immediately.
+
+---
+
+## 2. Pydantic Ontology Schema That Enforces Integrity (`models.py`)
+
+Adds a validator layer to the domain model that guides the LLM to fill in the sub-relation fields required by each concept type (`concept_type`) without contradictions, and filters out noise from outside the body.
 
 ```python
-# backend/app/domain/models.py 내 추가 규격
-# backend/app/domain/models.py 내 추가 규격
+# Additional specification in backend/app/domain/models.py
+# Additional specification in backend/app/domain/models.py
 import re
 from pydantic import BaseModel, Field, root_validator, validator
 from typing import List, Optional
 
 class ConceptExtractionSchema(BaseModel):
     """
-    Gemini 추출 결과의 물리적/논리적 무결성을 엄격하게 강제하는 정형화 구조 스키마
+    Structured schema that strictly enforces the physical/logical integrity of Gemini extraction results
     """
-    # Layer 1 & 2 코어 데이터 명세
+    # Layer 1 & 2 core data
     concept_name: str = Field(
         ...,
         pattern=r"^[A-Z][a-zA-Z0-9]+$", 
-        description="핵심 주제어. 반드시 PascalCase 규칙을 따르는 단일 명사여야 함. (예: CsrfProtection, NextProxy). 'concept_' 접두사나 해시 접미사(_b6ce44 등) 절대 금지."
+        description="Core term. Must be a single noun in PascalCase. (e.g. CsrfProtection, NextProxy). The 'concept_' prefix and hash suffixes (_b6ce44 etc.) are strictly forbidden."
     )
     concept_type: str = Field(
         ...,
-        description="엔티티 유형. 반드시 다음 중 하나여야 함: 'concept', 'mechanism', 'property', 'root_cause', 'component'"
+        description="Entity type. Must be one of: 'concept', 'mechanism', 'property', 'root_cause', 'component'"
     )
     description_ko: str = Field(
         ...,
-        description="본문 내용에 기반한 객관적인 한국어 핵심 요약 설명. 문서 외곽의 메타 정보, 링크 안내, 메뉴판 텍스트가 포함되면 즉시 거부됨."
+        description="Objective key summary in Korean, based on the body text. Rejected immediately if it contains meta information, links or menu text from outside the document."
     )
     domains: List[str] = Field(
         ...,
-        description="상위 매핑 도메인 분류 리스트 (예: ['security'] 또는 ['performance'])"
+        description="List of top-level domain classifications (e.g. ['security'] or ['performance'])"
     )
     
-    # Layer 2 하위 관계 레이어 명세
-    mechanism: List[str] = Field(default=[], description="유형이 'concept'인 경우, 이를 해결/방어하기 위한 하위 메커니즘 리스트")
-    root_cause: Optional[str] = Field(default=None, description="유형이 'root_cause' 또는 'property'인 경우 결함의 근본 원인")
-    affected_components: List[str] = Field(default=[], description="영향을 받거나 연관된 소프트웨어 컴포넌트 목록")
+    # Layer 2 sub-relations
+    mechanism: List[str] = Field(default=[], description="If the type is 'concept', list of sub-mechanisms that solve/defend against it")
+    root_cause: Optional[str] = Field(default=None, description="If the type is 'root_cause' or 'property', the root cause of the defect")
+    affected_components: List[str] = Field(default=[], description="List of affected or related software components")
     
-    # 보안/성능 특화 레이어 메타데이터
-    cwe_id: Optional[str] = Field(default=None, description="보안 취약점인 경우 매핑될 CWE 식별자 (예: CWE-352)")
-    owasp_id: Optional[str] = Field(default=None, description="OWASP TOP 10 식별자 코드")
-    severity: Optional[str] = Field(default=None, description="위험도 등급: critical, high, medium, low")
+    # metadata for the security/performance layers
+    cwe_id: Optional[str] = Field(default=None, description="CWE identifier if it is a security vulnerability (e.g. CWE-352)")
+    owasp_id: Optional[str] = Field(default=None, description="OWASP TOP 10 identifier code")
+    severity: Optional[str] = Field(default=None, description="Risk level: critical, high, medium, low")
 
-    # 1차 검증: concept_type 리터럴 제한
+    # First check: restrict the concept_type literals
     @validator("concept_type")
     def validate_type_enum(cls, v):
         allowed = ['concept', 'mechanism', 'property', 'root_cause', 'component', 'performance_antipattern']
         if v.lower() not in allowed:
-            raise ValueError(f"concept_type은 반드시 {allowed} 중 하나여야 합니다.")
+            raise ValueError(f"concept_type must be one of {allowed}.")
         return v.lower()
 
-    # 2차 강력 인터락: 데이터 논리 모순 및 배너 광고 노이즈 검증기
+    # Second, stronger interlock: validator for logical contradictions and banner noise
     @root_validator(pre=False)
     def validate_ontology_logic(cls, values):
         c_type = values.get("concept_type", "").lower()
@@ -74,11 +74,11 @@ class ConceptExtractionSchema(BaseModel):
         if not desc:
             return values
             
-        # 1. 공식 문서 외곽 배너 및 메뉴판 노이즈 유입 차단 필터
-        # [개선] 공백/개행을 모두 제거하고 소문자로 정규화하여 검증력 극대화
+        # 1. Filter that blocks banner and menu noise around official documents
+        # [Improved] removes all spaces/newlines and lowercases, for the strongest check
         normalized_desc = re.sub(r'\s+', '', desc.lower())
         
-        # 차단할 타겟 노이즈 키워드 (공백 제거 상태 기준)
+        # noise keywords to block (without spaces)
         noise_triggers = [
             "availableasmarkdown", 
             "next.jsdocumentation", 
@@ -89,24 +89,24 @@ class ConceptExtractionSchema(BaseModel):
             "approuter"
         ]
         
-        # [수정] 정규화된 텍스트(normalized_desc)를 기준으로 검사하도록 수정
+        # [Fixed] now checks against the normalized text (normalized_desc)
         if any(trigger in normalized_desc for trigger in noise_triggers):
-            raise ValueError("❌ 설명 필드 내에 기술문서 본문과 무관한 웹사이트 레이아웃 UI 노이즈가 포함되어 있습니다.")
+            raise ValueError("❌ The description field contains website layout UI noise unrelated to the technical document body.")
 
-        # 2. 계층조직 모순 차단: 개념 엔티티인데 하위 대응책(Mechanism)을 누락한 뇌절 방어
+        # 2. Block hierarchy contradictions: a concept entity without a countermeasure (Mechanism)
         if c_type == "concept" and not mechanisms:
-            raise ValueError("concept 유형의 엔티티는 이를 해결하기 위한 구체적인 'mechanism' 요소가 최소 1개 이상 바인딩되어야 합니다.")
+            raise ValueError("An entity of type concept must have at least 1 specific 'mechanism' element that solves it.")
             
         return values
 ```
 
 ---
 
-## 3. `PydanticOutputParser` 연동 코어 파이프라인 (`tasks.py`)
-LangChain의 PromptTemplate에 Few-Shot 예시와 부정 지시어를 결합하여, LLM이 처음부터 오염된 데이터를 생성할 확률을 획기적으로 낮춥니다.
+## 3. Core Pipeline With `PydanticOutputParser` (`tasks.py`)
+Combines few-shot examples and negative instructions in the LangChain PromptTemplate, which greatly lowers the chance that the LLM produces polluted data in the first place.
 ```python
-# backend/app/worker/tasks.py 내 추가 구현부
-# backend/app/worker/tasks.py 내 추가 구현부
+# Additional implementation in backend/app/worker/tasks.py
+# Additional implementation in backend/app/worker/tasks.py
 import time
 import logging
 from typing import List
@@ -116,30 +116,30 @@ from langchain_core.prompts import PromptTemplate
 
 logger = logging.getLogger("pipeline")
 
-# 무결성 검증 파서 인스턴스 초기화
+# Initialize the integrity check parser
 parser = PydanticOutputParser(pydantic_object=ConceptExtractionSchema)
 
-# Few-Shot과 강력한 제약 조건이 결합된 프롬프트 템플릿 정의
+# Define a prompt template that combines few-shot examples with strong constraints
 prompt_template = PromptTemplate(
     template="""
-당신은 공식 문서 분석가이자 Neo4j 지식 그래프 아키텍트입니다.
-아래 문서 청크(대상 환경: {framework}, {language})를 분석하여 핵심 기술 및 보안 개념을 완벽한 온톨로지 위계에 맞춰 적재할 수 있는 JSON 배열로만 응답하라. 스키마에 명시되지 않은 필드는 임의로 창작할 수 없다.
+You are an official documentation analyst and a Neo4j knowledge graph architect.
+Analyze the document chunk below (target environment: {framework}, {language}) and respond only with a JSON array that stores the key technical and security concepts in a complete ontology hierarchy. You may not invent fields that are not in the schema.
 
-## [절대 엄수 제약 조건 - 위반 시 시스템 크래시 발생]
-1. 노이즈 차단: 'This page is also available as Markdown', 'Was this helpful?', 'Last updated', 메뉴명, 링크 안내 등 기술 본문과 무관한 웹사이트 레이아웃 텍스트는 철저히 무시하라.
-2. 명명 규칙 강제: 'concept_name'은 순수 파스칼케이스(PascalCase) 명사여야 한다. 접두사('concept_'), 해시 접미사('_b6ce44' 등), 프레임워크 이름('NextJs' 등)을 절대 포함하지 마라.
-3. Null 처리: 문서 내용에 해당하는 정보가 없는 메타 필드는 키를 누락시키지 말고 반드시 'null' 또는 빈 배열('[]')로 명시하라.
+## [Strict constraints - violating them crashes the system]
+1. Block noise: completely ignore website layout text unrelated to the technical body, such as 'This page is also available as Markdown', 'Was this helpful?', 'Last updated', menu names and link notices.
+2. Enforce naming rules: 'concept_name' must be a pure PascalCase noun. Never include a prefix ('concept_'), a hash suffix ('_b6ce44' etc.) or a framework name ('NextJs' etc.).
+3. Null handling: do not omit the key of a meta field that has no matching information in the document; always write 'null' or an empty array ('[]').
 
-## Neo4j 그래프 매핑 — 온톨로지 계층 및 다중 라벨 생성 헌법
-1. [Concept 노드 축]: 'concept_name'이 병합 기준 마스터 키이다. 기술적 이론, 메커니즘의 상위 추상 개념, 취약점 유형 등 '순수 개념' 명칭이어야 한다.
-   올바른 예시: CSRF, XSS, RateLimiting, MemoryLeak
-   → [물리 다중 라벨 처리]: 허용 도메인 범주({allowed_domains}) 중 해당하는 것을 Capitalize하여 물리 다중 라벨로 처리.
-2. [aliases]: 영문 Full Name, 영문 파스칼케이스, 한글 번역명, 약어를 포함하는 플랫 배열.
-3. [Mechanism 노드 축]: 언어/프레임워크 종속적인 구체적 방어책. (명칭은 소문자 스네이크케이스 강제)
-4. [CodeExample 노드 축]: Mechanism 하위 위계 종속. 실제 동작 가능한 현실적인 코드(`\\n` 개행 직렬화 포함)와 문맥(description)을 정밀 추출.
+## Neo4j graph mapping — rules for the ontology hierarchy and multi-label creation
+1. [Concept nodes]: 'concept_name' is the master key for merging. It must be the name of a 'pure concept', such as a technical theory, the abstract concept above a mechanism, or a vulnerability type.
+   Correct examples: CSRF, XSS, RateLimiting, MemoryLeak
+   → [Physical multi-labels]: capitalize the matching allowed domains ({allowed_domains}) and use them as physical multi-labels.
+2. [aliases]: a flat array with the English full name, English PascalCase name, Korean translation and abbreviation.
+3. [Mechanism nodes]: specific defenses that depend on the language/framework. (names must be lowercase snake case)
+4. [CodeExample nodes]: belong under a Mechanism. Extract realistic working code (with newlines serialized as `\\n`) and its context (description) precisely.
 
-## 모범 출력 예시 (Few-Shot)
-입력된 텍스트가 메모리 누수에 관한 것이라면 아래와 같이 출력해야 한다:
+## Model output example (few-shot)
+If the input text is about memory leaks, the output must look like this:
 [
   {{
     "concept_name": "MemoryLeak",
@@ -162,7 +162,7 @@ prompt_template = PromptTemplate(
             "framework": "fastapi",
             "framework_version": ">=0.100",
             "code": "from functools import lru_cache\\n@lru_cache(maxsize=512)\\ndef expensive(key: str) -> str:\\n    ...",
-            "description": "maxsize 제한 + TTL 만료로 캐시 무한 증가 차단"
+            "description": "maxsize limit + TTL expiry stops the cache from growing without bound"
           }}
         ]
       }}
@@ -173,10 +173,10 @@ prompt_template = PromptTemplate(
   }}
 ]
 
-마크다운 래핑 기호 외에 어떠한 부연 설명 텍스트도 출력하지 마라.
+Do not output any explanation text other than the markdown wrapper symbols.
 
 ---
-[분석할 본문 청크 원문]
+[Original body chunk to analyze]
 {chunk_text}
 ---
 
@@ -188,7 +188,7 @@ prompt_template = PromptTemplate(
 
 @celery_app.task
 def extract_task(session_id: str, framework: str, language: str):
-    _set_state(session_id, "EXTRACTING") # 5단계 상태 머신 진입
+    _set_state(session_id, "EXTRACTING") # enter the 5-step state machine
     
     doc_metadata = db.query(KnowledgeDocument).filter_by(session_id=session_id).first()
     allowed_domains = doc_metadata.allowed_domains if doc_metadata else []
@@ -196,21 +196,21 @@ def extract_task(session_id: str, framework: str, language: str):
     chunks: List[str] = get_cleaned_chunks_from_storage(session_id)
     app_mode = get_app_mode()
     
-    # 환각 방지를 위해 일관성 100% 매핑 모드(temperature=0.0) 설정
+    # temperature=0.0 for fully consistent output, to prevent hallucination
     llm = ChatGoogleGenerativeAI(model="gemini-2.5-flash", temperature=0.0)
     extracted_payloads = []
     
     for idx, chunk in enumerate(chunks):
         if app_mode == "PRODUCTION" and idx > 0:
-            time.sleep(4) # 무료 티어 20 RPM 에러 우회용 하드 슬립
+            time.sleep(4) # hard sleep to avoid free tier 20 RPM errors
         if app_mode == "MOCK" and idx > 0:
             break
             
         try:
-            # 선형 체인 결합 연산 수행
+            # run the linear chain
             chain = prompt_template | llm | parser
             
-            # 밸리데이터를 통과한 완벽한 규격의 인스턴스 획득
+            # get an instance that passed the validators
             verified_data: ConceptExtractionSchema = chain.invoke({
                 "framework": framework,
                 "language": language,
@@ -221,20 +221,20 @@ def extract_task(session_id: str, framework: str, language: str):
             extracted_payloads.append(verified_data.dict())
             
         except Exception as e:
-            # 스키마 요건 충족 실패 또는 모순 데이터 감지 시 적재 레이어를 차단하고 프로세스 폭파
+            # if the schema is not met or contradictory data is found, block storage and stop the process
             logger.error(f"❌ [Data Pollution Blocked] Chunk {idx+1} failed validation: {str(e)}")
-            _set_state(session_id, "FAILED") # FAILED 클린 리부팅 트리거 가동
+            _set_state(session_id, "FAILED") # trigger the FAILED clean reboot
             raise e
             
-    # 무결성이 100% 검증된 페이로드 셋만 디스크에 플러시
+    # flush only fully verified payloads to disk
     write_staging_draft(session_id, extracted_payloads)
     _set_state(session_id, "EXTRACTED")
 ```
 
 ---
 
-## 4. 파이프라인 연동 시 예외 통제 조건
+## 4. Exception Handling Conditions in the Pipeline
 
-* **온톨로지 유형 바인딩 가이드**: LLM이 `concept_type`을 매핑할 때, `mechanism`이나 `property` 등 도출된 레이어 유형에 맞춰 데이터 필드가 상호 보완적으로 채워졌는지 Pydantic 스키마가 실시간 인터락하는지 상시 검증한다.
-* **429 레이트 리밋 예외 제어**: `PydanticOutputParser` 도입으로 인해 프롬프트의 길이가 늘어났으므로, 3~4만 자의 대용량 청킹 구조 표준을 철저히 유지하여 분당 총 호출 수 자체를 낮게 억제해야 한다.
+* **Ontology type binding guide**: keep checking that, when the LLM maps `concept_type`, the Pydantic schema enforces in real time that the data fields are filled in to match the derived layer type, such as `mechanism` or `property`.
+* **429 rate limit handling**: `PydanticOutputParser` made the prompt longer, so keep strictly to the large chunk standard of 30,000-40,000 characters to keep the number of calls per minute low.
 

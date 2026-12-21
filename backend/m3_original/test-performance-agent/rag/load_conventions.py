@@ -1,10 +1,10 @@
-"""사내 컨벤션 문서 적재 (B안 ③ 저장) — 문서 → 청크 → embed → INSERT.
+"""Loads in-house convention documents (plan B ③ store) — documents → chunks → embed → INSERT.
 
-1회·사전 실행. 절대규칙(위험 1): 임베딩은 공유 rag.embedder.embed 사용
-(저장과 검색이 같은 모델). 차원·테이블은 rag.store에 집중(위험 2).
+Run once, in advance. Absolute rule (risk 1): embedding uses the shared rag.embedder.embed
+(same model for storing and searching). Dimensions and table are kept in rag.store (risk 2).
 
-외부 의존(모델·DB)은 인자 주입으로 테스트에서 고립한다.
-실제 실행은 __main__에서 conventions/ 폴더의 .md를 읽어 적재.
+External dependencies (model, DB) are injected as arguments so tests stay isolated.
+The real run reads the .md files in the conventions/ folder in __main__ and loads them.
 """
 from __future__ import annotations
 
@@ -14,10 +14,10 @@ from rag import embedder, store
 
 
 def _split_frontmatter(content: str) -> tuple[dict | None, str]:
-    """문서 맨 위 YAML 프론트매터(--- ... ---)를 분리. (meta dict|None, 본문).
+    """Separates the YAML front matter (--- ... ---) at the top of a document. (meta dict|None, body).
 
-    프론트매터(숫자 정책)는 코드가 YAML로 정확히 읽고(위험3), 본문(산문)만
-    임베딩되도록 떼어낸다. 프론트매터 없으면 (None, 원문 그대로).
+    Code reads the front matter (numeric policies) exactly as YAML (risk 3), and it is cut off so that only the
+    body (prose) is embedded. Without front matter, returns (None, original text).
     """
     if not content.startswith("---"):
         return None, content
@@ -42,12 +42,12 @@ def _split_frontmatter(content: str) -> tuple[dict | None, str]:
 
 
 def _chunk(content: str) -> list[str]:
-    """빈 줄(문단) 기준 청크 분리. 공백/빈 청크 제외."""
+    """Splits into chunks at blank lines (paragraphs). Blank/empty chunks are excluded."""
     return [c.strip() for c in content.split("\n\n") if c.strip()]
 
 
 def _doc_title(content: str, fallback: str) -> str:
-    """첫 H1(`# ...`)을 문서 제목으로. 없으면 fallback(파일명)."""
+    """Uses the first H1 (`# ...`) as the document title. Falls back to the file name if there is none."""
     for line in content.splitlines():
         if line.startswith("# "):
             return line[2:].strip()
@@ -55,31 +55,31 @@ def _doc_title(content: str, fallback: str) -> str:
 
 
 def load_from_dir(dir_path: str, conn, embed=None) -> int:
-    """conventions/*.md 를 읽어 records로 만든 뒤 embed_and_store 호출.
+    """Reads conventions/*.md, turns them into records and calls embed_and_store.
 
-    doc_title = 첫 H1(없으면 파일명 stem), source_url = ''(사내 링크 생기면 채움).
-    .md 외 파일은 무시. 반환: INSERT한 청크 행 수.
+    doc_title = first H1 (file name stem if missing), source_url = '' (filled once there is an internal link).
+    Files other than .md are ignored. Returns: number of chunk rows INSERTed.
     """
     records: list[dict] = []
     policies: list[tuple[str, str, dict]] = []
     for md in sorted(Path(dir_path).glob("*.md")):
         raw = md.read_text(encoding="utf-8")
         meta, body = _split_frontmatter(raw)
-        # 프론트매터(숫자 정책) → 정책표용으로 수집
+        # Front matter (numeric policies) → collected for the policy table
         if meta and meta.get("policy_key"):
             policies.append((
                 str(meta["policy_key"]),
                 str(meta.get("rule_id", "")),
                 meta.get("params") or {},
             ))
-        # 산문 본문만 임베딩 (프론트매터 제외)
+        # Embed only the prose body (without front matter)
         records.append({
             "doc_title": _doc_title(body, md.stem),
             "source_url": "",
             "content": body,
         })
 
-    # 정책 UPSERT (있는 문서만). 같은 conn·트랜잭션에서 임베딩과 함께 처리.
+    # Policy UPSERT (only for documents that have one). Handled with the embeddings in the same conn/transaction.
     if policies:
         from config import policy_store  # noqa: PLC0415
 
@@ -91,9 +91,9 @@ def load_from_dir(dir_path: str, conn, embed=None) -> int:
 
 
 def embed_and_store(records: list[dict], conn, embed=None) -> int:
-    """records=[{doc_title, source_url, content}] → 청크별 임베딩 후 INSERT.
+    """records=[{doc_title, source_url, content}] → embeds each chunk, then INSERTs.
 
-    embed 미주입 시 공유 embedder.embed 사용(절대규칙). 반환: INSERT한 행 수.
+    Uses the shared embedder.embed if embed is not injected (absolute rule). Returns: number of rows INSERTed.
     """
     if embed is None:
         embed = embedder.embed
@@ -121,8 +121,8 @@ def embed_and_store(records: list[dict], conn, embed=None) -> int:
 
 
 if __name__ == "__main__":
-    # 실제 적재 — conventions/*.md → BGE-M3 임베딩 → convention_embeddings.
-    # 전체 새로고침(DELETE 후 재적재)이라 재실행 안전. 성공 시에만 커밋.
+    # Real loading — conventions/*.md → BGE-M3 embedding → convention_embeddings.
+    # Full refresh (DELETE, then reload), so it is safe to re-run. Commits only on success.
     import os
     import sys
 
@@ -134,25 +134,25 @@ if __name__ == "__main__":
     conv_dir = os.path.join(os.path.dirname(_HERE), "conventions")
     url = persist._pg_url()
     if not url:
-        print("POSTGRES_URL 없음 — 적재 불가")
+        print("POSTGRES_URL missing — cannot load")
         raise SystemExit(1)
 
-    print(f"컨벤션 적재 시작: {conv_dir}")
-    print("(첫 실행이면 BGE-M3 ~2GB 다운로드 — 수 분 걸릴 수 있음)")
+    print(f"Loading conventions: {conv_dir}")
+    print("(the first run downloads BGE-M3, ~2GB — it may take a few minutes)")
     conn = psycopg2.connect(url, connect_timeout=20)
     try:
         store.ensure_convention_table(conn)
         with conn.cursor() as cur:
-            cur.execute("DELETE FROM convention_embeddings")  # 전체 새로고침
-        n = load_from_dir(conv_dir, conn)  # 실제 공유 embedder(BGE-M3)
+            cur.execute("DELETE FROM convention_embeddings")  # Full refresh
+        n = load_from_dir(conv_dir, conn)  # Real shared embedder (BGE-M3)
         conn.commit()
         with conn.cursor() as cur:
             cur.execute("SELECT count(*) FROM convention_embeddings")
             total = cur.fetchone()[0]
-        print(f"적재 완료: {n}청크 INSERT, 테이블 총 {total}행")
+        print(f"Loaded: {n} chunks INSERTed, {total} rows in the table")
     except Exception as e:
         conn.rollback()
-        print("적재 실패(롤백):", type(e).__name__, "|", str(e)[:140])
+        print("Load failed (rolled back):", type(e).__name__, "|", str(e)[:140])
         raise SystemExit(1)
     finally:
         conn.close()

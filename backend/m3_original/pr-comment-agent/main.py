@@ -1,4 +1,4 @@
-"""pr-comment-agent 오케스트레이션 — aggregator → llm_refiner → github_poster."""
+"""pr-comment-agent orchestration — aggregator → llm_refiner → github_poster."""
 from __future__ import annotations
 
 import json
@@ -16,29 +16,29 @@ def run_review(
     developer: Developer,
     pr_url: str,
 ) -> ReviewReport:
-    """M2+M3 AgentOutput을 집계해 PR 코멘트를 작성하고 GitHub에 등록한다.
+    """Aggregates M2+M3 AgentOutput, writes the PR comment and posts it to GitHub.
 
     Args:
-        outputs: M2(정적·보안)+M3(테스트·성능) AgentOutput 목록.
-        developer: 코멘트 톤을 결정할 개발자 정보.
-        pr_url: 코멘트를 등록할 GitHub PR URL.
+        outputs: list of M2 (static, security) + M3 (test, performance) AgentOutputs.
+        developer: developer info that decides the tone of the comment.
+        pr_url: GitHub PR URL to post the comment to.
 
     Returns:
         ReviewReport (verdict, summary, comment_md, gh_response, escalation_needed).
 
     Raises:
-        GithubPosterError: GitHub API 인증 실패 등 복구 불가 오류.
+        GithubPosterError: unrecoverable errors such as a GitHub API authentication failure.
     """
-    # Step 1: 이슈 집계 → (combined_issues, verdict, summary)
+    # Step 1: aggregate issues → (combined_issues, verdict, summary)
     combined_issues, verdict, _summary = aggregate(outputs)
 
-    # Step 2: LLM 코멘트 생성 (실패 시 휴리스틱 fallback)
+    # Step 2: generate the LLM comment (heuristic fallback on failure)
     try:
         comment_md = refine(combined_issues, verdict, developer.skill_level)
     except Exception:
         comment_md = _heuristic_refine(combined_issues, verdict)
 
-    # Step 3: GitHub PR 코멘트 등록 (토큰 없으면 dry-run)
+    # Step 3: post the GitHub PR comment (dry run without a token)
     gh_response = post_comment(pr_url, comment_md)
 
     return ReviewReport(
@@ -49,10 +49,10 @@ def run_review(
     )
 
 
-# ── CLI 진입점 ────────────────────────────────────────────────────────────────
+# ── CLI entry point ───────────────────────────────────────────────────────────
 
 def _load_fixtures(fixtures_path: str | None = None) -> tuple[list[AgentOutput], str]:
-    """fixtures JSON을 읽어 (outputs, pr_url) 반환. 경로 미지정 시 기본 경로 사용."""
+    """Reads the fixtures JSON and returns (outputs, pr_url). Uses the default path if none is given."""
     base = Path(__file__).parent
     path = Path(fixtures_path) if fixtures_path else base / "validation" / "fixtures" / "sample_outputs.json"
     data = json.loads(path.read_text(encoding="utf-8"))

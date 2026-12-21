@@ -1,11 +1,11 @@
-"""엣지케이스 누락 탐지 — TEST-003 Minor.
+"""Missing edge case detection — TEST-003 Minor.
 
-두 가지 모드:
-  LLM 모드  : API 키(OPENAI_API_KEY / ANTHROPIC_API_KEY / GOOGLE_API_KEY) 있을 때
-              함수 소스 → LLM 구조화 출력(Pydantic) → 누락 엣지케이스 목록
-  휴리스틱 : 키 없을 때 인자명 기반 규칙 → 메시지에 [heuristic] 접두사
+Two modes:
+  LLM mode  : with an API key (OPENAI_API_KEY / ANTHROPIC_API_KEY / GOOGLE_API_KEY)
+              function source → LLM structured output (Pydantic) → list of missing edge cases
+  Heuristic : without a key, rules based on argument names → messages get the [heuristic] prefix
 
-★ main.run()에는 연결 안 함 (eval 골든 라벨 보호, TECH_SPEC §6)
+★ Not connected to main.run() (protects the eval golden labels, TECH_SPEC §6)
 """
 from __future__ import annotations
 
@@ -19,14 +19,14 @@ from contracts import Issue
 from harness import instrument
 
 
-# ── Pydantic 구조화 출력 모델 ─────────────────────────────
+# ── Pydantic structured output models ─────────────────────
 class EdgeCaseResult(BaseModel):
-    missing: list[str]  # 빠진 엣지케이스 설명 목록
+    missing: list[str]  # List of missing edge case descriptions
 
 
-# ── 휴리스틱 규칙: 인자명 부분문자열 → 놓치기 쉬운 엣지케이스 ──────
-# key = 인자명에 포함되면 일치하는 소문자 패턴
-# value = 제안할 엣지케이스 목록
+# ── Heuristic rules: argument name substring → easily missed edge cases ──────
+# key = lowercase pattern that matches if contained in the argument name
+# value = list of edge cases to suggest
 _HEURISTIC_RULES: dict[str, list[str]] = {
     "price":    ["0 (zero price)", "negative price"],
     "cost":     ["0 (zero cost)", "negative cost"],
@@ -57,7 +57,7 @@ def _has_llm_key() -> bool:
 
 
 def _heuristic_missing(param_names: list[str]) -> list[str]:
-    """인자명에 heuristic 키워드가 포함되면 누락 엣지케이스 목록 반환."""
+    """Returns the list of missing edge cases if the argument name contains a heuristic keyword."""
     missing: list[str] = []
     triggered: set[str] = set()
     for pname in param_names:
@@ -71,10 +71,10 @@ def _heuristic_missing(param_names: list[str]) -> list[str]:
 
 @instrument("edge_cases_llm", "llm")
 def _llm_detect_missing(func_source: str) -> list[str]:
-    """LLM(Gemini 2.5 Flash)에 함수 소스를 주고 빠진 엣지케이스 목록을 반환.
+    """Gives the function source to the LLM (Gemini 2.5 Flash) and returns the list of missing edge cases.
 
-    테스트에서는 이 함수를 mock한다.
-    실제 구현: Google Gemini structured output (JSON) 사용.
+    Tests mock this function.
+    Actual implementation: uses Google Gemini structured output (JSON).
     """
     api_key = os.getenv("GOOGLE_API_KEY")
     if not api_key:
@@ -117,7 +117,7 @@ def _detect_in_source(source: str, rel_path: str) -> list[Issue]:
         if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             continue
 
-        # 인자 목록 추출 (self/cls 제외)
+        # Extract the argument list (excluding self/cls)
         params = [
             arg.arg for arg in node.args.args
             if arg.arg not in ("self", "cls")
@@ -125,7 +125,7 @@ def _detect_in_source(source: str, rel_path: str) -> list[Issue]:
         params += [arg.arg for arg in node.args.kwonlyargs]
 
         if not params:
-            continue  # 무인자 함수 → spec §7.3 "0 issue"
+            continue  # Function without arguments → spec §7.3 "0 issue"
 
         if use_llm:
             func_source = ast.get_source_segment(source, node) or ""
@@ -194,7 +194,7 @@ if __name__ == "__main__":
     import sys
     import textwrap
 
-    print("=== edge_cases.py standalone 테스트 ===")
+    print("=== edge_cases.py standalone test ===")
     sample = textwrap.dedent("""
         def calc_price(price, rate):
             return price * (1 - rate)
@@ -211,4 +211,4 @@ if __name__ == "__main__":
         result = detect(tmp, {"src/sample.py": set(range(1, 50))})
         for i in result:
             print(json.dumps(i.model_dump(), ensure_ascii=False, indent=2))
-    print(f"총 이슈: {len(result)}")
+    print(f"Total issues: {len(result)}")

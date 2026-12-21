@@ -1,17 +1,17 @@
 """
-Stage 4: Chunk 검증 Agent (trc_0004)
+Stage 4: Chunk validation Agent (trc_0004)
 
-검증 항목:
-- Child 토큰 수: CHILD_MIN_TOKENS ~ CHILD_MAX_TOKENS 범위 확인
-- Parent 토큰 수: PARENT_MIN_TOKENS ~ PARENT_MAX_TOKENS 범위 확인
-- Parent-Child 연결: 모든 Child의 parent_chunk_id가 실제 Parent를 가리키는지 확인
-- 빈 청크 탐지
+Checks:
+- Child token count: within CHILD_MIN_TOKENS ~ CHILD_MAX_TOKENS
+- Parent token count: within PARENT_MIN_TOKENS ~ PARENT_MAX_TOKENS
+- Parent-Child links: every Child's parent_chunk_id points to an actual Parent
+- Empty chunk detection
 
-임계값 초과 시 HITL 큐 등록.
+Adds to the HITL queue when thresholds are exceeded.
 
-출력:
+Output:
     state["chunk_validation_passed"]  True/False
-    state["chunk_validation_issues"]  발견된 문제 목록
+    state["chunk_validation_issues"]  list of problems found
 """
 
 from __future__ import annotations
@@ -24,7 +24,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-# CLAUDE.md 기준 토큰 범위
+# Token ranges per CLAUDE.md
 PARENT_MIN = 800
 PARENT_MAX = 1500
 CHILD_MIN = 300
@@ -32,12 +32,12 @@ CHILD_MAX = 500
 
 
 def _is_structural_issue(issue: str) -> bool:
-    """Parent-Child 연결 실패 이슈인지 판별한다 (HITL 트리거 조건)."""
+    """Determine whether an issue is a Parent-Child link failure (HITL trigger condition)."""
     return "parent_chunk_id" in issue.lower() or "연결" in issue
 
 
 def _validate_chunks(chunks: list["ChunkItem"]) -> list[str]:
-    """청크 목록을 검증하고 발견된 문제 목록을 반환한다. 문제 없으면 빈 리스트."""
+    """Validate the chunk list and return the problems found. Empty list if none."""
     issues: list[str] = []
 
     parent_ids = {c["chunk_id"] for c in chunks if c["chunk_type"] == "parent"}
@@ -83,13 +83,13 @@ def _validate_chunks(chunks: list["ChunkItem"]) -> list[str]:
 
 
 async def stage4_chunk_validate(state: "DocPipelineState") -> dict:
-    """LangGraph 노드: 청크 검증."""
+    """LangGraph node: chunk validation."""
 
     chunks = state.get("chunks") or []
     doc_id = state["doc_id"]
 
     if not chunks:
-        logger.error("Stage 4: chunks가 없음", extra={"doc_id": doc_id})
+        logger.error("Stage 4: no chunks", extra={"doc_id": doc_id})
         return {
             "chunk_validation_passed": False,
             "chunk_validation_issues": ["청크 목록이 비어있음"],
@@ -105,7 +105,7 @@ async def stage4_chunk_validate(state: "DocPipelineState") -> dict:
 
     if hitl_required:
         logger.warning(
-            "Stage 4: 청크 검증 실패 — HITL 등록",
+            "Stage 4: chunk validation failed — sent to HITL",
             extra={"doc_id": doc_id, "issues": critical_issues},
         )
         return {
@@ -117,20 +117,20 @@ async def stage4_chunk_validate(state: "DocPipelineState") -> dict:
         }
 
     if issues:
-        # 크기 경고만 있는 경우: 기록만 하고 통과
+        # Size warnings only: record and pass
         logger.warning(
-            "Stage 4: 크기 경고 있으나 통과",
+            "Stage 4: passed with size warnings",
             extra={"doc_id": doc_id, "warnings": issues},
         )
 
     logger.info(
-        "Stage 4 완료",
+        "Stage 4 done",
         extra={"doc_id": doc_id, "total_chunks": len(chunks), "issues": len(issues)},
     )
 
     return {
         "chunk_validation_passed": True,
-        "chunk_validation_issues": issues,   # 이슈 없으면 [] — None은 '검사 안 함'처럼 오해될 수 있음
+        "chunk_validation_issues": issues,   # [] when there are no issues — None could be misread as 'not checked'
         "hitl_required": False,
         "current_stage": "stage4_chunk_validate",
     }

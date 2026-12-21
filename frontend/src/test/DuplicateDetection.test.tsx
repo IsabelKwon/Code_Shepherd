@@ -1,5 +1,5 @@
 /**
- * FE TDD — SHA256 중복 감지 + DuplicateModal
+ * FE TDD — SHA256 duplicate detection + DuplicateModal
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -7,25 +7,25 @@ import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { checkDuplicate } from "../lib/kmsApi";
 import { DuplicateModal } from "../components/DuplicateModal";
 
-// ── FE-2: checkDuplicate API 함수 ─────────────────────────────────────────────
+// ── FE-2: checkDuplicate API function ─────────────────────────────────────────────
 
 describe("checkDuplicate API", () => {
-  it("kmsApi에 checkDuplicate 함수가 존재한다", () => {
+  it("kmsApi has a checkDuplicate function", () => {
     expect(typeof checkDuplicate).toBe("function");
   });
 });
 
-// ── FE-3: DuplicateModal 컴포넌트 ─────────────────────────────────────────────
+// ── FE-3: DuplicateModal component ─────────────────────────────────────────────
 
-describe("DuplicateModal — identical 케이스", () => {
+describe("DuplicateModal — identical case", () => {
   const identicalDoc = {
     doc_id: "doc-001",
-    original_filename: "사내정책.pdf",
+    original_filename: "company-policy.pdf",
     upload_status: "stored",
     created_at: "2026-06-01T00:00:00",
   };
 
-  it("동일 문서 경고 메시지를 표시한다", () => {
+  it("shows the identical document warning", () => {
     render(
       <DuplicateModal
         type="identical"
@@ -35,10 +35,10 @@ describe("DuplicateModal — identical 케이스", () => {
         onCancel={vi.fn()}
       />
     );
-    expect(screen.getByText(/이미 동일한 파일/)).toBeInTheDocument();
+    expect(screen.getByText(/The same file is already/)).toBeInTheDocument();
   });
 
-  it("[기존 문서 보기] 버튼이 존재한다", () => {
+  it("has a [View existing document] button", () => {
     render(
       <DuplicateModal
         type="identical"
@@ -48,10 +48,10 @@ describe("DuplicateModal — identical 케이스", () => {
         onCancel={vi.fn()}
       />
     );
-    expect(screen.getByText(/기존 문서 보기/)).toBeInTheDocument();
+    expect(screen.getByText(/View existing document/)).toBeInTheDocument();
   });
 
-  it("[그래도 재업로드] 버튼 클릭 시 onReupload가 호출된다", () => {
+  it("calls onReupload when [Upload anyway] is clicked", () => {
     const onReupload = vi.fn();
     render(
       <DuplicateModal
@@ -62,20 +62,20 @@ describe("DuplicateModal — identical 케이스", () => {
         onCancel={vi.fn()}
       />
     );
-    fireEvent.click(screen.getByText(/그래도 재업로드/));
+    fireEvent.click(screen.getByText(/Upload anyway/));
     expect(onReupload).toHaveBeenCalledTimes(1);
   });
 });
 
-describe("DuplicateModal — modified 케이스", () => {
+describe("DuplicateModal — modified case", () => {
   const modifiedDoc = {
     doc_id: "doc-002",
-    original_filename: "기존_문서.pdf",
+    original_filename: "existing_document.pdf",
     upload_status: "stored",
     created_at: "2026-05-15T00:00:00",
   };
 
-  it("수정본 안내 메시지를 표시한다", () => {
+  it("shows the revised version message", () => {
     render(
       <DuplicateModal
         type="modified"
@@ -86,10 +86,10 @@ describe("DuplicateModal — modified 케이스", () => {
         onCancel={vi.fn()}
       />
     );
-    expect(screen.getByText(/같은 파일명.*수정된 내용/)).toBeInTheDocument();
+    expect(screen.getByText(/same name.*different content/)).toBeInTheDocument();
   });
 
-  it("[기존 버전 교체] 버튼 클릭 시 onReplace가 호출된다", () => {
+  it("calls onReplace when [Replace existing version] is clicked", () => {
     const onReplace = vi.fn();
     render(
       <DuplicateModal
@@ -101,11 +101,11 @@ describe("DuplicateModal — modified 케이스", () => {
         onCancel={vi.fn()}
       />
     );
-    fireEvent.click(screen.getByText(/기존 버전 교체/));
+    fireEvent.click(screen.getByText(/Replace existing version/));
     expect(onReplace).toHaveBeenCalledTimes(1);
   });
 
-  it("[새 버전으로 추가] 버튼 클릭 시 onAddNew가 호출된다", () => {
+  it("calls onAddNew when [Add as a new version] is clicked", () => {
     const onAddNew = vi.fn();
     render(
       <DuplicateModal
@@ -117,12 +117,12 @@ describe("DuplicateModal — modified 케이스", () => {
         onCancel={vi.fn()}
       />
     );
-    fireEvent.click(screen.getByText(/새 버전으로 추가/));
+    fireEvent.click(screen.getByText(/Add as a new version/));
     expect(onAddNew).toHaveBeenCalledTimes(1);
   });
 });
 
-// ── FE-4: DocumentUpload 분기 ────────────────────────────────────────────────
+// ── FE-4: DocumentUpload branches ────────────────────────────────────────────────
 
 vi.mock("../lib/kmsApi", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../lib/kmsApi")>();
@@ -154,24 +154,24 @@ describe("DocumentUpload — duplicate check flow", () => {
     vi.clearAllMocks();
   });
 
-  it("파일 선택 후 new 케이스면 모달 없이 업로드 진행", async () => {
+  it("uploads without a modal after selecting a file in the new case", async () => {
     const { checkDuplicate: mockCheck, uploadDocument: mockUpload } = await import("../lib/kmsApi");
     (mockCheck as ReturnType<typeof vi.fn>).mockResolvedValue({ status: "new", existing_doc: null });
 
     render(<DocumentUpload />);
 
     const input = document.querySelector("input[type=file]") as HTMLInputElement;
-    fireEvent.change(input, { target: { files: [new File(["content"], "새로운.pdf")] } });
+    fireEvent.change(input, { target: { files: [new File(["content"], "new.pdf")] } });
 
     await waitFor(() => {
-      expect(screen.queryByText(/이미 동일한 파일/)).toBeNull();
-      expect(screen.queryByText(/같은 파일명/)).toBeNull();
+      expect(screen.queryByText(/The same file is already/)).toBeNull();
+      expect(screen.queryByText(/same name/)).toBeNull();
     }, { timeout: 3000 });
 
     expect(mockUpload).toHaveBeenCalled();
   });
 
-  it("identical 케이스면 DuplicateModal이 표시된다", async () => {
+  it("shows DuplicateModal in the identical case", async () => {
     const { checkDuplicate: mockCheck } = await import("../lib/kmsApi");
     (mockCheck as ReturnType<typeof vi.fn>).mockResolvedValue({
       status: "identical",
@@ -184,24 +184,24 @@ describe("DocumentUpload — duplicate check flow", () => {
     fireEvent.change(input, { target: { files: [new File(["x"], "test.pdf")] } });
 
     await waitFor(() => {
-      expect(screen.getByText(/이미 동일한 파일/)).toBeInTheDocument();
+      expect(screen.getByText(/The same file is already/)).toBeInTheDocument();
     }, { timeout: 3000 });
   });
 
-  it("modified 케이스면 수정본 모달이 표시된다", async () => {
+  it("shows the revised version modal in the modified case", async () => {
     const { checkDuplicate: mockCheck } = await import("../lib/kmsApi");
     (mockCheck as ReturnType<typeof vi.fn>).mockResolvedValue({
       status: "modified",
-      existing_doc: { doc_id: "doc-002", original_filename: "기존.pdf", upload_status: "stored", created_at: null },
+      existing_doc: { doc_id: "doc-002", original_filename: "existing.pdf", upload_status: "stored", created_at: null },
     });
 
     render(<DocumentUpload />);
 
     const input = document.querySelector("input[type=file]") as HTMLInputElement;
-    fireEvent.change(input, { target: { files: [new File(["changed"], "기존.pdf")] } });
+    fireEvent.change(input, { target: { files: [new File(["changed"], "existing.pdf")] } });
 
     await waitFor(() => {
-      expect(screen.getByText(/같은 파일명.*수정된 내용/)).toBeInTheDocument();
+      expect(screen.getByText(/same name.*different content/)).toBeInTheDocument();
     }, { timeout: 3000 });
   });
 });

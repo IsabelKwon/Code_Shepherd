@@ -1,9 +1,9 @@
-"""categories DB 모듈 — SQLAlchemy async 버전.
+"""categories DB module — SQLAlchemy async version.
 
-categories 테이블에서 카테고리 목록을 동적으로 조회하고 추가한다.
-VALID_CATEGORIES 코드 상수를 대체하여 런타임 확장을 가능하게 한다.
+Dynamically queries and adds to the category list in the categories table.
+Replaces the VALID_CATEGORIES code constant to allow runtime extension.
 
-테이블 스키마 (migrations/004_add_categories_table.sql):
+Table schema (migrations/004_add_categories_table.sql):
     CREATE TABLE categories (
         id          SERIAL PRIMARY KEY,
         name        VARCHAR(100) NOT NULL UNIQUE,
@@ -24,7 +24,7 @@ logger = logging.getLogger(__name__)
 
 
 async def get_categories(session_factory: async_sessionmaker[AsyncSession]) -> list[str]:
-    """활성 카테고리 이름 목록을 반환한다."""
+    """Return the list of active category names."""
     async with session_factory() as session:
         result = await session.execute(
             text("SELECT name FROM categories WHERE active = TRUE ORDER BY name")
@@ -34,7 +34,7 @@ async def get_categories(session_factory: async_sessionmaker[AsyncSession]) -> l
 
 
 async def get_valid_categories(session_factory: async_sessionmaker[AsyncSession]) -> frozenset[str]:
-    """활성 카테고리를 frozenset 으로 반환한다 (stage5b rule-check 용)."""
+    """Return active categories as a frozenset (for the stage5b rule-check)."""
     names = await get_categories(session_factory)
     return frozenset(names)
 
@@ -44,7 +44,7 @@ async def add_category(
     name: str,
     description: str = "",
 ) -> None:
-    """새 카테고리를 추가한다. 이미 존재하면 무시한다 (ON CONFLICT DO NOTHING)."""
+    """Add a new category. Ignored if it already exists (ON CONFLICT DO NOTHING)."""
     async with session_factory() as session:
         await session.execute(
             text("""
@@ -55,4 +55,4 @@ async def add_category(
             {"name": name.strip(), "description": description.strip()},
         )
         await session.commit()
-    logger.info(f"카테고리 추가/확인: '{name}'")
+    logger.info(f"Category added/checked: '{name}'")

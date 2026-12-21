@@ -1,20 +1,20 @@
 """
-KMS 파이프라인 성숙도 평가 스크립트 v2
+KMS pipeline maturity evaluation script v2
 
-단순 Accuracy 측정을 넘어 파이프라인 성숙도(Maturity)를 4개 관점으로 평가한다.
+Goes beyond simple Accuracy and evaluates pipeline Maturity from 4 perspectives.
 
-  L1  : 파이프라인 성숙도 점수 (0 ~ 100)
-  L2A : Accuracy   — stored 문서의 메타데이터 품질 (HITL 제외)
-  L2B : Automation — 자동 완료율 / HITL 발생률 / 오류율
-  L2C : Reliability — 문서 유형별 성공률 / 처리 시간
+  L1  : pipeline maturity score (0 ~ 100)
+  L2A : Accuracy   — metadata quality of stored documents (excluding HITL)
+  L2B : Automation — auto completion rate / HITL rate / error rate
+  L2C : Reliability — success rate by document type / processing time
 
-핵심 설계 원칙:
-  - hitl_pending 문서는 Accuracy 계산에서 제외 (0점 왜곡 방지)
-  - Accuracy 분모 = stored 문서만
-  - Automation 분모 = 전체 문서
-  - 엔티티 평가: Golden 10종 타입 → 파이프라인 3종 매핑 후 name recall + partial credit
+Core design principles:
+  - hitl_pending documents are excluded from Accuracy (prevents distortion by zero scores)
+  - Accuracy denominator = stored documents only
+  - Automation denominator = all documents
+  - Entity evaluation: map the 10 Golden types → 3 pipeline types, then name recall + partial credit
 
-사용법:
+Usage:
     uv run python tests/eval/run_eval.py --mode file
     uv run python tests/eval/run_eval.py --mode file --output results/report.md
 """
@@ -31,7 +31,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
 
-# Windows cp949 환경에서 한글 + 특수문자 출력 깨짐 방지
+# Prevent garbled Hangul + special characters in Windows cp949 environments
 if hasattr(sys.stdout, "buffer"):
     sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", errors="replace")
 if hasattr(sys.stderr, "buffer"):
@@ -47,10 +47,10 @@ RESULTS_DIR.mkdir(exist_ok=True)
 
 
 # ---------------------------------------------------------------------------
-# 엔티티 타입 매핑 — Golden v1(10종) → Pipeline 3종
+# Entity type mapping — Golden v1 (10 types) → 3 Pipeline types
 # ---------------------------------------------------------------------------
-# Golden Dataset은 세부 타입을 사용하지만 파이프라인은 3종만 추출한다.
-# 이 매핑으로 Golden을 파이프라인 타입으로 그루핑해 fair comparison을 수행한다.
+# The Golden Dataset uses detailed types, but the pipeline extracts only 3.
+# This mapping groups Golden into pipeline types for a fair comparison.
 
 ENTITY_TYPE_MAP: dict[str, str] = {
     "technology":   "Technology",
@@ -65,7 +65,7 @@ ENTITY_TYPE_MAP: dict[str, str] = {
     "role":         "Concept",
     "organization": "Concept",
     "metric":       "Concept",
-    # 이미 파이프라인 타입으로 작성된 경우 그대로 통과
+    # Types already written as pipeline types pass through unchanged
     "Technology":   "Technology",
     "Pattern":      "Pattern",
     "Concept":      "Concept",
@@ -73,7 +73,7 @@ ENTITY_TYPE_MAP: dict[str, str] = {
 
 
 # ---------------------------------------------------------------------------
-# KPI 목표값 및 CI 게이트
+# KPI targets and CI gate
 # ---------------------------------------------------------------------------
 
 ACCURACY_TARGETS: dict[str, float] = {
@@ -86,23 +86,23 @@ ACCURACY_TARGETS: dict[str, float] = {
 
 AUTOMATION_TARGETS: dict[str, float] = {
     "completion_rate": 0.90,   # ≥ 90%
-    "error_rate":      0.05,   # ≤  5% (상한)
-    # hitl_rate는 CI Gate 제외 — KMS에서 HITL은 최소화 대상이 아니라 품질 안전망
-    # 낮은 hitl_rate가 좋은 것이 아니라, 문제 문서를 정확히 탐지하는 것이 목표
-    # → compute_hitl_quality_kpis()의 Recall / False Pass Rate로 측정
-    "hitl_rate":       0.15,   # 참고 지표만 (상한값 아님)
+    "error_rate":      0.05,   # ≤  5% (upper bound)
+    # hitl_rate is excluded from the CI Gate — in the KMS, HITL is a quality safety net, not something to minimize
+    # A low hitl_rate is not the goal; detecting problem documents accurately is
+    # → measured by Recall / False Pass Rate in compute_hitl_quality_kpis()
+    "hitl_rate":       0.15,   # Reference metric only (not an upper bound)
 }
 
-# HITL 품질 안전망 목표 (expected_hitl=True 항목이 있을 때만 활성화)
+# HITL quality safety net targets (active only when there are expected_hitl=True items)
 HITL_QUALITY_TARGETS: dict[str, float] = {
-    "hitl_recall":      0.80,  # 문제 문서 중 80% 이상 탐지
-    "false_pass_rate":  0.20,  # 문제 문서 중 20% 이하만 자동 통과
-    "hitl_precision":   0.50,  # HITL로 간 것 중 50% 이상 진짜 문제
+    "hitl_recall":      0.80,  # Detect at least 80% of problem documents
+    "false_pass_rate":  0.20,  # At most 20% of problem documents pass automatically
+    "hitl_precision":   0.50,  # At least 50% of those sent to HITL are real problems
 }
 
-# CI 게이트: (operator, threshold)
-# ">=" → 값이 threshold 이상이어야 PASS
-# "<=" → 값이 threshold 이하이어야 PASS (hitl_rate, error_rate)
+# CI gate: (operator, threshold)
+# ">=" → PASS when the value is at least threshold
+# "<=" → PASS when the value is at most threshold (hitl_rate, error_rate)
 CI_GATE: dict[str, tuple[str, float]] = {
     "completion_rate":        (">=", 0.80),
     "category_accuracy":      (">=", 0.85),
@@ -111,7 +111,7 @@ CI_GATE: dict[str, tuple[str, float]] = {
     "avg_quality_score":      (">=", 0.85),
 }
 
-# 성숙도 점수 가중치 (합 = 1.0)
+# Maturity score weights (sum = 1.0)
 MATURITY_WEIGHTS = {
     "automation": 0.40,
     "accuracy":   0.60,
@@ -119,7 +119,7 @@ MATURITY_WEIGHTS = {
 
 
 # ---------------------------------------------------------------------------
-# 데이터 모델
+# Data models
 # ---------------------------------------------------------------------------
 
 @dataclass
@@ -132,14 +132,14 @@ class GoldenEntry:
     expected_tags: list[str]
     expected_entities: dict[str, list[str]]
     note: str = ""
-    # HITL 품질 안전망 검증용: 이 문서가 반드시 hitl_pending으로 분기되어야 하면 True
+    # For checking the HITL quality safety net: True if this document must branch to hitl_pending
     expected_hitl: bool = False
     hitl_expected_stage: str = ""
     hitl_expected_reason: str = ""
 
     @property
     def expected_entities_mapped(self) -> dict[str, list[str]]:
-        """Golden 세부 타입을 파이프라인 3종으로 그루핑."""
+        """Group detailed Golden types into the 3 pipeline types."""
         mapped: dict[str, list[str]] = {}
         for raw_type, names in self.expected_entities.items():
             pipeline_type = ENTITY_TYPE_MAP.get(raw_type, "Concept")
@@ -197,21 +197,21 @@ class AccuracyResult:
 
 
 # ---------------------------------------------------------------------------
-# 텍스트 정규화 — 한영 동의어 별칭 포함
+# Text normalization — includes Korean-English synonym aliases
 # ---------------------------------------------------------------------------
 
-# 한국어 기술 용어 ↔ 영어 canonical 형태 양방향 매핑.
-# 한쪽 언어로 표현된 태그가 다른 언어의 동의어 태그와 매칭될 수 있도록 한다.
-# 규칙: 모든 키는 normalize_text base 처리(소문자+특수문자제거) 이후 값이어야 함.
+# Two-way mapping of Korean technical terms ↔ canonical English forms.
+# Lets a tag in one language match its synonym tag in the other.
+# Rule: every key must be the value after normalize_text base processing (lowercase + special characters removed).
 _KO_EN_SYNONYMS: dict[str, str] = {
-    # 기술 용어
+    # Technical terms
     "트랜스포머":       "transformer",
     "사전학습":         "pretraining",
     "자연어처리":       "nlp",
     "임베딩":           "embedding",
     "벡터db":           "vectordatabase",
     "벡터데이터베이스": "vectordatabase",
-    # pgVector / pgvector → vectordatabase (벡터DB golden과 매칭)
+    # pgVector / pgvector → vectordatabase (matches the 벡터DB golden)
     "pgvector":         "vectordatabase",
     "지식관리":         "knowledgemanagement",
     "아키텍처":         "architecture",
@@ -221,30 +221,30 @@ _KO_EN_SYNONYMS: dict[str, str] = {
     "리랭킹":           "reranking",
     "하이브리드검색":   "hybridsearch",
     "벡터검색":         "vectorsearch",
-    # AI Agent 관련 — 'AI Agent'가 짧은 'Agent'와 매칭
+    # AI Agent related — 'AI Agent' matches the shorter 'Agent'
     "aiagent":          "agent",
-    # 개인정보 축약 ↔ 전체
+    # Personal information: abbreviation ↔ full form
     "개인정보":         "개인정보보호",
-    # 회고 축약 ↔ 전체
+    # Retrospective: abbreviation ↔ full form
     "회고":             "프로젝트회고",
-    # 개발환경 변형 통일
+    # Unify development environment variants
     "개발환경":         "개발환경설정",
     "환경설정":         "개발환경설정",
-    # HNSW 인덱스 변형
+    # HNSW index variants
     "hnsw인덱스":       "hnsw",
-    # KMS / 지식관리시스템 변형
+    # KMS / knowledge management system variants
     "kms":              "knowledgemanagement",
     "지식관리시스템":   "knowledgemanagement",
-    # 그래프DB 계열
+    # Graph DB family
     "그래프db":         "graphdatabase",
     "그래프데이터베이스": "graphdatabase",
-    # HR / 인사 계열 — docx_02 취업규칙 태그 매칭
+    # HR / personnel family — matches docx_02 employment rules tags
     "hr":               "hrmanagement",
     "인사":             "hrmanagement",
     "인사정책":         "hrmanagement",
     "인사규정":         "hrmanagement",
     "인사관리":         "hrmanagement",
-    # 임금 / 급여 계열
+    # Wage / salary family
     "임금":             "salary",
     "급여":             "salary",
     "급여정책":         "salary",
@@ -252,36 +252,36 @@ _KO_EN_SYNONYMS: dict[str, str] = {
 
 
 def normalize_text(s: str) -> str:
-    """공백·특수문자 제거 + 소문자 변환 후 한영 동의어 별칭 적용."""
+    """Remove whitespace/special characters + lowercase, then apply Korean-English synonym aliases."""
     base = re.sub(r"[\s\-_\(\)（）·]+", "", s.lower())
     return _KO_EN_SYNONYMS.get(base, base)
 
 
 def _base_normalize(s: str) -> str:
-    """별칭 적용 없이 공백·특수문자 제거 + 소문자 변환만 수행."""
+    """Only remove whitespace/special characters + lowercase, without applying aliases."""
     return re.sub(r"[\s\-_\(\)（）·]+", "", s.lower())
 
 
 def _has_cjk(s: str) -> bool:
-    """문자열에 한국어·중국어·일본어 글자가 포함되어 있는지 확인."""
+    """Check whether the string contains Korean, Chinese or Japanese characters."""
     return any(
         "ᄀ" <= c <= "ᇿ"   # Hangul Jamo
         or "㄰" <= c <= "㆏"  # Hangul Compat Jamo
-        or "가" <= c <= "힣"  # Hangul Syllables (한국어 음절)
+        or "가" <= c <= "힣"  # Hangul Syllables (Korean syllables)
         or "一" <= c <= "鿿"  # CJK Unified Ideographs
         for c in s
     )
 
 
 def _terms_match(s1: str, s2: str) -> bool:
-    """두 태그/엔티티 이름이 의미상 일치하는지 판단.
+    """Determine whether two tag/entity names match in meaning.
 
-    1순위: normalize_text 이후 exact match (동의어 별칭 포함)
-    2순위: 별칭 적용 전 base 형태의 substring 포함 관계
-           — 파이프라인이 compound 태그("REST API")를 생성하고
-             golden이 atomic 태그("REST")를 사용하는 경우를 처리.
-           — 오탐 방지: ASCII는 3자 이상, CJK는 2자 이상에서만 적용
-             (한국어 2글자는 의미 밀도가 높아 "검색", "회고" 등 유효한 매칭 가능)
+    1st: exact match after normalize_text (including synonym aliases)
+    2nd: substring containment between base forms, before aliases are applied
+           — handles cases where the pipeline produces a compound tag ("REST API")
+             and golden uses an atomic tag ("REST").
+           — avoids false positives: applied only at 3+ characters for ASCII and 2+ for CJK
+             (2 Korean characters carry dense meaning, so valid matches such as "검색" and "회고" are possible)
     """
     if normalize_text(s1) == normalize_text(s2):
         return True
@@ -293,7 +293,7 @@ def _terms_match(s1: str, s2: str) -> bool:
 
 
 # ---------------------------------------------------------------------------
-# 매칭 로직
+# Matching logic
 # ---------------------------------------------------------------------------
 
 def match_title(expected: Optional[str], actual: Optional[str]) -> bool:
@@ -323,8 +323,8 @@ def compute_entity_metrics(
 ) -> tuple[float, float]:
     """
     Returns:
-        entity_name_recall   : 이름 기준 재현율 (타입 무관)
-        entity_partial_score : 이름+타입 일치 → 1.0 / 이름만 일치 → 0.5
+        entity_name_recall   : recall by name (regardless of type)
+        entity_partial_score : name+type match → 1.0 / name-only match → 0.5
     """
     all_expected = golden.all_expected_entity_names
     if not all_expected:
@@ -334,13 +334,13 @@ def compute_entity_metrics(
         n for names in result.entities.values() for n in names
     ]
 
-    # 이름 재현율 (타입 무관, substring 매칭 포함)
+    # Name recall (regardless of type, includes substring matches)
     matched = sum(
         1 for n in all_expected if any(_terms_match(n, a) for a in actual_names)
     )
     name_recall = matched / len(all_expected)
 
-    # Partial credit (타입 일치 보너스)
+    # Partial credit (bonus for type match)
     mapped = golden.expected_entities_mapped
     partial_total = 0.0
     for p_type, exp_names in mapped.items():
@@ -356,7 +356,7 @@ def compute_entity_metrics(
 
 
 # ---------------------------------------------------------------------------
-# 문서 단위 평가
+# Per-document evaluation
 # ---------------------------------------------------------------------------
 
 def evaluate_document(
@@ -383,7 +383,7 @@ def evaluate_document(
         },
     )
 
-    # stored 이외 (hitl_pending / error / not_found)는 Accuracy 계산 제외
+    # Anything other than stored (hitl_pending / error / not_found) is excluded from Accuracy
     if not result or result.status != "stored":
         base.skipped = True
         return base
@@ -402,11 +402,11 @@ def evaluate_document(
 
 
 # ---------------------------------------------------------------------------
-# KPI 계층 계산
+# Compute the KPI layers
 # ---------------------------------------------------------------------------
 
 def compute_automation_kpis(all_results: list[PipelineResult]) -> dict:
-    """L2B: 자동화율 KPI — 전체 문서 기준."""
+    """L2B: automation rate KPIs — based on all documents."""
     total = len(all_results)
     if not total:
         return {"error": "결과 없음"}
@@ -420,7 +420,7 @@ def compute_automation_kpis(all_results: list[PipelineResult]) -> dict:
     hitl    = by_status.get("hitl_pending", 0)
     error   = by_status.get("error", 0) + by_status.get("timeout", 0) + by_status.get("failed", 0)
 
-    # Stage별 HITL 분포를 추후 run_pipeline.py에서 hitl_stage 필드 추가 시 확장 가능
+    # Can be extended with the per-Stage HITL distribution once run_pipeline.py adds a hitl_stage field
     return {
         "total_documents":  total,
         "stored":           stored,
@@ -435,7 +435,7 @@ def compute_automation_kpis(all_results: list[PipelineResult]) -> dict:
 
 
 def compute_accuracy_kpis(eval_results: list[AccuracyResult]) -> dict:
-    """L2A: 메타데이터 정확도 KPI — stored 문서만."""
+    """L2A: metadata accuracy KPIs — stored documents only."""
     stored = [r for r in eval_results if not r.skipped]
     if not stored:
         return {"evaluated_documents": 0, "note": "stored 문서 없음 — Accuracy 계산 불가"}
@@ -459,7 +459,7 @@ def compute_accuracy_kpis(eval_results: list[AccuracyResult]) -> dict:
             "avg_entity_partial_score": _avg(r.entity_partial_score for r in has_golden),
         })
 
-    # 파일 유형별 정확도
+    # Accuracy by file type
     by_type: dict[str, list[AccuracyResult]] = {}
     for r in has_golden:
         by_type.setdefault(r.file_type, []).append(r)
@@ -479,7 +479,7 @@ def compute_accuracy_kpis(eval_results: list[AccuracyResult]) -> dict:
 
 
 def compute_reliability_kpis(all_results: list[PipelineResult]) -> dict:
-    """L2C: 안정성 KPI — 유형별 성공률 / 처리 시간."""
+    """L2C: reliability KPIs — success rate by type / processing time."""
     by_type: dict[str, list[PipelineResult]] = {}
     for r in all_results:
         by_type.setdefault(r.file_type, []).append(r)
@@ -509,10 +509,10 @@ def compute_reliability_kpis(all_results: list[PipelineResult]) -> dict:
 
 
 def compute_neo4j_kpis(all_results: list[PipelineResult]) -> dict:
-    """Neo4j 동기화율 proxy KPI — file mode 전용.
+    """Neo4j sync rate proxy KPI — file mode only.
 
-    stored 문서 중 entities dict가 비어 있지 않은 비율을 동기화율로 간주한다.
-    (실제 Neo4j DB 쿼리 없이 pipeline_output.json의 entities 필드 사용)
+    Treats the share of stored documents with a non-empty entities dict as the sync rate.
+    (Uses the entities field of pipeline_output.json without querying the real Neo4j DB)
     """
     stored = [r for r in all_results if r.status == "stored"]
     if not stored:
@@ -530,17 +530,17 @@ def compute_hitl_quality_kpis(
     golden_entries: list["GoldenEntry"],
     pipeline_results: dict[str, "PipelineResult"],
 ) -> dict:
-    """HITL 품질 안전망 KPI.
+    """HITL quality safety net KPIs.
 
-    KMS에서 HITL rate(발생률)는 최소화 목표가 아니다.
-    중요한 것은 '문제 문서를 얼마나 정확히 HITL로 보냈는가'다.
+    In the KMS, the HITL rate is not something to minimize.
+    What matters is how accurately problem documents were sent to HITL.
 
-    - hitl_precision   : HITL로 간 문서 중 실제 문제가 있었던 비율 (FP 방지)
-    - hitl_recall      : 문제가 있는 문서 중 HITL로 보낸 비율 (FN 방지)
-    - false_pass_rate  : 문제 있는 문서가 HITL 없이 저장된 비율 = 1 - Recall
-    - false_hitl_rate  : 정상 문서가 HITL로 간 비율
+    - hitl_precision   : share of documents sent to HITL that had a real problem (prevents FP)
+    - hitl_recall      : share of problem documents that were sent to HITL (prevents FN)
+    - false_pass_rate  : share of problem documents stored without HITL = 1 - Recall
+    - false_hitl_rate  : share of normal documents sent to HITL
 
-    golden_dataset에 expected_hitl=True 항목이 없으면 Recall/False Pass = None.
+    If golden_dataset has no expected_hitl=True items, Recall/False Pass = None.
     """
     expected_problem = [g for g in golden_entries if g.expected_hitl]
     expected_normal  = [g for g in golden_entries if not g.expected_hitl]
@@ -549,13 +549,13 @@ def compute_hitl_quality_kpis(
         r = pipeline_results.get(gid)
         return r is not None and r.status == "hitl_pending"
 
-    # TP: 문제 문서 → HITL (탐지 성공)
+    # TP: problem document → HITL (detected)
     tp = sum(1 for g in expected_problem if _is_hitl(g.id))
-    # FN: 문제 문서 → stored/stored_partial (탐지 실패 = False Pass)
+    # FN: problem document → stored/stored_partial (missed = False Pass)
     fn = len(expected_problem) - tp
-    # FP: 정상 문서 → HITL (과도한 HITL = False HITL)
+    # FP: normal document → HITL (excessive HITL = False HITL)
     fp = sum(1 for g in expected_normal if _is_hitl(g.id))
-    # TN: 정상 문서 → stored (정상 자동 처리)
+    # TN: normal document → stored (processed automatically as expected)
     tn = len(expected_normal) - fp
 
     total_hitl_triggered = tp + fp
@@ -593,12 +593,12 @@ def compute_hitl_quality_kpis(
 
 
 def compute_chunk_embedding_kpis(all_results: list[PipelineResult]) -> dict:
-    """pgVector 임베딩 적재율 proxy KPI — file mode 전용.
+    """pgVector embedding load rate proxy KPI — file mode only.
 
-    - stored 문서의 child_chunk_count / embedded_chunk_count 합산 비율
-    - embedded_chunk_count 없으면 stored 문서는 proxy: embedded = child_chunk_count
-    - child_chunk_count가 없거나 0인 문서는 집계 제외
-    - chunk 정보 자체가 없으면 rate = None (N/A)
+    - Ratio of summed child_chunk_count / embedded_chunk_count over stored documents
+    - Without embedded_chunk_count, stored documents use a proxy: embedded = child_chunk_count
+    - Documents with no child_chunk_count or 0 are excluded
+    - If there is no chunk information at all, rate = None (N/A)
     """
     stored = [r for r in all_results if r.status == "stored"]
     total_child = 0
@@ -611,7 +611,7 @@ def compute_chunk_embedding_kpis(all_results: list[PipelineResult]) -> dict:
         if r.embedded_chunk_count is not None:
             total_embedded += r.embedded_chunk_count
         else:
-            # proxy: stored 문서는 임베딩 성공으로 간주
+            # proxy: treat stored documents as embedded successfully
             total_embedded += r.child_chunk_count
 
     if total_child == 0:
@@ -625,7 +625,7 @@ def compute_chunk_embedding_kpis(all_results: list[PipelineResult]) -> dict:
 
 
 def compute_stage_latency_kpis(all_results: list[PipelineResult]) -> dict:
-    """Stage별 평균 latency (agent_traces execution_ms 기반)."""
+    """Average latency per Stage (based on agent_traces execution_ms)."""
     stage_agent_map = {
         "stage1": "DocumentParserAgent",
         "stage2": "MarkdownValidateAgent",
@@ -656,7 +656,7 @@ def compute_stage_latency_kpis(all_results: list[PipelineResult]) -> dict:
 
 
 def compute_chunk_compliance_kpis(all_results: list[PipelineResult]) -> dict:
-    """청크 사이즈 준수율 및 Parent-Child 연결 완전성."""
+    """Chunk size compliance rate and Parent-Child link integrity."""
     stored = [r for r in all_results if r.status in ("stored", "stored_partial")]
     if not stored:
         return {"note": "stored 문서 없음"}
@@ -683,7 +683,7 @@ def compute_chunk_compliance_kpis(all_results: list[PipelineResult]) -> dict:
 
 
 def compute_storage_sync_kpis(all_results: list[PipelineResult]) -> dict:
-    """GCS 스토리지 + Neo4j 동기화율 (실제 DB 플래그 기반)."""
+    """GCS storage + Neo4j sync rate (based on actual DB flags)."""
     stored = [r for r in all_results if r.status in ("stored", "stored_partial")]
     if not stored:
         return {"note": "stored 문서 없음"}
@@ -711,7 +711,7 @@ def compute_storage_sync_kpis(all_results: list[PipelineResult]) -> dict:
 
 
 def compute_quality_score_details(all_results: list[PipelineResult]) -> dict:
-    """parser_quality_score 및 metadata_score 집계."""
+    """Aggregate parser_quality_score and metadata_score."""
     stored = [r for r in all_results if r.status in ("stored", "stored_partial")]
 
     quality_vals = [r.quality_score for r in stored if r.quality_score is not None and r.quality_score > 0]
@@ -730,10 +730,10 @@ def compute_quality_score_details(all_results: list[PipelineResult]) -> dict:
 
 def compute_maturity_score(automation: dict, accuracy: dict) -> float:
     """
-    L1: 파이프라인 성숙도 점수 (0 ~ 100).
+    L1: pipeline maturity score (0 ~ 100).
 
     automation 40% : completion_rate
-    accuracy   60% : category + entity_name_recall + tags_f1 + quality 균등 평균
+    accuracy   60% : equal average of category + entity_name_recall + tags_f1 + quality
     """
     auto_score = automation.get("completion_rate", 0) * 100
 
@@ -770,7 +770,7 @@ def _evaluate_ci_gate(automation: dict, accuracy: dict) -> dict:
 
 
 # ---------------------------------------------------------------------------
-# 헬퍼
+# Helpers
 # ---------------------------------------------------------------------------
 
 def _avg(values) -> float:
@@ -779,7 +779,7 @@ def _avg(values) -> float:
 
 
 # ---------------------------------------------------------------------------
-# 데이터 로더
+# Data loaders
 # ---------------------------------------------------------------------------
 
 def load_golden_dataset() -> list[GoldenEntry]:
@@ -833,7 +833,7 @@ def load_results_from_file(results_path: Path) -> dict[str, PipelineResult]:
 
 
 # ---------------------------------------------------------------------------
-# 리포트 생성
+# Report generation
 # ---------------------------------------------------------------------------
 
 def render_markdown_report(
@@ -933,7 +933,7 @@ def render_markdown_report(
             pct = cnt / total * 100 if total else 0
             lines.append(f"- `{s}`: {cnt}개 ({pct:.0f}%)")
 
-    # HITL 품질 안전망
+    # HITL quality safety net
     if hitl_quality is not None:
         problem_n = hitl_quality.get("problem_doc_count", 0)
         lines += ["", "---", "", "## HITL 품질 안전망 (잘못된 지식 저장 방지)", ""]
@@ -993,7 +993,7 @@ def render_markdown_report(
             f"평균 {timing['avg_ms']}ms / 최대 {timing['max_ms']}ms / 최소 {timing['min_ms']}ms",
         ]
 
-    # 문서별 상세
+    # Details per document
     lines += [
         "", "---", "",
         "## 문서별 상세 결과",
@@ -1016,7 +1016,7 @@ def render_markdown_report(
             f"| {t_icon} | {c_icon} | {tags_f1} | {entity_recall} | {quality} |"
         )
 
-    # 오류 분석 (stored 중 미달 항목)
+    # Error analysis (stored items below target)
     failures = [
         r for r in eval_results
         if not r.skipped and (not r.title_match or not r.category_match or r.tags_f1 < 0.4)
@@ -1053,7 +1053,7 @@ def render_markdown_report(
         lines.append("")
 
     output_path.write_text("\n".join(lines), encoding="utf-8")
-    logger.info("보고서 저장: %s", output_path)
+    logger.info("Report saved: %s", output_path)
 
 
 def save_json_report(
@@ -1069,7 +1069,7 @@ def save_json_report(
     storage_sync: dict | None = None,
     quality_details: dict | None = None,
 ) -> dict:
-    """CI/CD 연동용 구조화 JSON 리포트. 저장 후 report dict 반환."""
+    """Structured JSON report for CI/CD integration. Saves it, then returns the report dict."""
     import datetime
     report = {
         "timestamp":               datetime.datetime.now().isoformat(),
@@ -1085,12 +1085,12 @@ def save_json_report(
         "quality_score_details":   quality_details or {},
     }
     output_path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
-    logger.info("JSON 리포트 저장: %s", output_path)
+    logger.info("JSON report saved: %s", output_path)
     return report
 
 
 # ---------------------------------------------------------------------------
-# 콘솔 출력
+# Console output
 # ---------------------------------------------------------------------------
 
 def generate_eval_summary_for_ppt(
@@ -1106,7 +1106,7 @@ def generate_eval_summary_for_ppt(
     quality_details: dict | None = None,
     output_path: "Path | None" = None,
 ) -> str:
-    """발표용 성능평가 요약 Markdown 생성."""
+    """Generate a Markdown performance summary for presentations."""
     import datetime
     now = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
     total = automation.get("total_documents", 0)
@@ -1248,23 +1248,23 @@ def generate_eval_summary_for_ppt(
     text = "\n".join(lines)
     if output_path is not None:
         output_path.write_text(text, encoding="utf-8")
-        logger.info("발표용 요약 저장: %s", output_path)
+        logger.info("Presentation summary saved: %s", output_path)
     return text
 
 
 def save_baseline_metrics(report: dict, output_path: "Path") -> None:
-    """baseline_metrics.json: 최초 기준선 저장 (이미 있으면 덮어쓰지 않음)."""
+    """baseline_metrics.json: save the first baseline (never overwritten if it exists)."""
     if output_path.exists():
-        logger.info("baseline_metrics.json 이미 존재 — 유지: %s", output_path)
+        logger.info("baseline_metrics.json already exists — kept: %s", output_path)
         return
     output_path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
-    logger.info("baseline_metrics.json 저장: %s", output_path)
+    logger.info("baseline_metrics.json saved: %s", output_path)
 
 
 def save_improved_metrics(report: dict, output_path: "Path") -> None:
-    """improved_metrics.json: 최신 실행 결과 저장 (항상 덮어씀)."""
+    """improved_metrics.json: save the latest run (always overwritten)."""
     output_path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
-    logger.info("improved_metrics.json 저장: %s", output_path)
+    logger.info("improved_metrics.json saved: %s", output_path)
 
 
 def print_summary(
@@ -1284,34 +1284,34 @@ def print_summary(
     evaluated = accuracy.get("evaluated_documents", 0)
 
     print(f"\n{'='*54}")
-    print(f"  KMS 파이프라인 성숙도 점수: {maturity_score:5.1f} / 100")
+    print(f"  KMS pipeline maturity score: {maturity_score:5.1f} / 100")
     print(f"{'='*54}")
-    print(f"\n[L2A Accuracy]  stored {evaluated}개 / 전체 {total}개 기준")
+    print(f"\n[L2A Accuracy]  based on {evaluated} stored / {total} total")
     for key, target in ACCURACY_TARGETS.items():
         val = accuracy.get(key)
         if val is None:
             print(f"  [ ] {key}: N/A")
             continue
         icon = "[OK]" if val >= target else "[!!]"
-        print(f"  {icon} {key}: {val:.3f}  (목표 {target:.2f})")
+        print(f"  {icon} {key}: {val:.3f}  (target {target:.2f})")
 
-    print(f"\n[L2B Automation]  전체 {total}개 기준")
+    print(f"\n[L2B Automation]  based on {total} total")
     comp_val = automation.get("completion_rate", 0)
     comp_ok = comp_val >= AUTOMATION_TARGETS["completion_rate"]
-    print(f"  {'[OK]' if comp_ok else '[!!]'} 완료율: {comp_val:.1%}  (목표 ≥{AUTOMATION_TARGETS['completion_rate']:.0%})")
+    print(f"  {'[OK]' if comp_ok else '[!!]'} Completion rate: {comp_val:.1%}  (target ≥{AUTOMATION_TARGETS['completion_rate']:.0%})")
     err_val = automation.get("error_rate", 0)
     err_ok = err_val <= AUTOMATION_TARGETS["error_rate"]
-    print(f"  {'[OK]' if err_ok else '[!!]'} 오류율: {err_val:.1%}  (목표 ≤{AUTOMATION_TARGETS['error_rate']:.0%})")
-    # HITL rate는 참고 지표 — 낮다고 좋은 게 아님
+    print(f"  {'[OK]' if err_ok else '[!!]'} Error rate: {err_val:.1%}  (target ≤{AUTOMATION_TARGETS['error_rate']:.0%})")
+    # HITL rate is a reference metric — lower is not better
     hitl_rate = automation.get("hitl_rate", 0)
-    print(f"  [참고] HITL 발생률: {hitl_rate:.1%}  (최소화 목표 아님 — 아래 품질 안전망 지표 참조)")
+    print(f"  [Note] HITL rate: {hitl_rate:.1%}  (not meant to be minimized — see the quality safety net metrics below)")
 
-    # HITL 품질 안전망 지표 (KMS 핵심)
+    # HITL quality safety net metrics (core to the KMS)
     if hitl_quality:
         problem_n = hitl_quality.get("problem_doc_count", 0)
-        print(f"\n[HITL 품질 안전망]  문제 문서 {problem_n}개 기준")
+        print(f"\n[HITL quality safety net]  based on {problem_n} problem documents")
         if problem_n == 0:
-            print("  [ ] expected_hitl=True 항목 없음 — golden_dataset에 HITL 검증 문서 추가 후 측정 가능")
+            print("  [ ] no expected_hitl=True entries — can be measured after adding HITL check documents to golden_dataset")
         else:
             recall     = hitl_quality.get("hitl_recall")
             false_pass = hitl_quality.get("false_pass_rate")
@@ -1320,32 +1320,32 @@ def print_summary(
 
             if recall is not None:
                 ok = recall >= HITL_QUALITY_TARGETS["hitl_recall"]
-                print(f"  {'[OK]' if ok else '[!!]'} HITL Recall (탐지율): {recall:.1%}  (목표 ≥{HITL_QUALITY_TARGETS['hitl_recall']:.0%})")
+                print(f"  {'[OK]' if ok else '[!!]'} HITL Recall (detection rate): {recall:.1%}  (target ≥{HITL_QUALITY_TARGETS['hitl_recall']:.0%})")
             if false_pass is not None:
                 ok = false_pass <= HITL_QUALITY_TARGETS["false_pass_rate"]
-                print(f"  {'[OK]' if ok else '[!!]'} False Pass Rate (놓친 문제): {false_pass:.1%}  (목표 ≤{HITL_QUALITY_TARGETS['false_pass_rate']:.0%})")
+                print(f"  {'[OK]' if ok else '[!!]'} False Pass Rate (missed problems): {false_pass:.1%}  (target ≤{HITL_QUALITY_TARGETS['false_pass_rate']:.0%})")
             if precision is not None:
                 ok = precision >= HITL_QUALITY_TARGETS["hitl_precision"]
-                print(f"  {'[OK]' if ok else '[!!]'} HITL Precision (정확도): {precision:.1%}  (목표 ≥{HITL_QUALITY_TARGETS['hitl_precision']:.0%})")
+                print(f"  {'[OK]' if ok else '[!!]'} HITL Precision: {precision:.1%}  (target ≥{HITL_QUALITY_TARGETS['hitl_precision']:.0%})")
             if false_hitl is not None:
-                print(f"  [참고] False HITL Rate (과도한 HITL): {false_hitl:.1%}")
+                print(f"  [Note] False HITL Rate (excessive HITL): {false_hitl:.1%}")
             tp, fp, fn = hitl_quality.get("tp", 0), hitl_quality.get("fp", 0), hitl_quality.get("fn", 0)
-            print(f"  [상세] TP={tp} FP={fp} FN={fn} (FN=놓친 문제 문서)")
+            print(f"  [Detail] TP={tp} FP={fp} FN={fn} (FN=missed problem documents)")
 
     neo4j_rate = neo4j.get("neo4j_synced_rate", 0.0)
     neo4j_icon = "[OK]" if neo4j_rate >= 0.80 else "[!!]"
-    print(f"\n[Neo4j]  stored {neo4j.get('stored_count', 0)}개 기준 (proxy: entities 비어있지 않음)")
-    print(f"  {neo4j_icon} neo4j_synced_rate: {neo4j_rate:.1%}  (목표 ≥80%)")
+    print(f"\n[Neo4j]  based on {neo4j.get('stored_count', 0)} stored (proxy: entities not empty)")
+    print(f"  {neo4j_icon} neo4j_synced_rate: {neo4j_rate:.1%}  (target ≥80%)")
 
     emb_rate = chunk_emb.get("chunk_embedding_rate")
     if emb_rate is None:
-        print(f"\n[pgVector]  child_chunk_count 정보 없음 - N/A (Phase 3 재실행 후 확인)")
+        print(f"\n[pgVector]  no child_chunk_count data - N/A (check after the Phase 3 rerun)")
     else:
         emb_icon = "[OK]" if emb_rate >= 0.90 else "[!!]"
-        print(f"\n[pgVector]  child {chunk_emb.get('total_child_chunks', 0)}개 기준 (proxy: stored=embedded)")
-        print(f"  {emb_icon} chunk_embedding_rate: {emb_rate:.1%}  (목표 ≥90%)")
+        print(f"\n[pgVector]  based on {chunk_emb.get('total_child_chunks', 0)} child chunks (proxy: stored=embedded)")
+        print(f"  {emb_icon} chunk_embedding_rate: {emb_rate:.1%}  (target ≥90%)")
 
-    # Stage별 Latency
+    # Latency per Stage
     if stage_latency:
         print(f"\n[Stage Latency]")
         label_map = {
@@ -1358,48 +1358,48 @@ def print_summary(
             avg = v.get("avg_ms")
             n = v.get("n", 0)
             if avg is None:
-                print(f"  [ ] {label_map.get(k, k)}: 미측정 (n={n})")
+                print(f"  [ ] {label_map.get(k, k)}: not measured (n={n})")
             else:
-                print(f"  [OK] {label_map.get(k, k)}: 평균 {avg:,}ms  (n={n}, max={v.get('max_ms', 0):,}ms)")
+                print(f"  [OK] {label_map.get(k, k)}: average {avg:,}ms  (n={n}, max={v.get('max_ms', 0):,}ms)")
 
-    # Chunk 준수율
+    # Chunk compliance rate
     if chunk_compliance:
         comp = chunk_compliance.get("chunk_size_compliance_rate")
         integ = chunk_compliance.get("parent_child_integrity_rate")
-        print(f"\n[Chunk Quality]  stored {chunk_compliance.get('evaluated_documents', 0)}개 기준")
+        print(f"\n[Chunk Quality]  based on {chunk_compliance.get('evaluated_documents', 0)} stored")
         if comp is None:
-            print("  [ ] chunk_size_compliance_rate: 미측정 (파이프라인 재실행 필요)")
+            print("  [ ] chunk_size_compliance_rate: not measured (pipeline rerun required)")
         else:
             icon = "[OK]" if comp >= 0.95 else "[!!]"
-            print(f"  {icon} chunk_size_compliance_rate (100-1500 토큰): {comp:.1%}")
+            print(f"  {icon} chunk_size_compliance_rate (100-1500 tokens): {comp:.1%}")
         if integ is None:
-            print("  [ ] parent_child_integrity_rate: 미측정")
+            print("  [ ] parent_child_integrity_rate: not measured")
         else:
             icon = "[OK]" if integ >= 0.95 else "[!!]"
             print(f"  {icon} parent_child_integrity_rate: {integ:.1%}")
 
-    # Storage Sync (실제 DB 플래그)
+    # Storage Sync (actual DB flags)
     if storage_sync:
         n4j = storage_sync.get("neo4j_synced_rate")
         gcs = storage_sync.get("storage_synced_rate")
         src = storage_sync.get("source", "unavailable")
         print(f"\n[Storage Sync]  ({src})")
         if n4j is None:
-            print("  [ ] neo4j_synced_rate: 미측정 (파이프라인 재실행 필요)")
+            print("  [ ] neo4j_synced_rate: not measured (pipeline rerun required)")
         else:
-            print(f"  {'[OK]' if n4j >= 0.80 else '[!!]'} neo4j_synced_rate: {n4j:.1%}  (목표 ≥80%)")
+            print(f"  {'[OK]' if n4j >= 0.80 else '[!!]'} neo4j_synced_rate: {n4j:.1%}  (target ≥80%)")
         if gcs is None:
-            print("  [ ] storage_synced_rate (GCS): 미측정")
+            print("  [ ] storage_synced_rate (GCS): not measured")
         else:
-            print(f"  {'[OK]' if gcs >= 0.90 else '[!!]'} storage_synced_rate (GCS): {gcs:.1%}  (목표 ≥90%)")
+            print(f"  {'[OK]' if gcs >= 0.90 else '[!!]'} storage_synced_rate (GCS): {gcs:.1%}  (target ≥90%)")
 
-    # Quality Score 상세
+    # Quality Score details
     if quality_details:
         pq = quality_details.get("avg_parser_quality_score")
         ms = quality_details.get("avg_metadata_score")
         print(f"\n[Quality Scores]")
-        print(f"  parser_quality_score: {pq:.3f}" if pq else "  parser_quality_score: 미측정")
-        print(f"  metadata_score (Stage5b): {ms:.3f}" if ms else "  metadata_score: 미측정")
+        print(f"  parser_quality_score: {pq:.3f}" if pq else "  parser_quality_score: not measured")
+        print(f"  metadata_score (Stage5b): {ms:.3f}" if ms else "  metadata_score: not measured")
 
     print(f"\n[CI Gate]  {ci_result['overall']}")
     for key, v in ci_result["details"].items():
@@ -1410,12 +1410,12 @@ def print_summary(
         else:
             icon = "[!!]"
         val_str = f"{v['value']:.3f}" if v["value"] is not None else "N/A"
-        print(f"  {icon} {key}: {val_str}  (임계값 {v['threshold']:.2f})")
+        print(f"  {icon} {key}: {val_str}  (threshold {v['threshold']:.2f})")
     print()
 
 
 # ---------------------------------------------------------------------------
-# 메인
+# Main
 # ---------------------------------------------------------------------------
 
 def main() -> None:
@@ -1431,15 +1431,15 @@ def main() -> None:
     golden_entries = load_golden_dataset()
     if args.doc_id:
         golden_entries = [g for g in golden_entries if g.id in args.doc_id]
-        logger.info("필터링된 문서: %s", [g.id for g in golden_entries])
+        logger.info("Filtered documents: %s", [g.id for g in golden_entries])
 
     evaluable = [g for g in golden_entries if g.expected_title is not None or g.expected_tags]
     skip_count = len(golden_entries) - len(evaluable)
     if skip_count:
-        logger.info("%d개 문서는 golden 미완성 — 스킵", skip_count)
+        logger.info("%d documents have incomplete golden data — skipped", skip_count)
 
     if not args.results.exists():
-        logger.error("결과 파일 없음: %s", args.results)
+        logger.error("Result file not found: %s", args.results)
         sys.exit(1)
 
     pipeline_results = load_results_from_file(args.results)
@@ -1450,7 +1450,7 @@ def main() -> None:
         for g in evaluable
     ]
 
-    # KPI 계산
+    # Compute KPIs
     automation       = compute_automation_kpis(all_results)
     accuracy         = compute_accuracy_kpis(eval_results)
     reliability      = compute_reliability_kpis(all_results)
@@ -1464,20 +1464,20 @@ def main() -> None:
     maturity         = compute_maturity_score(automation, accuracy)
     ci_result        = _evaluate_ci_gate(automation, accuracy)
 
-    # 콘솔 출력
+    # Console output
     print_summary(
         automation, accuracy, neo4j, chunk_emb, maturity, ci_result,
         hitl_quality, stage_latency, chunk_compliance, storage_sync, quality_details,
     )
 
-    # 리포트 생성
+    # Report generation
     render_markdown_report(eval_results, automation, accuracy, reliability, maturity, args.output, hitl_quality)
     report = save_json_report(
         automation, accuracy, reliability, maturity, ci_result, args.json_output,
         hitl_quality, stage_latency, chunk_compliance, storage_sync, quality_details,
     )
 
-    # 추가 출력 파일
+    # Additional output files
     generate_eval_summary_for_ppt(
         automation, accuracy, reliability, maturity, ci_result,
         hitl_quality, stage_latency, chunk_compliance, storage_sync, quality_details,
@@ -1488,7 +1488,7 @@ def main() -> None:
 
     if ci_result["overall"] == "FAIL":
         failed = [k for k, v in ci_result["details"].items() if v["status"] == "FAIL"]
-        logger.warning("CI 게이트 실패: %s", failed)
+        logger.warning("CI gate failed: %s", failed)
         sys.exit(1)
 
 

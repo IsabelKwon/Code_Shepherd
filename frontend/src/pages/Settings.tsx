@@ -1,5 +1,5 @@
 /**
- * 설정 화면 — 사용자 정보, 로그아웃.
+ * Settings page — user info, logout.
  */
 
 import { useNavigate } from "react-router-dom";
@@ -17,13 +17,13 @@ export default function Settings() {
 
   return (
     <div className="max-w-2xl mx-auto px-6 py-8">
-      <h1 className="text-2xl font-semibold text-notion-text mb-6">설정</h1>
+      <h1 className="text-2xl font-semibold text-notion-text mb-6">Settings</h1>
 
-      {/* 프로필 섹션 */}
+      {/* Profile section */}
       <div className="bg-white border border-notion-border rounded-lg mb-4">
         <div className="flex items-center gap-2 px-4 py-3 border-b border-notion-border">
           <User size={16} className="text-notion-text-secondary" />
-          <h2 className="text-sm font-medium text-notion-text">내 프로필</h2>
+          <h2 className="text-sm font-medium text-notion-text">My Profile</h2>
         </div>
         <div className="px-4 py-4 flex items-center gap-4">
           {user?.avatar_url ? (
@@ -44,7 +44,7 @@ export default function Settings() {
         </div>
       </div>
 
-      {/* 로그아웃 */}
+      {/* Log out */}
       <div className="bg-white border border-notion-border rounded-lg">
         <div className="px-4 py-4">
           <button
@@ -53,7 +53,7 @@ export default function Settings() {
             className="flex items-center gap-2 px-4 py-2 rounded bg-red-50 text-red-600 hover:bg-red-100 transition-colors text-sm font-medium"
           >
             <LogOut size={16} />
-            로그아웃
+            Log out
           </button>
         </div>
       </div>

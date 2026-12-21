@@ -1,10 +1,10 @@
 -- =============================================================================
--- schema.sql — PostgreSQL 마스터 테이블 통합 DDL (v4. 3-Factor Metric Sync)
--- 멱등성: IF NOT EXISTS — 중복 실행 완전 안전 (마이그레이션 및 세부 지표 수집 보완)
+-- schema.sql — combined DDL for the PostgreSQL master tables (v4. 3-Factor Metric Sync)
+-- Idempotency: IF NOT EXISTS — fully safe to run repeatedly (with migrations and detailed metric collection)
 -- =============================================================================
 CREATE EXTENSION IF NOT EXISTS vector;
 
--- ── 1. 도메인 레지스트리 (파이프라인 DOMAIN_PENDING 인터락 기준)
+-- ── 1. Domain registry (basis for the pipeline DOMAIN_PENDING interlock)
 CREATE TABLE IF NOT EXISTS domain_registry (
     id           UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     name         TEXT NOT NULL UNIQUE,
@@ -16,22 +16,22 @@ CREATE TABLE IF NOT EXISTS domain_registry (
     created_by   TEXT NOT NULL DEFAULT 'system'
 );
 
--- ── 2.0 영속 볼륨 마이그레이션: documents → knowledge_documents 리네이밍 (멱등)
+-- ── 2.0 Persistent volume migration: rename documents → knowledge_documents (idempotent)
 ALTER TABLE IF EXISTS documents RENAME TO knowledge_documents;
 
--- ── 2. 출처 문서 마스터 테이블
+-- ── 2. Source document master table
 CREATE TABLE IF NOT EXISTS knowledge_documents (
     doc_id            TEXT PRIMARY KEY,
     source_prefix     TEXT NOT NULL,
     original_url      TEXT NOT NULL,
     content_hash      CHAR(8) NOT NULL,
     etag              TEXT,
-    doc_lang          TEXT, -- 문서 원문 언어
-    lang              TEXT, -- 프로그램언어
-    framework         TEXT, -- 프레임워크
-    version           TEXT, -- 프레임워크 버전
-    infer_confidence  FLOAT,                              -- 메타 추론 신뢰도 지표
-    is_deprecated     BOOLEAN NOT NULL DEFAULT false,     -- 문서 소프트 딜리트 플래그
+    doc_lang          TEXT, -- original language of the document
+    lang              TEXT, -- programming language
+    framework         TEXT, -- framework
+    version           TEXT, -- framework version
+    infer_confidence  FLOAT,                              -- confidence of the metadata inference
+    is_deprecated     BOOLEAN NOT NULL DEFAULT false,     -- document soft delete flag
     state             TEXT NOT NULL DEFAULT 'PENDING',
     created_at        TIMESTAMPTZ DEFAULT now(),
     updated_at        TIMESTAMPTZ,
@@ -39,11 +39,11 @@ CREATE TABLE IF NOT EXISTS knowledge_documents (
         CHECK (state IN ('PENDING','CRAWLING','EXTRACTING','EXTRACTED','COMMITTED','FAILED'))
 );
 
--- ── 2.1 영속 볼륨 마이그레이션: 기존 knowledge_documents 테이블에 신규 컬럼 보강
+-- ── 2.1 Persistent volume migration: add new columns to the existing knowledge_documents table
 ALTER TABLE knowledge_documents ADD COLUMN IF NOT EXISTS etag     TEXT;
 ALTER TABLE knowledge_documents ADD COLUMN IF NOT EXISTS doc_lang TEXT;
 
--- ── 3. 개념 마스터 테이블 (하이브리드 벡터 통합 스펙 보전)
+-- ── 3. Concept master table (keeps the hybrid vector spec)
 CREATE TABLE IF NOT EXISTS concepts (
     id             UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     concept_name   TEXT NOT NULL UNIQUE,
@@ -51,20 +51,20 @@ CREATE TABLE IF NOT EXISTS concepts (
     domains        TEXT[] NOT NULL,
     concept_type   TEXT,
     cwe_id         TEXT,
-    owasp_id       TEXT,                               -- owasp_category 수렴 통일 명세 반영
+    owasp_id       TEXT,                               -- unified spec that owasp_category converged on
     severity       TEXT,
     description_ko TEXT,
-    root_cause     TEXT,                               -- 취약점/결함 발생 근본 원인 문자열
-    is_deprecated  BOOLEAN NOT NULL DEFAULT false,     -- 개념 소프트 딜리트 플래그
+    root_cause     TEXT,                               -- root cause of the weakness/defect
+    is_deprecated  BOOLEAN NOT NULL DEFAULT false,     -- concept soft delete flag
     aliases        TEXT[] NOT NULL DEFAULT '{}',
-    name_vector    vector(1024),                        -- 이름+동의어 융합형 3-Factor 매칭 벡터
-    desc_vector    vector(1024),                        -- 요약 설명문 문맥 인지용 시맨틱 벡터
+    name_vector    vector(1024),                        -- 3-Factor matching vector combining name + synonyms
+    desc_vector    vector(1024),                        -- semantic vector of the summary description
     created_at     TIMESTAMPTZ DEFAULT now(),
     updated_at     TIMESTAMPTZ
 );
 
--- ── 4. 스테이징 테이블 (DRAFT ➔ APPROVED ➔ COMMITTED)
--- 🎯 3-Factor 유사도 역추적 인프라를 위한 세부 점수 지표 컬럼 원자적 편입
+-- ── 4. Staging table (DRAFT ➔ APPROVED ➔ COMMITTED)
+-- 🎯 Detailed score columns for tracing back the 3-Factor similarity
 CREATE TABLE IF NOT EXISTS staging_concepts (
     id                  UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     session_id          UUID NULL,
@@ -73,25 +73,25 @@ CREATE TABLE IF NOT EXISTS staging_concepts (
     state               TEXT NOT NULL DEFAULT 'DRAFT',
     known_domains       TEXT[] DEFAULT '{}',
     unknown_domains     TEXT[] DEFAULT '{}',
-    infer_action        TEXT,                          -- 사전 계산된 액션 (MERGE/RELATED_TO/NEW)
-    infer_confidence    FLOAT DEFAULT 0.0,             -- 3-Factor 최종 결합 하이브리드 스코어 (Confidence)
-    target_concept_name TEXT,                          -- MERGE/RELATED_TO 대상 마스터 개념명
-    score_jaro_winkler  FLOAT DEFAULT 0.0,             -- 1) 어휘 구조 일치도 점수 (40%)
-    score_name_vector   FLOAT DEFAULT 0.0,             -- 2) 키워드 융합 문맥 벡터 점수 (30%)
-    score_desc_vector   FLOAT DEFAULT 0.0,             -- 3) 요약 설명 코사인 유사도 점수 (30%)
+    infer_action        TEXT,                          -- precomputed action (MERGE/RELATED_TO/NEW)
+    infer_confidence    FLOAT DEFAULT 0.0,             -- final combined 3-Factor hybrid score (Confidence)
+    target_concept_name TEXT,                          -- master concept name targeted by MERGE/RELATED_TO
+    score_jaro_winkler  FLOAT DEFAULT 0.0,             -- 1) lexical structure match score (40%)
+    score_name_vector   FLOAT DEFAULT 0.0,             -- 2) combined keyword context vector score (30%)
+    score_desc_vector   FLOAT DEFAULT 0.0,             -- 3) summary description cosine similarity score (30%)
     reviewed_at         TIMESTAMPTZ,
     committed_at        TIMESTAMPTZ,
     created_at          TIMESTAMPTZ DEFAULT now()
 );
 SET maintenance_work_mem = '512MB';
--- ── 5. 파이프라인 실행 로그 (단일 채널 SSE 스트림 롤링 연동 기둥)
+-- ── 5. Pipeline run log (feeds the single-channel SSE stream)
 CREATE TABLE IF NOT EXISTS pipeline_logs (
     id         UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     doc_id     TEXT REFERENCES knowledge_documents(doc_id) ON DELETE SET NULL,
-    session_id UUID NOT NULL,                          -- 태스크 세션 식별 고유키
-    agent      TEXT NOT NULL,                          -- 이벤트를 유발한 에이전트명
-    level      TEXT NOT NULL DEFAULT 'INFO',           -- 로그 레벨
-    message    TEXT,                                   -- 실시간 상태 롤링 subText 메시지
+    session_id UUID NOT NULL,                          -- unique key identifying the task session
+    agent      TEXT NOT NULL,                          -- name of the agent that raised the event
+    level      TEXT NOT NULL DEFAULT 'INFO',           -- log level
+    message    TEXT,                                   -- live status subText message
     etag              TEXT,
     description              TEXT,
     created_at TIMESTAMPTZ DEFAULT now()
@@ -105,7 +105,7 @@ CREATE INDEX IF NOT EXISTS idx_concepts_desc_vector_hnsw
 ON concepts USING hnsw (desc_vector vector_cosine_ops)
 WITH (m = 24, ef_construction = 100);
 
--- ── 초기 도메인 레지스트리 시드
+-- ── Initial domain registry seed
 INSERT INTO domain_registry (name, label_ko, description, color_hex) VALUES
     ('security',    '보안',    '보안 취약점 및 방어 메커니즘', '#ef4444'),
     ('performance', '성능',    '성능 안티패턴 및 최적화 기법', '#3b82f6')
@@ -113,13 +113,13 @@ ON CONFLICT (name) DO NOTHING;
 
 CREATE TABLE IF NOT EXISTS framework_metadata (
     framework        TEXT PRIMARY KEY,              -- 'NestJS', 'Kubernetes', 'Docker' (Canonical Key)
-    url_patterns     TEXT[] NOT NULL,               -- 🎯 [★추가] 정규식 매칭용 문자열 배열
-    supported_langs  TEXT[] NOT NULL,               -- ['typescript', 'javascript'] 다중 언어 배열
-    default_lang     TEXT NOT NULL,                 -- 우선순위 Fallback 기본 언어
+    url_patterns     TEXT[] NOT NULL,               -- 🎯 [★ added] array of strings for regex matching
+    supported_langs  TEXT[] NOT NULL,               -- ['typescript', 'javascript'] array of languages
+    default_lang     TEXT NOT NULL,                 -- default language used as the fallback
     created_at       TIMESTAMPTZ DEFAULT now()
 );
 
--- ── 🎯 웹 프레임워크 및 클라우드 인프라 정규식 대통합 시드 적재
+-- ── 🎯 Seed of regexes for web frameworks and cloud infrastructure
 INSERT INTO framework_metadata (framework, url_patterns, supported_langs, default_lang) VALUES
 ('NestJS',      ARRAY['nestjs\.com', 'docs\.nestjs\.com'],             ARRAY['typescript', 'javascript'], 'typescript'),
 ('Express',     ARRAY['expressjs\.com'],                               ARRAY['javascript', 'typescript'], 'javascript'),
@@ -138,25 +138,25 @@ SET url_patterns = EXCLUDED.url_patterns,
     default_lang = EXCLUDED.default_lang;
 
 -- =============================================================================
--- ── 마이그레이션 보완 (멱등 — 기존 볼륨에 재실행해도 안전)
+-- ── Migration additions (idempotent — safe to re-run on an existing volume)
 -- =============================================================================
 
--- knowledge_documents: session_id 추가 (prd §1.3 SSE /api/pipeline/stream/{session_id})
+-- knowledge_documents: add session_id (prd §1.3 SSE /api/pipeline/stream/{session_id})
 ALTER TABLE knowledge_documents ADD COLUMN IF NOT EXISTS session_id TEXT NULL DEFAULT '';
 CREATE INDEX IF NOT EXISTS idx_knowledge_document_session
     ON knowledge_documents (session_id);
 
--- staging_concepts: session_id 인덱스 (FAILED 클린업 멱등성 — prd ★ 버그 방지)
+-- staging_concepts: session_id index (idempotent FAILED cleanup — prd ★ bug prevention)
 CREATE INDEX IF NOT EXISTS idx_staging_concepts_session
     ON staging_concepts (session_id);
 
--- staging_concepts: HITL 동시성 — APPROVED 행 직렬 처리용 partial index
--- (SELECT FOR UPDATE SKIP LOCKED 사용 시 이중 커밋 방지, prd ★)
+-- staging_concepts: HITL concurrency — partial index for processing APPROVED rows serially
+-- (prevents double commits when using SELECT FOR UPDATE SKIP LOCKED, prd ★)
 CREATE INDEX IF NOT EXISTS idx_staging_concepts_approved
     ON staging_concepts (id)
     WHERE state = 'APPROVED';
 
--- staging_concepts: state / infer_action CHECK 제약 (idempotent DO-block)
+-- staging_concepts: state / infer_action CHECK constraints (idempotent DO-block)
 DO $$
 BEGIN
     IF NOT EXISTS (
@@ -180,12 +180,12 @@ BEGIN
     END IF;
 END $$;
 
--- pipeline_logs: session_id 인덱스 (SSE 스트림 롤링 조회용)
+-- pipeline_logs: session_id index (for reading the SSE stream)
 CREATE INDEX IF NOT EXISTS idx_pipeline_logs_session
     ON pipeline_logs (session_id);
 
--- ★ 보정점 리마인더 (score_metrics 0.0 버그 — schema.md ★)
--- score_* 컬럼 기본값 0.0 = "아직 산출 안 됨".
--- hybrid_resolver._resolve()에서 반드시 {jaro, name_vec, desc_vec} dict를 채워 기록.
--- 3-Factor 점수가 모두 0.0인 채로 state=APPROVED 전이 금지.
--- (approver 서비스에서 SUM(score_*) > 0 검증 추가 필요)
+-- ★ Correction reminder (score_metrics 0.0 bug — schema.md ★)
+-- A default of 0.0 in the score_* columns means "not calculated yet".
+-- hybrid_resolver._resolve() must fill and record the {jaro, name_vec, desc_vec} dict.
+-- Moving to state=APPROVED while all 3-Factor scores are 0.0 is not allowed.
+-- (a SUM(score_*) > 0 check still needs to be added to the approver service)

@@ -1,4 +1,4 @@
-"""M6 지식 그래프 엔드포인트 (스텁)."""
+"""M6 knowledge graph endpoints (stub)."""
 
 import json
 import uuid
@@ -18,10 +18,10 @@ router = APIRouter(tags=["knowledge-graph"])
 
 @router.get("/topology")
 async def get_topology(session_id: Optional[str] = Query(default=None)) -> dict[str, list[dict]]:
-    """전체 Concept 토폴로지 - 노드/엣지 (force-graph 뷰어용).
+    """Full Concept topology - nodes/edges (for the force-graph viewer).
 
-    session_id가 주어지면 staging_concepts의 DRAFT 항목을
-    is_staging/is_new 플래그를 가진 노드로 함께 반환한다 (extract_advanced.md §2A).
+    If session_id is given, DRAFT items in staging_concepts are also returned
+    as nodes with the is_staging/is_new flags (extract_advanced.md §2A).
     """
     repo = Neo4jConceptRepo(get_driver(), get_database())
     topology = await repo.get_topology()
@@ -35,7 +35,7 @@ async def get_topology(session_id: Optional[str] = Query(default=None)) -> dict[
 
 
 async def _get_draft_staging_nodes(session_id: str) -> list[dict[str, Any]]:
-    """staging_concepts state='DRAFT' 항목 → GraphNode (is_staging/is_new=true)."""
+    """staging_concepts items with state='DRAFT' → GraphNode (is_staging/is_new=true)."""
     conn = await asyncpg.connect(pg_dsn())
     try:
         rows = await conn.fetch(
@@ -78,7 +78,7 @@ def _draft_to_graph_node(row: Any) -> dict[str, Any]:
 
 @router.post("/ingest", status_code=202)
 async def ingest_document(payload: IngestRequest) -> IngestStatus:
-    """외부 문서 수집 → 지식 그래프 변환 태스크 등록 (스텁)."""
+    """Registers a task that collects an external document and converts it to a knowledge graph (stub)."""
     task_id = str(uuid.uuid4())
     # TODO: celery_app.send_task("app.services.pipeline.ingest_document", ...)
     return IngestStatus(task_id=task_id, status="pending", message="Stub — pipeline not implemented yet")
@@ -86,11 +86,11 @@ async def ingest_document(payload: IngestRequest) -> IngestStatus:
 
 @router.get("/status/{task_id}")
 async def get_task_status(task_id: str) -> IngestStatus:
-    """태스크 진행 상태 조회 (스텁)."""
+    """Gets the task progress (stub)."""
     return IngestStatus(task_id=task_id, status="pending", message="Stub — status check not implemented yet")
 
 
 @router.post("/query")
 async def query_graph(payload: GraphQueryRequest) -> GraphQueryResponse:
-    """지식 그래프 쿼리 (스텁)."""
+    """Knowledge graph query (stub)."""
     return GraphQueryResponse(nodes=[], edges=[], total=0)

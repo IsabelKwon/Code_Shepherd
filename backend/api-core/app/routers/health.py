@@ -1,4 +1,4 @@
-"""헬스체크 — DB 연결 확인 포함."""
+"""Health check — includes verifying the DB connection."""
 
 from fastapi import APIRouter, Depends
 from sqlalchemy import text

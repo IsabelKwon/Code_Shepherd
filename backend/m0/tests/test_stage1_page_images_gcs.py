@@ -1,16 +1,16 @@
 """
-TDD — stage1 페이지 이미지 GCS 즉시 저장
+TDD — save stage1 page images to GCS immediately
 
-목표: 어떤 파서(pymupdf/upstage/gemini)를 쓰든, HITL이 언제 걸리든
-      stage1 완료 시점에 페이지 이미지가 이미 GCS에 저장되어 있어야 한다.
+Goal: whichever parser is used (pymupdf/upstage/gemini) and whenever HITL occurs,
+      page images must already be saved in GCS by the time stage1 completes.
 
-Bug: 현재 page_images(raw bytes)를 state에 담아 stage6까지 전달하므로
-     stage5b HITL이 걸리면 stage6가 실행되지 않아 GCS에 이미지가 없다.
-     HITL 검토 화면에서 "페이지 이미지가 없습니다"가 뜨는 이유.
+Bug: page_images (raw bytes) are currently carried in state through stage6, so
+     when stage5b HITL occurs, stage6 does not run and GCS has no images.
+     This is why the HITL review screen shows "no page images".
 
 Fix:
-  - stage1: 이미지 추출 직후 GCS 저장 → state["page_image_paths"] (경로 목록)
-  - stage6: page_image_paths 이미 있으면 재저장 생략
+  - stage1: save to GCS right after extracting images → state["page_image_paths"] (list of paths)
+  - stage6: skip saving again if page_image_paths already exists
 """
 
 import asyncio
@@ -23,42 +23,42 @@ STAGE1_FILE = M0_ROOT / "app" / "pipeline" / "stage1_document_parser_agent.py"
 STAGE6_FILE = M0_ROOT / "app" / "pipeline" / "stage6_store.py"
 
 
-# ── 정적 분석 테스트 ─────────────────────────────────────────────────────────
+# ── Static analysis tests ────────────────────────────────────────────────────
 
 def test_stage1_saves_page_images_to_gcs_not_raw_bytes():
-    """stage1 반환값에 raw bytes(page_images)가 아닌 GCS 경로(page_image_paths)가 있어야 한다."""
+    """The stage1 return value must contain GCS paths (page_image_paths), not raw bytes (page_images)."""
     source = STAGE1_FILE.read_text(encoding="utf-8")
-    # page_image_paths 를 state에 담아 반환해야 함
+    # Must return page_image_paths in state
     assert '"page_image_paths"' in source or "'page_image_paths'" in source, (
         "stage1 must return 'page_image_paths' (GCS paths) instead of raw 'page_images' bytes"
     )
 
 
 def test_stage6_skips_save_when_paths_already_exist():
-    """stage6는 page_image_paths가 이미 있으면 재저장하지 않아야 한다."""
+    """stage6 must not save again if page_image_paths already exists."""
     source = STAGE6_FILE.read_text(encoding="utf-8")
     assert "page_image_paths" in source, (
         "stage6 must check for existing 'page_image_paths' to skip redundant GCS save"
     )
 
 
-# ── 동작 테스트 ──────────────────────────────────────────────────────────────
+# ── Behavior tests ───────────────────────────────────────────────────────────
 
 def test_save_page_images_in_stage1_calls_storage_save():
-    """stage1이 page images 추출 후 storage.save()를 호출하는지 검증."""
+    """Verify that stage1 calls storage.save() after extracting page images."""
     source = STAGE1_FILE.read_text(encoding="utf-8")
 
-    # storage.save 가 이미지 경로(images/{doc_id}/page_*.png)로 호출되어야 함
+    # storage.save must be called with image paths (images/{doc_id}/page_*.png)
     assert re.search(r"images/.*page_", source), (
         "stage1 must call storage.save with path like 'images/{doc_id}/page_{n}.png'"
     )
 
 
 def test_stage1_returns_page_image_paths_list():
-    """stage1 반환 dict에 page_image_paths 키가 list 타입으로 존재해야 한다."""
+    """The dict returned by stage1 must have a page_image_paths key of type list."""
     source = STAGE1_FILE.read_text(encoding="utf-8")
 
-    # 반환부에 page_image_paths 가 포함되어야 함
+    # The return section must include page_image_paths
     return_block = source[source.rfind('return {'):]
     assert "page_image_paths" in return_block, (
         "stage1 final return dict must include 'page_image_paths'"

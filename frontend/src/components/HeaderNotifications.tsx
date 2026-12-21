@@ -1,5 +1,5 @@
 /**
- * 헤더 팀 초대 알림 — pending 초대 수락/거절.
+ * Team invitation notifications in the header — accept/decline pending invitations.
  */
 
 import { useState, useRef, useEffect } from "react";
@@ -62,7 +62,7 @@ export default function HeaderNotifications() {
         type="button"
         onClick={() => setOpen((v) => !v)}
         className="relative p-2 rounded hover:bg-sidebar-hover text-notion-text-secondary"
-        aria-label="팀 초대 알림"
+        aria-label="Team invitation notifications"
       >
         <Bell size={18} />
         {count > 0 && (
@@ -75,11 +75,11 @@ export default function HeaderNotifications() {
       {open && (
         <div className="absolute right-0 top-full mt-1 w-80 bg-white border border-notion-border rounded-lg shadow-lg z-50">
           <div className="px-3 py-2 border-b border-notion-border text-sm font-medium text-notion-text">
-            팀 초대
+            Team Invitations
           </div>
           {invitations.length === 0 ? (
             <p className="px-3 py-4 text-sm text-notion-text-secondary text-center">
-              새 초대가 없습니다
+              No new invitations
             </p>
           ) : (
             <ul className="max-h-64 overflow-y-auto">
@@ -91,7 +91,7 @@ export default function HeaderNotifications() {
                 >
                   <p className="text-sm text-notion-text font-medium">{inv.team_name}</p>
                   <p className="text-xs text-notion-text-secondary mt-0.5">
-                    {inv.invited_by_name || inv.invited_by_login}님이 초대했습니다
+                    Invited by {inv.invited_by_name || inv.invited_by_login}
                   </p>
                   <div className="flex gap-2 mt-2">
                     <button
@@ -101,7 +101,7 @@ export default function HeaderNotifications() {
                       className="flex-1 text-xs py-1.5 rounded bg-notion-text text-white hover:opacity-90 disabled:opacity-50"
                       data-testid={`accept-invite-${inv.id}`}
                     >
-                      수락
+                      Accept
                     </button>
                     <button
                       type="button"
@@ -110,7 +110,7 @@ export default function HeaderNotifications() {
                       className="flex-1 text-xs py-1.5 rounded border border-notion-border hover:bg-sidebar-hover disabled:opacity-50"
                       data-testid={`decline-invite-${inv.id}`}
                     >
-                      거절
+                      Decline
                     </button>
                   </div>
                 </li>

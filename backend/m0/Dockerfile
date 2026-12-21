@@ -17,8 +17,8 @@ COPY m0 /app/service
 
 WORKDIR /app/service
 
-# venv를 /app/.venv 에 생성 — 볼륨 마운트(/app/service) 밖에 위치시켜
-# Docker Desktop 9P 파일시스템 경유 import 행 방지
+# Create the venv at /app/.venv — keeps it outside the volume mount (/app/service)
+# to prevent import hangs through Docker Desktop's 9P filesystem
 ENV UV_PROJECT_ENVIRONMENT=/app/.venv
 RUN uv sync --no-dev
 

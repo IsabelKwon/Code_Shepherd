@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "shared"
 version = "0.1.0"
-description = "code-shepherd 횡단 관심사 공유 패키지"
+description = "code-shepherd shared package for cross-cutting concerns"
 requires-python = ">=3.12"
 dependencies = [
     "fastapi>=0.111.0",

@@ -1,4 +1,4 @@
-"""도메인 모델 — 개념 추출 스키마."""
+"""Domain models — concept extraction schema."""
 
 from __future__ import annotations
 
@@ -7,8 +7,8 @@ from typing import Optional
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-# crawling-chunking-guide-v2/v3.md §2 — 공식 문서 외곽 배너/메뉴판/푸터 노이즈 차단 트리거
-# (description_ko를 공백 제거 + 소문자로 정규화한 뒤 동일하게 정규화한 트리거와 비교한다)
+# crawling-chunking-guide-v2/v3.md §2 — triggers that block banner/menu/footer noise around official documents
+# (description_ko is normalized by removing whitespace + lowercasing, then compared with triggers normalized the same way)
 _DESCRIPTION_NOISE_TRIGGERS = (
     "menu",
     "view events",
@@ -23,7 +23,7 @@ _DESCRIPTION_NOISE_TRIGGERS = (
     "menu bars",
 )
 
-# crawling-chunking-guide-v3.md §2 — concept_type 허용 리터럴
+# crawling-chunking-guide-v3.md §2 — allowed concept_type literals
 _ALLOWED_CONCEPT_TYPES = (
     "concept",
     "mechanism",
@@ -76,14 +76,14 @@ class ConceptExtractionSchema(BaseModel):
     @field_validator("concept_type")
     @classmethod
     def _validate_concept_type(cls, v: str) -> str:
-        """crawling-chunking-guide-v3.md §2 — concept_type 리터럴 제한."""
+        """crawling-chunking-guide-v3.md §2 — restricts the concept_type literals."""
         if v.lower() not in _ALLOWED_CONCEPT_TYPES:
             raise ValueError(f"concept_type은 반드시 {_ALLOWED_CONCEPT_TYPES} 중 하나여야 합니다.")
         return v.lower()
 
     @model_validator(mode="after")
     def _validate_ontology_logic(self) -> "ConceptExtractionSchema":
-        """LLM 출력의 구조적/논리적 무결성 인터락 (crawling-chunking-guide-v2/v3.md §2)."""
+        """Structural/logical integrity interlock for LLM output (crawling-chunking-guide-v2/v3.md §2)."""
         normalized_desc = re.sub(r"\s+", "", (self.description_ko or "").lower())
         if any(re.sub(r"\s+", "", trigger) in normalized_desc for trigger in _DESCRIPTION_NOISE_TRIGGERS):
             raise ValueError(

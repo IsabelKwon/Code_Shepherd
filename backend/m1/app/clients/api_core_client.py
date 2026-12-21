@@ -1,4 +1,4 @@
-"""api-core 내부 API 클라이언트."""
+"""Client for the internal api-core API."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ logger = get_logger(__name__)
 
 
 async def call_api_core_pr_ingest(payload: dict) -> dict:
-    """POST /internal/pr-ingest — PR 메타를 api-core DB에 적재."""
+    """POST /internal/pr-ingest — stores PR metadata in the api-core DB."""
     settings = get_settings()
     url = f"{settings.api_core_url.rstrip('/')}/internal/pr-ingest"
     async with httpx.AsyncClient() as client:

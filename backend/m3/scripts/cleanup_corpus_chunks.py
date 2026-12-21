@@ -1,10 +1,10 @@
-"""chunk_embeddings 에서 우리가 삽입한 corpus 행 삭제.
+"""Deletes the corpus rows we inserted from chunk_embeddings.
 
-실행 조건: ENABLE_DB_WRITE=true
-대상: metadata->>'storage_path' LIKE 'corpus/%'
-연계 삭제: CASCADE로 chunks, documents도 자동 삭제됨.
+Run condition: ENABLE_DB_WRITE=true
+Target: metadata->>'storage_path' LIKE 'corpus/%'
+Linked deletion: chunks and documents are also deleted automatically by CASCADE.
 
-사용법:
+Usage:
   python -m scripts.cleanup_corpus_chunks
   python -m scripts.cleanup_corpus_chunks --dry-run
 """
@@ -25,7 +25,7 @@ import psycopg2
 def _get_conn():
     host = os.getenv("DB_HOST", "")
     if not host:
-        raise RuntimeError("DB_HOST 미설정")
+        raise RuntimeError("DB_HOST not set")
     return psycopg2.connect(
         host=host,
         port=int(os.getenv("DB_PORT", "5432")),
@@ -40,13 +40,13 @@ def _get_conn():
 def main(dry_run: bool = False) -> None:
     enable_write = os.getenv("ENABLE_DB_WRITE", "false").lower() == "true"
     if not dry_run and not enable_write:
-        print("[abort] ENABLE_DB_WRITE=true 가 아닌 상태에서는 실행 불가.")
+        print("[abort] cannot run unless ENABLE_DB_WRITE=true.")
         sys.exit(1)
 
     conn = _get_conn()
     cur = conn.cursor()
 
-    # 삭제 대상 확인
+    # Check what will be deleted
     cur.execute("""
         SELECT metadata->>'storage_path', COUNT(*) as cnt
         FROM chunk_embeddings
@@ -56,29 +56,29 @@ def main(dry_run: bool = False) -> None:
     targets = cur.fetchall()
     total = sum(r[1] for r in targets)
 
-    print(f"[cleanup] corpus/* 삭제 대상: {total}행")
+    print(f"[cleanup] corpus/* rows to delete: {total}")
     for path, cnt in targets:
-        print(f"  {path}: {cnt}행")
+        print(f"  {path}: {cnt} rows")
 
     if total == 0:
-        print("[cleanup] 삭제할 corpus 행 없음. 완료.")
+        print("[cleanup] no corpus rows to delete. Done.")
         conn.close()
         return
 
     if dry_run:
-        print("\n[dry-run] 실제 삭제 없음.")
+        print("\n[dry-run] nothing was actually deleted.")
         conn.close()
         return
 
-    # chunk_embeddings 삭제 (chunks/documents는 CASCADE로 자동 삭제됨)
+    # Delete chunk_embeddings (chunks/documents are deleted automatically by CASCADE)
     cur.execute("""
         DELETE FROM chunk_embeddings
         WHERE metadata->>'storage_path' LIKE 'corpus/%%'
     """)
     deleted_emb = cur.rowcount
-    print(f"\n[cleanup] chunk_embeddings 삭제: {deleted_emb}행")
+    print(f"\n[cleanup] chunk_embeddings deleted: {deleted_emb} rows")
 
-    # chunks 삭제 (doc_id로 연결된 것, chunk_id FK는 CASCADE 이미 처리됨)
+    # Delete chunks (linked by doc_id; the chunk_id FK is already handled by CASCADE)
     cur.execute("""
         DELETE FROM chunks
         WHERE doc_id IN (
@@ -87,21 +87,21 @@ def main(dry_run: bool = False) -> None:
         )
     """)
     deleted_chunks = cur.rowcount
-    print(f"[cleanup] chunks 삭제: {deleted_chunks}행")
+    print(f"[cleanup] chunks deleted: {deleted_chunks} rows")
 
-    # documents 삭제
+    # Delete documents
     cur.execute("""
         DELETE FROM documents
         WHERE file_path LIKE 'corpus/%%'
     """)
     deleted_docs = cur.rowcount
-    print(f"[cleanup] documents 삭제: {deleted_docs}행")
+    print(f"[cleanup] documents deleted: {deleted_docs} rows")
 
     conn.commit()
     cur.close()
     conn.close()
 
-    print("\n[cleanup] 완료. 잔여 corpus 행 확인:")
+    print("\n[cleanup] done. Checking remaining corpus rows:")
     _verify()
 
 
@@ -122,7 +122,7 @@ def _verify() -> None:
         WHERE metadata->>'storage_path' LIKE 'corpus/%%'
     """)
     corpus_left = cur.fetchone()[0]
-    print(f"  corpus/* 잔여: {corpus_left}행")
+    print(f"  corpus/* remaining: {corpus_left} rows")
     conn.close()
 
 

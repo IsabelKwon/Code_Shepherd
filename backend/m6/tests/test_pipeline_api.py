@@ -1,4 +1,4 @@
-"""tests/test_pipeline_api.py — 파이프라인 트리거/스트림 HTTP 엔드포인트 테스트."""
+"""tests/test_pipeline_api.py — pipeline trigger/stream HTTP endpoint tests."""
 
 from __future__ import annotations
 

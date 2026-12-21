@@ -1,6 +1,6 @@
 /**
- * HitlQueue ItemDetail — SplitView 연결 TDD
- * RED: "📄 Markdown 미리보기" 클릭 시 SplitView가 렌더링되어야 함 (현재는 <pre> 렌더링)
+ * HitlQueue ItemDetail — SplitView integration TDD
+ * RED: clicking "📄 Preview Markdown" must render SplitView (currently renders <pre>)
  */
 
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
@@ -23,7 +23,7 @@ const MOCK_QUEUE_ITEM = {
   queue_id:          "q-001",
   doc_id:            "d-001",
   stage:             "stage2_validate",
-  reason:            "품질 점수 미달",
+  reason:            "Quality score too low",
   quality_score:     0.55,
   issues:            null,
   status:            "pending" as const,
@@ -44,7 +44,7 @@ beforeEach(() => {
     offset: 0,
   });
   vi.mocked(getHitlMarkdown).mockResolvedValue({
-    markdown: "# 테스트 문서\n\n내용입니다.",
+    markdown: "# Test document\n\nThis is the content.",
     path:     "/some/path.md",
   });
   vi.mocked(getPageImages).mockResolvedValue([
@@ -55,41 +55,41 @@ beforeEach(() => {
 
 async function renderAndOpenSplitView() {
   render(<HitlQueue />);
-  await screen.findByText("품질 점수 미달");
-  fireEvent.click(screen.getByText("품질 점수 미달"));
-  fireEvent.click(screen.getByText("📄 Markdown 미리보기"));
+  await screen.findByText("Quality score too low");
+  fireEvent.click(screen.getByText("Quality score too low"));
+  fireEvent.click(screen.getByText("📄 Preview Markdown"));
 }
 
-describe("HitlQueue ItemDetail — SplitView 연결", () => {
-  it("Markdown 미리보기 버튼 클릭 시 split-view 컨테이너가 렌더링된다", async () => {
+describe("HitlQueue ItemDetail — SplitView integration", () => {
+  it("renders the split-view container when the Preview Markdown button is clicked", async () => {
     await renderAndOpenSplitView();
     await screen.findByTestId("split-view");
     expect(screen.getByTestId("split-view")).toBeInTheDocument();
   });
 
-  it("SplitView에 pdf-panel과 markdown-panel이 모두 표시된다", async () => {
+  it("shows both pdf-panel and markdown-panel in SplitView", async () => {
     await renderAndOpenSplitView();
     await screen.findByTestId("split-view");
     expect(screen.getByTestId("pdf-panel")).toBeInTheDocument();
     expect(screen.getByTestId("markdown-panel")).toBeInTheDocument();
   });
 
-  it("페이지 이미지가 있으면 페이지 번호 버튼이 표시된다", async () => {
+  it("shows page number buttons when there are page images", async () => {
     await renderAndOpenSplitView();
     await screen.findByTestId("page-btn-1");
     expect(screen.getByTestId("page-btn-1")).toBeInTheDocument();
     expect(screen.getByTestId("page-btn-2")).toBeInTheDocument();
   });
 
-  it("Markdown 내용이 ReactMarkdown으로 렌더링된다 (h1 태그)", async () => {
+  it("renders the Markdown content with ReactMarkdown (h1 tag)", async () => {
     await renderAndOpenSplitView();
     await screen.findByTestId("split-view");
     await waitFor(() => {
-      expect(screen.getByRole("heading", { name: "테스트 문서" })).toBeInTheDocument();
+      expect(screen.getByRole("heading", { name: "Test document" })).toBeInTheDocument();
     });
   });
 
-  it("getHitlMarkdown과 getPageImages가 동시에 호출된다", async () => {
+  it("calls getHitlMarkdown and getPageImages at the same time", async () => {
     await renderAndOpenSplitView();
     await screen.findByTestId("split-view");
     expect(vi.mocked(getHitlMarkdown)).toHaveBeenCalledWith("q-001");

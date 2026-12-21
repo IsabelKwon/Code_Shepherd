@@ -1,6 +1,6 @@
 /**
- * M2 정적 분석 · 보안 스캔 페이지.
- * PR 목록에서 선택하면 M2 파이프라인 시각화 + 이슈 결과를 보여준다.
+ * M2 static analysis and security scan page.
+ * Selecting a PR from the list shows the M2 pipeline visualization + issue results.
  */
 
 import { useEffect, useState, useRef } from "react";
@@ -11,9 +11,9 @@ import { useTeamContext } from "../../contexts/TeamContext";
 import { M2PipelineFlow, M2StageTrace } from "../../components/M2PipelineFlow";
 
 const PIPELINE_STAGES: M2StageTrace["key"][] = ["run_tools", "vector_search", "llm_judge", "store"];
-const STAGE_MS = [1200, 800, 1500, 400]; // 각 단계 소요 시간 시뮬레이션
+const STAGE_MS = [1200, 800, 1500, 400]; // simulated duration of each stage
 
-// ── 더미 데이터 (mixed_case_02 데이터셋 기반) ────────────────────────────────
+// ── Dummy data (based on the mixed_case_02 dataset) ────────────────────────────────
 const DUMMY_PRS: TeamPR[] = [
   { id: "pr-1", author_login: "dev_alice", github_pr_number: 101, github_pr_url: null, status: "reviewed", submitted_at: "2024-06-01T10:00:00Z" },
 ];
@@ -21,7 +21,7 @@ const DUMMY_PRS: TeamPR[] = [
 const DUMMY_REVIEWS: Record<string, ReviewResult> = {
   "pr-1": {
     found: true, verdict: "escalate",
-    comment: "Critical 보안 이슈 1건 및 Major 이슈 2건이 발견되었습니다. 즉각적인 수정이 필요합니다.",
+    comment: "Found 1 Critical security issue and 2 Major issues. Immediate fixes are required.",
     issues: [
       { severity: "Critical", file: "vulnerable.py", line: 20, message: "User-supplied 'host' is interpolated directly into a shell command via os.system, enabling command injection (e.g. '127.0.0.1; rm -rf /').", rule_id: "SEC-004", suggestion: "Use subprocess.run with a list of arguments and validate input before use." },
       { severity: "Major",    file: "vulnerable.py", line: 17, message: "User-supplied filename is joined to BASE_DIR without validation, enabling path traversal attacks (e.g. '../../etc/passwd').", rule_id: "SEC-003", suggestion: "Resolve the path and verify it starts with BASE_DIR before accessing." },
@@ -75,7 +75,7 @@ function formatDate(iso: string) {
   return Number.isNaN(d.getTime()) ? iso : d.toLocaleDateString();
 }
 
-const USE_DUMMY = true; // 더미 모드: true=더미데이터, false=실API
+const USE_DUMMY = true; // dummy mode: true=dummy data, false=real API
 
 export default function SecurityPage() {
   const { currentTeamId, currentTeam, teamsLoading } = useTeamContext();
@@ -109,7 +109,7 @@ export default function SecurityPage() {
   const [pipelineRunning, setPipelineRunning] = useState(false);
   const timerRef = useRef<ReturnType<typeof setTimeout>[]>([]);
 
-  // PR 선택 시 파이프라인 애니메이션 실행
+  // Run the pipeline animation when a PR is selected
   useEffect(() => {
     timerRef.current.forEach(clearTimeout);
     timerRef.current = [];
@@ -120,7 +120,7 @@ export default function SecurityPage() {
 
     let elapsed = 0;
     PIPELINE_STAGES.forEach((key, i) => {
-      // running 시작
+      // start running
       timerRef.current.push(setTimeout(() => {
         setPipelineStages(prev => prev.map(s => s.key === key ? { ...s, status: "running" } : s));
       }, elapsed));
@@ -153,8 +153,8 @@ export default function SecurityPage() {
   if (!USE_DUMMY && !teamsLoading && !currentTeamId) {
     return (
       <div className="max-w-6xl mx-auto px-6 py-8">
-        <h1 className="text-2xl font-semibold text-notion-text mb-2">정적 분석 · 보안 스캔</h1>
-        <p className="text-sm text-notion-text-secondary">사이드바에서 팀을 먼저 선택해 주세요.</p>
+        <h1 className="text-2xl font-semibold text-notion-text mb-2">Static Analysis · Security Scan</h1>
+        <p className="text-sm text-notion-text-secondary">Select a team in the sidebar first.</p>
       </div>
     );
   }
@@ -162,7 +162,7 @@ export default function SecurityPage() {
   return (
     <div className="max-w-6xl mx-auto px-6 py-8">
       <div className="mb-6">
-        <h1 className="text-2xl font-semibold text-notion-text">정적 분석 · 보안 스캔</h1>
+        <h1 className="text-2xl font-semibold text-notion-text">Static Analysis · Security Scan</h1>
         <p className="text-sm text-notion-text-secondary mt-1">
           {currentTeam?.name ? `${currentTeam.name} · ` : ""}
           {currentTeam?.github_repo ?? ""}
@@ -170,21 +170,21 @@ export default function SecurityPage() {
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-        {/* 좌: PR 목록 + 정보/범례 */}
+        {/* Left: PR list + info/legend */}
         <div className="lg:col-span-1 space-y-5 h-fit">
         <div className="bg-white border border-notion-border rounded-lg overflow-hidden">
           <div className="flex items-center gap-2 px-4 py-3 border-b border-notion-border">
             <GitPullRequest size={16} className="text-notion-text-secondary" />
-            <h2 className="text-sm font-medium text-notion-text">PR 목록</h2>
+            <h2 className="text-sm font-medium text-notion-text">Pull Requests</h2>
           </div>
 
           {prsLoading ? (
-            <p className="px-4 py-8 text-center text-sm text-notion-text-secondary">불러오는 중...</p>
+            <p className="px-4 py-8 text-center text-sm text-notion-text-secondary">Loading...</p>
           ) : prsError ? (
-            <p className="px-4 py-8 text-center text-sm text-red-600">PR 목록을 불러오지 못했습니다.</p>
+            <p className="px-4 py-8 text-center text-sm text-red-600">Failed to load pull requests.</p>
           ) : prs.length === 0 ? (
             <p className="px-4 py-8 text-center text-sm text-notion-text-secondary">
-              아직 수집된 PR이 없습니다.<br />GitHub 웹훅을 팀 repo에 연결하세요.
+              No pull requests collected yet.<br />Connect the GitHub webhook to your team repo.
             </p>
           ) : (
             <ul className="divide-y divide-notion-border">
@@ -210,28 +210,28 @@ export default function SecurityPage() {
           )}
         </div>
 
-        {/* 선택한 PR 정보 */}
+        {/* Selected PR info */}
         {selectedPr && (
           <div className="bg-white border border-notion-border rounded-lg overflow-hidden">
             <div className="px-4 py-3 border-b border-notion-border">
-              <h2 className="text-sm font-medium text-notion-text">선택한 PR</h2>
+              <h2 className="text-sm font-medium text-notion-text">Selected PR</h2>
             </div>
             <dl className="px-4 py-3 space-y-2 text-sm">
               <div className="flex justify-between gap-2">
-                <dt className="text-notion-text-secondary">번호</dt>
+                <dt className="text-notion-text-secondary">Number</dt>
                 <dd className="text-notion-text font-medium">#{selectedPr.github_pr_number}</dd>
               </div>
               <div className="flex justify-between gap-2">
-                <dt className="text-notion-text-secondary">작성자</dt>
+                <dt className="text-notion-text-secondary">Author</dt>
                 <dd className="text-notion-text">@{selectedPr.author_login}</dd>
               </div>
               <div className="flex justify-between gap-2">
-                <dt className="text-notion-text-secondary">제출일</dt>
+                <dt className="text-notion-text-secondary">Submitted</dt>
                 <dd className="text-notion-text">{formatDate(selectedPr.submitted_at)}</dd>
               </div>
               {review?.verdict && (
                 <div className="flex justify-between gap-2">
-                  <dt className="text-notion-text-secondary">판정</dt>
+                  <dt className="text-notion-text-secondary">Verdict</dt>
                   <dd className="text-notion-text font-mono text-xs">{review.verdict}</dd>
                 </div>
               )}
@@ -243,20 +243,20 @@ export default function SecurityPage() {
                 rel="noreferrer"
                 className="block px-4 py-2.5 text-xs text-blue-600 hover:bg-sidebar-hover border-t border-notion-border"
               >
-                GitHub에서 PR 열기 →
+                Open PR on GitHub →
               </a>
             )}
           </div>
         )}
 
-        {/* 범례 */}
+        {/* Legend */}
         <div className="bg-white border border-notion-border rounded-lg overflow-hidden">
           <div className="px-4 py-3 border-b border-notion-border">
-            <h2 className="text-sm font-medium text-notion-text">범례</h2>
+            <h2 className="text-sm font-medium text-notion-text">Legend</h2>
           </div>
           <div className="px-4 py-3 space-y-3 text-xs">
             <div>
-              <p className="text-notion-text-secondary mb-1.5">심각도</p>
+              <p className="text-notion-text-secondary mb-1.5">Severity</p>
               <div className="flex flex-wrap gap-1.5">
                 {(["Critical", "Major", "Minor"] as const).map(sev => (
                   <span key={sev} className={`px-2 py-0.5 rounded border ${SEVERITY_CLS[sev]}`}>{sev}</span>
@@ -264,22 +264,22 @@ export default function SecurityPage() {
               </div>
             </div>
             <div>
-              <p className="text-notion-text-secondary mb-1.5">규칙 접두사</p>
+              <p className="text-notion-text-secondary mb-1.5">Rule prefix</p>
               <ul className="space-y-1 text-notion-text">
-                <li><span className="font-mono text-notion-text-secondary">SA-</span> Pylint · Radon (정적)</li>
-                <li><span className="font-mono text-notion-text-secondary">JS-</span> ESLint (정적)</li>
-                <li><span className="font-mono text-notion-text-secondary">SEC-</span> Bandit (보안)</li>
-                <li><span className="font-mono text-notion-text-secondary">OWASP-</span> Semgrep (보안)</li>
+                <li><span className="font-mono text-notion-text-secondary">SA-</span> Pylint · Radon (static)</li>
+                <li><span className="font-mono text-notion-text-secondary">JS-</span> ESLint (static)</li>
+                <li><span className="font-mono text-notion-text-secondary">SEC-</span> Bandit (security)</li>
+                <li><span className="font-mono text-notion-text-secondary">OWASP-</span> Semgrep (security)</li>
               </ul>
             </div>
           </div>
         </div>
 
-        {/* 스캔 도구 상태 — 이 PR에서 실제로 실행/스킵된 도구 */}
+        {/* Scan tool status — tools actually run/skipped for this PR */}
         {selectedPr && (review?.tools?.length ?? 0) > 0 && (
           <div className="bg-white border border-notion-border rounded-lg overflow-hidden">
             <div className="px-4 py-3 border-b border-notion-border">
-              <h2 className="text-sm font-medium text-notion-text">스캔 도구</h2>
+              <h2 className="text-sm font-medium text-notion-text">Scan Tools</h2>
             </div>
             <ul className="divide-y divide-notion-border">
               {review!.tools!.map(tool => (
@@ -289,13 +289,13 @@ export default function SecurityPage() {
                       <span className={`shrink-0 w-1.5 h-1.5 rounded-full ${tool.status === "ran" ? "bg-green-500" : "bg-notion-border"}`} />
                       <span className="text-sm text-notion-text">{tool.name}</span>
                       <span className="text-[10px] uppercase tracking-wide text-notion-text-secondary">
-                        {tool.kind === "static" ? "정적" : "보안"}
+                        {tool.kind === "static" ? "Static" : "Security"}
                       </span>
                     </span>
                     {tool.status === "ran" ? (
-                      <span className="shrink-0 text-xs text-green-700">실행 · {tool.issue_count}건</span>
+                      <span className="shrink-0 text-xs text-green-700">Run · {tool.issue_count} issues</span>
                     ) : (
-                      <span className="shrink-0 text-xs text-notion-text-secondary">스킵</span>
+                      <span className="shrink-0 text-xs text-notion-text-secondary">Skipped</span>
                     )}
                   </div>
                   {tool.status === "skipped" && tool.reason && (
@@ -308,7 +308,7 @@ export default function SecurityPage() {
         )}
         </div>
 
-        {/* 우: M2 파이프라인 + 이슈 */}
+        {/* Right: M2 pipeline + issues */}
         <div className="lg:col-span-2 space-y-5">
           {selectedPr ? (
             <>
@@ -319,20 +319,20 @@ export default function SecurityPage() {
                 result={!pipelineRunning && review?.found ? { staticIssues, securityIssues } : undefined}
               />
 
-              {/* 이슈 테이블 */}
+              {/* Issue table */}
               {reviewLoading ? (
                 <div className="flex items-center justify-center gap-2 text-sm text-notion-text-secondary py-10">
                   <Loader2 size={15} className="animate-spin" />
-                  분석 결과 불러오는 중...
+                  Loading analysis results...
                 </div>
               ) : !review?.found ? (
                 <div className="text-center text-sm text-notion-text-secondary px-4 py-10 border border-dashed border-notion-border rounded-lg">
-                  아직 분석 결과가 없습니다.<br />
-                  PR 분석이 완료되면 이슈 목록이 여기에 표시됩니다.
+                  No analysis results yet.<br />
+                  Issues appear here once the PR analysis completes.
                 </div>
               ) : (
                 <>
-                  {/* 이슈 요약 KPI */}
+                  {/* Issue summary KPIs */}
                   <div className="grid grid-cols-3 gap-3">
                     {(["Critical", "Major", "Minor"] as const).map(sev => (
                       <div key={sev} className={`rounded-lg border px-4 py-3 ${SEVERITY_CLS[sev]}`}>
@@ -342,7 +342,7 @@ export default function SecurityPage() {
                     ))}
                   </div>
 
-                  {/* 정적분석 / 보안스캔 탭 */}
+                  {/* Static analysis / security scan tabs */}
                   <div className="bg-white border border-notion-border rounded-lg overflow-hidden">
                     <div className="flex border-b border-notion-border">
                       <button
@@ -355,7 +355,7 @@ export default function SecurityPage() {
                             : "text-notion-text-secondary hover:bg-sidebar-hover"
                         }`}
                       >
-                        정적 분석 <span className="text-xs text-notion-text-secondary">(Pylint · Radon · ESLint)</span> · {staticIssues}
+                        Static Analysis <span className="text-xs text-notion-text-secondary">(Pylint · Radon · ESLint)</span> · {staticIssues}
                       </button>
                       <button
                         type="button"
@@ -367,23 +367,23 @@ export default function SecurityPage() {
                             : "text-notion-text-secondary hover:bg-sidebar-hover"
                         }`}
                       >
-                        보안 스캔 <span className="text-xs text-notion-text-secondary">(Bandit · Semgrep)</span> · {securityIssues}
+                        Security Scan <span className="text-xs text-notion-text-secondary">(Bandit · Semgrep)</span> · {securityIssues}
                       </button>
                     </div>
 
                     {tabIssues.length === 0 ? (
                       <p className="px-4 py-6 text-center text-sm text-notion-text-secondary">
-                        {activeTab === "static" ? "정적 분석" : "보안 스캔"} 이슈가 없습니다.
+                        No {activeTab === "static" ? "static analysis" : "security scan"} issues.
                       </p>
                     ) : (
                       <div className="overflow-x-auto">
                         <table className="w-full text-sm text-left">
                           <thead className="text-xs text-notion-text-secondary bg-notion-bg-secondary">
                             <tr>
-                              <th className="px-4 py-2 font-medium">심각도</th>
-                              <th className="px-4 py-2 font-medium">위치</th>
-                              <th className="px-4 py-2 font-medium">규칙</th>
-                              <th className="px-4 py-2 font-medium">설명 · 제안</th>
+                              <th className="px-4 py-2 font-medium">Severity</th>
+                              <th className="px-4 py-2 font-medium">Location</th>
+                              <th className="px-4 py-2 font-medium">Rule</th>
+                              <th className="px-4 py-2 font-medium">Description · Suggestion</th>
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-notion-border">
@@ -395,7 +395,7 @@ export default function SecurityPage() {
                                   </span>
                                 </td>
                                 <td className="px-4 py-2.5 whitespace-nowrap font-mono text-xs text-notion-text-secondary">
-                                  {issue.file ?? "(전체)"}{issue.line != null ? `:${issue.line}` : ""}
+                                  {issue.file ?? "(all)"}{issue.line != null ? `:${issue.line}` : ""}
                                 </td>
                                 <td className="px-4 py-2.5 whitespace-nowrap text-xs text-notion-text-secondary">
                                   {issue.rule_id ?? "-"}
@@ -418,7 +418,7 @@ export default function SecurityPage() {
             </>
           ) : (
             <div className="bg-white border border-dashed border-notion-border rounded-lg px-4 py-16 text-center text-sm text-notion-text-secondary">
-              왼쪽에서 PR을 선택하면 분석 파이프라인과 이슈가 여기에 표시됩니다.
+              Select a PR on the left to see its analysis pipeline and issues here.
             </div>
           )}
         </div>

@@ -4,8 +4,8 @@ Revision ID: 009
 Revises: 008
 Create Date: 2026-06-14
 
-documents.metadata_score: Stage 5b 메타데이터 검증 품질 점수 (0.0~1.0).
-Stage 6 저장 시 기록하여 SQL로 문서별 메타데이터 품질을 직접 조회할 수 있도록 한다.
+documents.metadata_score: Stage 5b metadata validation quality score (0.0~1.0).
+Recorded when Stage 6 saves, so per-document metadata quality can be queried directly with SQL.
 """
 from alembic import op
 import sqlalchemy as sa

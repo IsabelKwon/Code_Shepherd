@@ -1,4 +1,4 @@
-"""외부 문서 수집 요청/응답 스키마."""
+"""External document ingestion request/response schemas."""
 
 from typing import Literal
 

@@ -1,4 +1,4 @@
-"""Task 3 — assemble/output.py: AgentOutput 조립 테스트."""
+"""Task 3 — assemble/output.py: AgentOutput assembly tests."""
 from contracts import Issue
 
 
@@ -17,7 +17,7 @@ def test_empty_issues_all_zero():
 
 
 def test_severity_counts_correct():
-    """3 Critical + 2 Major + 5 Minor → 정확히 카운트."""
+    """3 Critical + 2 Major + 5 Minor → counted exactly."""
     from assemble.output import assemble_output
     issues = (
         [_make_issue("Critical")] * 3
@@ -31,7 +31,7 @@ def test_severity_counts_correct():
 
 
 def test_performance_agent_metrics_none():
-    """performance 에이전트는 metrics=None 허용 (PRD §8.3)."""
+    """The performance agent may have metrics=None (PRD §8.3)."""
     from assemble.output import assemble_output
     out = assemble_output("t", 1, "p", "performance", [], None, 50)
     assert out.agent == "performance"
@@ -39,7 +39,7 @@ def test_performance_agent_metrics_none():
 
 
 def test_fields_propagated():
-    """task_id, scan_id, pr_id, execution_ms 정확히 전달."""
+    """task_id, scan_id, pr_id and execution_ms are passed correctly."""
     from assemble.output import assemble_output
     out = assemble_output("uuid-9999", 99, "PR-777", "test_verification",
                           [], {"coverage_line": 0.5}, 2345)

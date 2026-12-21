@@ -1,6 +1,6 @@
 /**
- * 노션 스타일 사이드바 레이아웃.
- * 팀 워크스페이스 + 역할(lead/member)별 메뉴 분기.
+ * Notion-style sidebar layout.
+ * Team workspace + menus that depend on role (lead/member).
  */
 
 import { useState } from "react";
@@ -36,28 +36,28 @@ interface NavItem {
 
 const COMMON_NAV: NavItem[] = [
   {
-    label: "KMS 지식 검색",
+    label: "KMS Knowledge Search",
     path: "/kms",
     icon: <BookOpen size={16} />,
     requiresTeam: true,
     testId: "nav-item-kms",
   },
   {
-    label: "PR 코드 리뷰",
+    label: "PR Code Review",
     path: "/review",
     icon: <GitPullRequest size={16} />,
     requiresTeam: true,
     testId: "nav-item-review",
   },
   {
-    label: "커리큘럼 추천",
+    label: "Curriculum",
     path: "/learning",
     icon: <LayoutDashboard size={16} />,
     requiresTeam: true,
     testId: "nav-item-learning",
   },
   {
-    label: "유튜브 추천",
+    label: "YouTube Picks",
     path: "/youtube",
     icon: <Youtube size={16} />,
     requiresTeam: true,
@@ -67,7 +67,7 @@ const COMMON_NAV: NavItem[] = [
 
 const MEMBER_NAV: NavItem[] = [
   {
-    label: "내 현황",
+    label: "My Status",
     path: "/",
     icon: <Home size={16} />,
     requiresTeam: true,
@@ -77,7 +77,7 @@ const MEMBER_NAV: NavItem[] = [
 
 const LEAD_NAV: NavItem[] = [
   {
-    label: "팀 현황판",
+    label: "Team Dashboard",
     path: "/",
     icon: <Home size={16} />,
     leadOnly: true,
@@ -85,7 +85,7 @@ const LEAD_NAV: NavItem[] = [
     testId: "nav-item-dashboard",
   },
   {
-    label: "KMS 문서 관리",
+    label: "KMS Documents",
     path: "/kms/manage",
     icon: <FileText size={16} />,
     leadOnly: true,
@@ -93,7 +93,7 @@ const LEAD_NAV: NavItem[] = [
     testId: "nav-item-kms-manage",
   },
   {
-    label: "지식 그래프",
+    label: "Knowledge Graph",
     path: "/graph",
     icon: <Network size={16} />,
     leadOnly: true,
@@ -104,14 +104,14 @@ const LEAD_NAV: NavItem[] = [
 
 const ALWAYS_NAV: NavItem[] = [
   {
-    label: "팀 멤버 관리",
+    label: "Team Members",
     path: "/team",
     icon: <Users size={16} />,
     requiresTeam: false,
     testId: "nav-item-team",
   },
   {
-    label: "설정",
+    label: "Settings",
     path: "/settings",
     icon: <Settings size={16} />,
     requiresTeam: false,
@@ -140,7 +140,7 @@ function TeamWorkspaceSection() {
     setCreateError(null);
     try {
       if (!newRepo.trim()) {
-        setCreateError("GitHub repo(owner/repo)를 입력하세요.");
+        setCreateError("Enter a GitHub repo (owner/repo).");
         return;
       }
       await createTeam(newName.trim(), newRepo.trim());
@@ -148,7 +148,7 @@ function TeamWorkspaceSection() {
       setNewRepo("");
       setShowCreate(false);
     } catch {
-      setCreateError("팀 생성에 실패했습니다.");
+      setCreateError("Failed to create the team.");
     } finally {
       setCreating(false);
     }
@@ -162,11 +162,11 @@ function TeamWorkspaceSection() {
       data-testid="team-workspace-section"
     >
       <p className="text-xs font-medium text-notion-text-secondary uppercase tracking-wide">
-        워크스페이스
+        Workspace
       </p>
 
       {teamsLoading ? (
-        <p className="text-xs text-notion-text-secondary">팀 불러오는 중...</p>
+        <p className="text-xs text-notion-text-secondary">Loading teams...</p>
       ) : teams.length > 0 ? (
         <div className="space-y-1">
           <select
@@ -177,11 +177,11 @@ function TeamWorkspaceSection() {
             }}
             className="w-full text-sm border border-notion-border rounded px-2 py-1.5 bg-white text-notion-text focus:outline-none focus:ring-1 focus:ring-notion-text"
             data-testid="team-switcher"
-            aria-label="팀 전환"
+            aria-label="Switch team"
           >
             {currentTeamId == null && (
               <option value="" disabled>
-                팀 선택...
+                Select a team...
               </option>
             )}
             {teams.map((t) => (
@@ -198,7 +198,7 @@ function TeamWorkspaceSection() {
         </div>
       ) : (
         <p className="text-xs text-notion-text-secondary">
-          팀을 선택하거나 생성하세요
+          Select or create a team
         </p>
       )}
 
@@ -208,7 +208,7 @@ function TeamWorkspaceSection() {
             type="text"
             value={newName}
             onChange={(e) => setNewName(e.target.value)}
-            placeholder="팀 이름"
+            placeholder="Team name"
             className="w-full text-sm border border-notion-border rounded px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-notion-text"
             data-testid="sidebar-new-team-name"
           />
@@ -221,7 +221,7 @@ function TeamWorkspaceSection() {
             data-testid="sidebar-new-team-repo"
           />
           <p className="text-[10px] text-notion-text-secondary">
-            PR 웹훅은 이 repo와 매칭됩니다 (Phase 2)
+            PR webhooks are matched to this repo (Phase 2)
           </p>
           {createError && (
             <p className="text-xs text-red-600">{createError}</p>
@@ -234,7 +234,7 @@ function TeamWorkspaceSection() {
               className="flex-1 text-xs py-1.5 rounded bg-notion-text text-white disabled:opacity-50"
               data-testid="team-create-submit"
             >
-              {creating ? "생성 중..." : "만들기"}
+              {creating ? "Creating..." : "Create"}
             </button>
             <button
               type="button"
@@ -244,7 +244,7 @@ function TeamWorkspaceSection() {
               }}
               className="text-xs py-1.5 px-2 rounded border border-notion-border text-notion-text-secondary"
             >
-              취소
+              Cancel
             </button>
           </div>
         </div>
@@ -256,7 +256,7 @@ function TeamWorkspaceSection() {
           data-testid="team-create-button"
         >
           <Plus size={12} />
-          팀 만들기
+          Create a team
         </button>
       )}
     </div>
@@ -332,7 +332,7 @@ function NavLinkItem({
         className={`${baseClass} ${disabledClass}`}
         aria-disabled="true"
         tabIndex={-1}
-        title="팀을 먼저 선택하세요"
+        title="Select a team first"
         data-testid={item.testId ? `${item.testId}-disabled` : undefined}
       >
         {item.icon}
@@ -404,7 +404,7 @@ export default function AppLayout() {
             type="button"
             onClick={() => setSidebarOpen(false)}
             className="p-1 rounded hover:bg-sidebar-hover text-notion-text-secondary"
-            aria-label="사이드바 닫기"
+            aria-label="Close sidebar"
           >
             <ChevronLeft size={16} />
           </button>
@@ -412,20 +412,20 @@ export default function AppLayout() {
 
         <TeamWorkspaceSection />
 
-        <nav className="flex-1 overflow-y-auto py-2" aria-label="메인 메뉴">
+        <nav className="flex-1 overflow-y-auto py-2" aria-label="Main menu">
           {!navEnabled && (
             <p
               className="px-3 py-1 text-xs text-notion-text-secondary"
               data-testid="nav-disabled-hint"
             >
-              팀을 선택하면 메뉴가 활성화됩니다
+              Select a team to enable the menu
             </p>
           )}
           {roleLoading && currentTeamId != null && (
-            <p className="px-3 py-1 text-xs text-notion-text-secondary">역할 확인 중...</p>
+            <p className="px-3 py-1 text-xs text-notion-text-secondary">Checking role...</p>
           )}
 
-          <NavSection title="공통" testId="nav-section-common">
+          <NavSection title="General" testId="nav-section-common">
             <NavItemsGroup
               items={commonNavItems}
               navEnabled={navEnabled}
@@ -434,7 +434,7 @@ export default function AppLayout() {
           </NavSection>
 
           {isLead && (
-            <NavSection title="팀장" testId="nav-section-lead">
+            <NavSection title="Team Lead" testId="nav-section-lead">
               <NavItemsGroup
                 items={LEAD_NAV}
                 navEnabled={navEnabled}
@@ -476,7 +476,7 @@ export default function AppLayout() {
                 @{user?.login}
                 {currentTeamId != null && role && (
                   <span className="ml-1">
-                    · {role === "lead" ? "팀장" : "팀원"}
+                    · {role === "lead" ? "Team Lead" : "Member"}
                   </span>
                 )}
               </p>
@@ -489,7 +489,7 @@ export default function AppLayout() {
             data-testid="logout-button"
           >
             <LogOut size={14} />
-            로그아웃
+            Log out
           </button>
         </div>
       </aside>
@@ -501,14 +501,14 @@ export default function AppLayout() {
               type="button"
               onClick={() => setSidebarOpen(true)}
               className="p-1 rounded hover:bg-sidebar-hover text-notion-text-secondary"
-              aria-label="사이드바 열기"
+              aria-label="Open sidebar"
             >
               <ChevronRight size={16} />
             </button>
           )}
           <div className="flex items-center gap-2 flex-1 max-w-md bg-notion-bg-secondary rounded px-3 py-1.5 text-sm text-notion-text-secondary border border-notion-border">
             <Search size={14} />
-            <span>검색...</span>
+            <span>Search...</span>
           </div>
           <HeaderNotifications />
         </header>

@@ -1,4 +1,4 @@
-"""contract.py 단위 테스트 — AgentResult 빌더·검증·sub-trace ID."""
+"""contract.py unit tests — AgentResult builder, validation, sub-trace ID."""
 
 import re
 

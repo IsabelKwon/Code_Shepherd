@@ -1,4 +1,4 @@
-"""M4 커리큘럼·판정 스텁."""
+"""M4 curriculum and verdict stub."""
 
 from contextlib import asynccontextmanager
 
@@ -22,8 +22,8 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(title="code-shepherd m4-curriculum-stub", version="0.1.0", lifespan=lifespan)
-# 프론트(Vite, localhost:5173)가 m4(localhost:8005)를 별도 포트로 직접 호출한다 (FRONTEND_SPEC Section 0
-# m4Api) — api-core 프록시를 거치지 않는 cross-origin 호출이라 CORS 미들웨어가 없으면 preflight에서 막힌다.
+# The frontend (Vite, localhost:5173) calls m4 (localhost:8005) directly on a separate port (FRONTEND_SPEC Section 0
+# m4Api) — a cross-origin call that does not go through the api-core proxy, so preflight is blocked without the CORS middleware.
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:5173"],
@@ -42,7 +42,7 @@ async def health():
 
 @app.post("/evaluate", response_model=M4EvaluateResponse)
 async def evaluate(payload: M4EvaluateRequest) -> M4EvaluateResponse:
-    """평가·판정 스텁."""
+    """Evaluation and verdict stub."""
     return M4EvaluateResponse(
         task_id=payload.task_id,
         pr_id=payload.pr_id,
@@ -54,7 +54,7 @@ async def evaluate(payload: M4EvaluateRequest) -> M4EvaluateResponse:
 
 @app.post("/curriculum", response_model=M4CurriculumResponse)
 async def curriculum(payload: M4CurriculumRequest) -> M4CurriculumResponse:
-    """커리큘럼 생성 스텁."""
+    """Curriculum generation stub."""
     return M4CurriculumResponse(
         task_id=payload.task_id,
         developer_id=payload.developer.id,

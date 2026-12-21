@@ -1,13 +1,13 @@
 """
-A4 — categories 마이그레이션 완전성 테스트
+A4 — categories migration completeness test
 
-_category_definitions.CATEGORY_DEFINITIONS 의 모든 키가
-Alembic 마이그레이션 파일의 INSERT 시드에 포함되어 있는지 검증한다.
+Verifies that every key in _category_definitions.CATEGORY_DEFINITIONS
+is included in the INSERT seeds of the Alembic migration files.
 
-버그 시나리오:
-    카테고리 키를 _category_definitions.py 에 추가했지만
-    마이그레이션 시드가 누락되면, lifespan 에서 DB를 로드할 때
-    해당 카테고리가 VALID_CATEGORIES 에서 빠져 HITL 이 계속 트리거된다.
+Bug scenario:
+    If a category key is added to _category_definitions.py
+    but missing from the migration seed, then when lifespan loads the DB
+    that category drops out of VALID_CATEGORIES and HITL keeps being triggered.
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ import re
 
 
 def _collect_seeded_category_names() -> set[str]:
-    """Alembic 마이그레이션 파일 전체에서 INSERT된 카테고리 이름을 수집한다."""
+    """Collect the category names INSERTed across all Alembic migration files."""
     migrations_dir = os.path.join(
         os.path.dirname(__file__), "..", "alembic", "versions"
     )
@@ -28,7 +28,7 @@ def _collect_seeded_category_names() -> set[str]:
         filepath = os.path.join(migrations_dir, filename)
         with open(filepath, encoding="utf-8") as f:
             content = f.read()
-        # ('카테고리명', '설명') 형태의 INSERT VALUES 항목 추출
+        # Extract INSERT VALUES entries of the form ('category name', 'description')
         matches = re.findall(r"\('([^']+)',\s*'[^']*'\)", content)
         seeded.update(matches)
     return seeded
@@ -36,9 +36,9 @@ def _collect_seeded_category_names() -> set[str]:
 
 def test_all_pipeline_categories_seeded_in_migrations():
     """
-    파이프라인 카테고리 키가 모두 Alembic 마이그레이션 시드에 존재해야 한다.
+    Every pipeline category key must exist in the Alembic migration seeds.
 
-    현재 AI_ML, 프로젝트관리, 코드성능검증 이 누락되어 있으므로 RED.
+    RED for now because AI_ML, 프로젝트관리 and 코드성능검증 are missing.
     """
     from app.pipeline._category_definitions import CATEGORY_DEFINITIONS
 
@@ -47,12 +47,12 @@ def test_all_pipeline_categories_seeded_in_migrations():
 
     missing = pipeline_keys - seeded_names
     assert not missing, (
-        f"마이그레이션 시드에 없는 카테고리 {len(missing)}개: {missing}\n"
-        "→ 새 Alembic 마이그레이션에 INSERT 시드를 추가하세요."
+        f"{len(missing)} categories missing from the migration seed: {missing}\n"
+        "→ add an INSERT seed to a new Alembic migration."
     )
 
 
 def test_seeded_categories_not_empty():
-    """마이그레이션 파일에서 최소 1개 이상의 카테고리가 추출되어야 한다."""
+    """At least 1 category must be extracted from the migration files."""
     seeded = _collect_seeded_category_names()
-    assert len(seeded) >= 6, f"시드 카테고리가 너무 적음: {seeded}"
+    assert len(seeded) >= 6, f"too few seeded categories: {seeded}"

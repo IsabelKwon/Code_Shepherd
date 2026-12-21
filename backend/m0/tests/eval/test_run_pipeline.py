@@ -1,8 +1,8 @@
 """
-run_pipeline.py TDD 테스트
+TDD tests for run_pipeline.py
 
-RED: run_pipeline.py가 없으므로 import 실패 → 전부 실패
-GREEN: run_pipeline.py 구현 후 통과
+RED: run_pipeline.py does not exist, so the import fails → everything fails
+GREEN: passes after implementing run_pipeline.py
 """
 
 from __future__ import annotations
@@ -17,11 +17,11 @@ EVAL_DIR = Path(__file__).parent
 
 
 # ---------------------------------------------------------------------------
-# 테스트 1: golden_dataset 로드
+# Test 1: load golden_dataset
 # ---------------------------------------------------------------------------
 
 def test_load_eval_docs_returns_only_files_that_exist():
-    """golden_dataset의 문서 중 실제 파일이 있는 것만 반환한다."""
+    """Return only golden_dataset documents whose file actually exists."""
     from tests.eval.run_pipeline import load_eval_docs
 
     docs = load_eval_docs()
@@ -31,16 +31,16 @@ def test_load_eval_docs_returns_only_files_that_exist():
         assert "file" in doc
         assert "file_type" in doc
         file_path = EVAL_DIR / doc["file"]
-        assert file_path.exists(), f"파일 없음: {file_path}"
+        assert file_path.exists(), f"File not found: {file_path}"
 
 
 # ---------------------------------------------------------------------------
-# 테스트 2: 문서 업로드 → doc_id 반환
+# Test 2: upload a document → return doc_id
 # ---------------------------------------------------------------------------
 
 @pytest.mark.asyncio
 async def test_upload_document_returns_doc_id():
-    """POST /kms/upload 호출 시 doc_id를 반환한다."""
+    """Calling POST /kms/upload returns a doc_id."""
     from tests.eval.run_pipeline import upload_document
 
     mock_response = MagicMock()
@@ -61,12 +61,12 @@ async def test_upload_document_returns_doc_id():
 
 
 # ---------------------------------------------------------------------------
-# 테스트 3: 상태 폴링 → stored 완료
+# Test 3: status polling → completes as stored
 # ---------------------------------------------------------------------------
 
 @pytest.mark.asyncio
 async def test_poll_status_returns_stored():
-    """GET /kms/status/{doc_id}가 stored를 반환하면 종료한다."""
+    """Stops when GET /kms/status/{doc_id} returns stored."""
     from tests.eval.run_pipeline import poll_until_done
 
     responses = [
@@ -97,12 +97,12 @@ async def test_poll_status_returns_stored():
 
 
 # ---------------------------------------------------------------------------
-# 테스트 4: 상태 폴링 → hitl_pending도 완료로 처리
+# Test 4: status polling → hitl_pending also counts as complete
 # ---------------------------------------------------------------------------
 
 @pytest.mark.asyncio
 async def test_poll_status_accepts_hitl_pending():
-    """hitl_pending 상태도 완료로 처리한다."""
+    """The hitl_pending status also counts as complete."""
     from tests.eval.run_pipeline import poll_until_done
 
     async def mock_get(*args, **kwargs):
@@ -123,12 +123,12 @@ async def test_poll_status_accepts_hitl_pending():
 
 
 # ---------------------------------------------------------------------------
-# 테스트 5: 폴링 타임아웃
+# Test 5: polling timeout
 # ---------------------------------------------------------------------------
 
 @pytest.mark.asyncio
 async def test_poll_status_timeout_raises():
-    """max_retries 초과 시 TimeoutError를 발생시킨다."""
+    """Raises TimeoutError when max_retries is exceeded."""
     from tests.eval.run_pipeline import poll_until_done
 
     async def mock_get(*args, **kwargs):
@@ -148,12 +148,12 @@ async def test_poll_status_timeout_raises():
 
 
 # ---------------------------------------------------------------------------
-# 테스트 6: 메타데이터 수집
+# Test 6: collect metadata
 # ---------------------------------------------------------------------------
 
 @pytest.mark.asyncio
 async def test_fetch_metadata_returns_title_category_tags():
-    """GET /kms/docs/{doc_id}/metadata에서 title/category/tags를 반환한다."""
+    """Returns title/category/tags from GET /kms/docs/{doc_id}/metadata."""
     from tests.eval.run_pipeline import fetch_metadata
 
     async def mock_get(*args, **kwargs):
@@ -181,12 +181,12 @@ async def test_fetch_metadata_returns_title_category_tags():
 
 
 # ---------------------------------------------------------------------------
-# 테스트 6b: fetch_metadata → child_chunk_count (P0 TDD)
+# Test 6b: fetch_metadata → child_chunk_count (P0 TDD)
 # ---------------------------------------------------------------------------
 
 @pytest.mark.asyncio
 async def test_fetch_metadata_returns_child_chunk_count():
-    """/details 응답의 chunks 목록에서 child 타입 개수를 child_chunk_count로 반환한다."""
+    """Returns the number of child-type entries in the /details chunks list as child_chunk_count."""
     from tests.eval.run_pipeline import fetch_metadata
 
     async def mock_get(*args, **kwargs):
@@ -225,16 +225,16 @@ async def test_fetch_metadata_returns_child_chunk_count():
         )
 
     assert "child_chunk_count" in meta, (
-        "fetch_metadata()가 'child_chunk_count' 키를 반환하지 않음 — run_pipeline.py 수정 필요"
+        "fetch_metadata() does not return the 'child_chunk_count' key — run_pipeline.py needs a fix"
     )
     assert meta["child_chunk_count"] == 3, (
-        f"child 청크 수 불일치: 예상=3, 실제={meta.get('child_chunk_count')}"
+        f"child chunk count mismatch: expected=3, actual={meta.get('child_chunk_count')}"
     )
 
 
 @pytest.mark.asyncio
 async def test_fetch_metadata_child_chunk_count_none_when_details_fails():
-    """/details 실패 시 child_chunk_count는 None이어야 한다."""
+    """child_chunk_count must be None when /details fails."""
     from tests.eval.run_pipeline import fetch_metadata
 
     async def mock_get(*args, **kwargs):
@@ -257,16 +257,16 @@ async def test_fetch_metadata_child_chunk_count_none_when_details_fails():
         )
 
     assert meta.get("child_chunk_count") is None, (
-        f"details 실패 시 child_chunk_count는 None이어야 함. 실제: {meta.get('child_chunk_count')}"
+        f"child_chunk_count must be None when details fails. Actual: {meta.get('child_chunk_count')}"
     )
 
 
 # ---------------------------------------------------------------------------
-# 테스트 6c: build_output_entry → child_chunk_count (P0 TDD)
+# Test 6c: build_output_entry → child_chunk_count (P0 TDD)
 # ---------------------------------------------------------------------------
 
 def test_build_output_entry_includes_child_chunk_count():
-    """build_output_entry()가 child_chunk_count를 출력에 포함해야 한다."""
+    """build_output_entry() must include child_chunk_count in the output."""
     from tests.eval.run_pipeline import build_output_entry
 
     entry = build_output_entry(
@@ -283,17 +283,17 @@ def test_build_output_entry_includes_child_chunk_count():
     )
 
     assert "child_chunk_count" in entry, (
-        "build_output_entry() 반환값에 'child_chunk_count' 키 없음 — run_pipeline.py 수정 필요"
+        "no 'child_chunk_count' key in the build_output_entry() return value — run_pipeline.py needs a fix"
     )
     assert entry["child_chunk_count"] == 5
 
 
 # ---------------------------------------------------------------------------
-# 테스트 7: pipeline_output.json 형식 검증
+# Test 7: verify the pipeline_output.json format
 # ---------------------------------------------------------------------------
 
 def test_build_output_entry_has_required_fields():
-    """pipeline_output.json 항목이 run_eval.py가 읽을 수 있는 형식인지 확인한다."""
+    """Check that pipeline_output.json entries are in a format run_eval.py can read."""
     from tests.eval.run_pipeline import build_output_entry
 
     entry = build_output_entry(
@@ -319,11 +319,11 @@ def test_build_output_entry_has_required_fields():
 
 
 # ---------------------------------------------------------------------------
-# T1: fetch_metadata → parsing_time_ms, parser_used (Stage 1 성능)
+# T1: fetch_metadata → parsing_time_ms, parser_used (Stage 1 performance)
 # ---------------------------------------------------------------------------
 
 def _make_url_aware_mock(details_extra: dict | None = None):
-    """URL 패턴별로 다른 응답을 반환하는 mock GET 함수."""
+    """Mock GET function that returns a different response per URL pattern."""
     async def mock_get(*args, **kwargs):
         url = args[0] if args else ""
         resp = MagicMock()
@@ -354,28 +354,28 @@ def _make_url_aware_mock(details_extra: dict | None = None):
 
 @pytest.mark.asyncio
 async def test_fetch_metadata_returns_parsing_time_ms():
-    """/details 응답에서 parsing_time_ms를 수집해야 한다 (T1)."""
+    """Must collect parsing_time_ms from the /details response (T1)."""
     from tests.eval.run_pipeline import fetch_metadata
 
     with patch("httpx.AsyncClient.get", side_effect=_make_url_aware_mock()):
         meta = await fetch_metadata(base_url="http://localhost:8000", doc_id="test-id")
 
     assert "parsing_time_ms" in meta, (
-        f"fetch_metadata()에 parsing_time_ms 없음. 키: {sorted(meta.keys())}"
+        f"no parsing_time_ms in fetch_metadata(). Keys: {sorted(meta.keys())}"
     )
     assert meta["parsing_time_ms"] == 5200
 
 
 @pytest.mark.asyncio
 async def test_fetch_metadata_returns_parser_used():
-    """/details 응답에서 parser_used를 수집해야 한다 (T1)."""
+    """Must collect parser_used from the /details response (T1)."""
     from tests.eval.run_pipeline import fetch_metadata
 
     with patch("httpx.AsyncClient.get", side_effect=_make_url_aware_mock()):
         meta = await fetch_metadata(base_url="http://localhost:8000", doc_id="test-id")
 
     assert "parser_used" in meta, (
-        f"fetch_metadata()에 parser_used 없음. 키: {sorted(meta.keys())}"
+        f"no parser_used in fetch_metadata(). Keys: {sorted(meta.keys())}"
     )
     assert meta["parser_used"] == "pymupdf"
 
@@ -386,21 +386,21 @@ async def test_fetch_metadata_returns_parser_used():
 
 @pytest.mark.asyncio
 async def test_fetch_metadata_returns_stage5_latency_ms():
-    """/details 응답에서 stage5_latency_ms를 수집해야 한다 (T5)."""
+    """Must collect stage5_latency_ms from the /details response (T5)."""
     from tests.eval.run_pipeline import fetch_metadata
 
     with patch("httpx.AsyncClient.get", side_effect=_make_url_aware_mock()):
         meta = await fetch_metadata(base_url="http://localhost:8000", doc_id="test-id")
 
     assert "stage5_latency_ms" in meta, (
-        f"fetch_metadata()에 stage5_latency_ms 없음. 키: {sorted(meta.keys())}"
+        f"no stage5_latency_ms in fetch_metadata(). Keys: {sorted(meta.keys())}"
     )
     assert meta["stage5_latency_ms"] == 8100
 
 
 @pytest.mark.asyncio
 async def test_fetch_metadata_stage5_latency_ms_none_when_absent():
-    """/details에 stage5_latency_ms 없을 때 None 반환해야 한다."""
+    """Must return None when /details has no stage5_latency_ms."""
     from tests.eval.run_pipeline import fetch_metadata
 
     with patch("httpx.AsyncClient.get", side_effect=_make_url_aware_mock({"stage5_latency_ms": None})):
@@ -414,7 +414,7 @@ async def test_fetch_metadata_stage5_latency_ms_none_when_absent():
 # ---------------------------------------------------------------------------
 
 def test_build_output_entry_includes_parsing_time_ms():
-    """build_output_entry()는 parsing_time_ms를 output에 포함해야 한다 (T1)."""
+    """build_output_entry() must include parsing_time_ms in the output (T1)."""
     from tests.eval.run_pipeline import build_output_entry
 
     entry = build_output_entry(
@@ -429,7 +429,7 @@ def test_build_output_entry_includes_parsing_time_ms():
 
 
 def test_build_output_entry_includes_parser_used():
-    """build_output_entry()는 parser_used를 output에 포함해야 한다 (T1)."""
+    """build_output_entry() must include parser_used in the output (T1)."""
     from tests.eval.run_pipeline import build_output_entry
 
     entry = build_output_entry(
@@ -449,7 +449,7 @@ def test_build_output_entry_includes_parser_used():
 # ---------------------------------------------------------------------------
 
 def _make_chunk_dist_mock(chunks: list[dict]):
-    """T3 전용 URL-aware mock: /details에 원하는 chunks 배열을 주입한다."""
+    """URL-aware mock for T3: injects the desired chunks array into /details."""
     async def mock_get(*args, **kwargs):
         url = args[0] if args else ""
         resp = MagicMock()
@@ -471,7 +471,7 @@ def _make_chunk_dist_mock(chunks: list[dict]):
 
 @pytest.mark.asyncio
 async def test_fetch_metadata_returns_parent_chunk_count():
-    """/details chunks에서 parent 타입 개수를 parent_chunk_count로 반환해야 한다 (T3)."""
+    """Must return the number of parent-type /details chunks as parent_chunk_count (T3)."""
     from tests.eval.run_pipeline import fetch_metadata
 
     chunks = [
@@ -486,7 +486,7 @@ async def test_fetch_metadata_returns_parent_chunk_count():
         meta = await fetch_metadata(base_url="http://localhost:8000", doc_id="test-id")
 
     assert "parent_chunk_count" in meta, (
-        f"parent_chunk_count 없음. 키: {sorted(meta.keys())}"
+        f"no parent_chunk_count. Keys: {sorted(meta.keys())}"
     )
     assert meta["parent_chunk_count"] == 2
 
@@ -496,7 +496,7 @@ async def test_fetch_metadata_returns_avg_child_per_parent():
     """avg_child_per_parent = child_count / parent_count (T3)."""
     from tests.eval.run_pipeline import fetch_metadata
 
-    # parent 2개, child 5개 → 5/2 = 2.5
+    # 2 parents, 5 children → 5/2 = 2.5
     chunks = [
         {"chunk_type": "parent", "token_count": 200},
         {"chunk_type": "child",  "token_count": 80},
@@ -511,7 +511,7 @@ async def test_fetch_metadata_returns_avg_child_per_parent():
         meta = await fetch_metadata(base_url="http://localhost:8000", doc_id="test-id")
 
     assert "avg_child_per_parent" in meta, (
-        f"avg_child_per_parent 없음. 키: {sorted(meta.keys())}"
+        f"no avg_child_per_parent. Keys: {sorted(meta.keys())}"
     )
     assert meta["avg_child_per_parent"] == pytest.approx(2.5, abs=0.01)
 
@@ -532,14 +532,14 @@ async def test_fetch_metadata_returns_avg_chunk_tokens():
         meta = await fetch_metadata(base_url="http://localhost:8000", doc_id="test-id")
 
     assert "avg_chunk_tokens" in meta, (
-        f"avg_chunk_tokens 없음. 키: {sorted(meta.keys())}"
+        f"no avg_chunk_tokens. Keys: {sorted(meta.keys())}"
     )
     assert meta["avg_chunk_tokens"] == pytest.approx(133.33, abs=0.01)
 
 
 @pytest.mark.asyncio
 async def test_fetch_metadata_avg_child_per_parent_none_when_no_parents():
-    """부모 청크가 없으면 avg_child_per_parent는 None이어야 한다 (zero-division 방지)."""
+    """Without parent chunks, avg_child_per_parent must be None (prevents zero-division)."""
     from tests.eval.run_pipeline import fetch_metadata
 
     chunks = [{"chunk_type": "child", "token_count": 80}]
@@ -548,13 +548,13 @@ async def test_fetch_metadata_avg_child_per_parent_none_when_no_parents():
         meta = await fetch_metadata(base_url="http://localhost:8000", doc_id="test-id")
 
     assert meta.get("avg_child_per_parent") is None, (
-        f"parent 없을 때 avg_child_per_parent가 None이 아님: {meta.get('avg_child_per_parent')}"
+        f"avg_child_per_parent is not None when there is no parent: {meta.get('avg_child_per_parent')}"
     )
 
 
 @pytest.mark.asyncio
 async def test_fetch_metadata_chunk_stats_none_when_chunks_empty():
-    """chunks 배열이 비어있으면 분포 지표 모두 None이어야 한다."""
+    """If the chunks array is empty, all distribution metrics must be None."""
     from tests.eval.run_pipeline import fetch_metadata
 
     with patch("httpx.AsyncClient.get", side_effect=_make_chunk_dist_mock([])):
@@ -566,7 +566,7 @@ async def test_fetch_metadata_chunk_stats_none_when_chunks_empty():
 
 
 def test_build_output_entry_includes_chunk_distribution():
-    """build_output_entry()는 T3 chunk 분포 지표를 포함해야 한다."""
+    """build_output_entry() must include the T3 chunk distribution metrics."""
     from tests.eval.run_pipeline import build_output_entry
 
     entry = build_output_entry(

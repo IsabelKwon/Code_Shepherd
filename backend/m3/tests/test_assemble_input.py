@@ -1,7 +1,7 @@
-"""⓪ assemble_input 단위테스트 — 계약 기준(contracts/README.md 표 ⓪) + §9.4 입력 다이어트.
+"""⓪ assemble_input unit tests — contract criteria (contracts/README.md table ⓪) + §9.4 input diet.
 
-브리프 기준: "샘플 payload → 스키마 검증 통과".
-추가 기준(D2 선반영 지시): 변경 줄을 포함하는 함수 전문만 컨텍스트로 추출 (파일 전문 금지).
+Brief criterion: "sample payload → passes schema validation".
+Extra criterion (brought forward to D2): extract only full functions containing changed lines as context (no full files).
 """
 from __future__ import annotations
 
@@ -54,7 +54,7 @@ def test_sample_payload_passes_schema_and_includes_diff():
 
 def test_invalid_payload_rejected():
     with pytest.raises(ValidationError):
-        assemble_input({"file_paths": ["x.py"], "repo_meta": {}})  # diff 누락
+        assemble_input({"file_paths": ["x.py"], "repo_meta": {}})  # diff missing
 
 
 def test_changed_lines_parser():
@@ -70,8 +70,8 @@ def test_function_context_extracted_only_for_changed_function(tmp_path):
         "repo_meta": {"files_root": root},
     })
     ctx = out["pr_context"]
-    assert "def target_fn(a, b):" in ctx          # 변경 줄 포함 함수는 전문 포함
-    assert "def other_fn" not in ctx              # 변경 없는 함수는 제외 (입력 다이어트)
+    assert "def target_fn(a, b):" in ctx          # Functions with changed lines are included in full
+    assert "def other_fn" not in ctx              # Functions without changes are excluded (input diet)
 
 
 def test_module_level_change_has_no_function_context(tmp_path):
@@ -85,7 +85,7 @@ def test_module_level_change_has_no_function_context(tmp_path):
         +import sys
     """)
     out = assemble_input({"diff": diff, "file_paths": ["src/sample.py"], "repo_meta": {"files_root": root}})
-    assert "함수 컨텍스트" not in out["pr_context"]   # 함수 밖 변경 → 컨텍스트 섹션 없음
+    assert "함수 컨텍스트" not in out["pr_context"]   # Change outside a function → no context section
 
 
 def test_without_files_root_returns_diff_only():
@@ -107,6 +107,6 @@ def test_same_function_changed_twice_included_once(tmp_path):
              return y
     """)
     out = assemble_input({"diff": diff, "file_paths": ["src/sample.py"], "repo_meta": {"files_root": root}})
-    # 같은 함수 안에서 2줄이 바뀌어도 함수 컨텍스트 섹션에는 함수 전문이 1회만
+    # Even if 2 lines change in the same function, its full text appears only once in the function context section
     section = out["pr_context"].split("## 변경 함수 컨텍스트")[1]
     assert section.count("def target_fn(a, b):") == 1

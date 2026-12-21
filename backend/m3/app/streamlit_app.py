@@ -1,14 +1,14 @@
-"""Streamlit 데모 UI (세션 B 소유) - make demo
+"""Streamlit demo UI (owned by session B) - make demo
 
-시연 4장면 지원:
-  장면1/4: PR 선택 or diff 붙여넣기 -> 리뷰 실행 -> comment_md 렌더
-  장면2  : findings 테이블 (rule_id, verdict, severity, 근거 줄, 환각 배지, 출처 링크)
-  장면3  : gap 경로 - 지침공백 리포트 + 신규 지침 제안
-  장면4  : 핫스왑 - corpus 수정 -> make reindex -> 동일 PR 재실행 버튼
-           원복 버튼 - git checkout corpus/ && make reindex
+Supports the 4 demo scenes:
+  Scenes 1/4: select a PR or paste a diff -> run the review -> render comment_md
+  Scene 2   : findings table (rule_id, verdict, severity, evidence lines, hallucination badge, source link)
+  Scene 3   : gap path - guideline gap report + proposal for a new guideline
+  Scene 4   : hot swap - edit corpus -> make reindex -> button to re-run the same PR
+           Restore button - git checkout corpus/ && make reindex
 
-파이프라인 호출: src.adapters.streamlit_adapter.review() 만 사용 (src 내부 구조 비의존).
-파이프라인 미구현(D2 전) 시 안내 배너를 표시하고 앱은 정상 유지.
+Pipeline call: uses only src.adapters.streamlit_adapter.review() (does not depend on src internals).
+If the pipeline is not implemented yet (before D2), shows a notice banner and the app keeps working.
 """
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ _DEMO_SCENES = {
     "장면4 — 핫스왑 전 (httpx 정상)": "scene4_hotswap.txt",
 }
 
-# ── 코퍼스 인덱스 로드 (환각 배지 + 출처 링크용) ─────────────────────────────
+# ── load the corpus index (for hallucination badges + source links) ──────────
 
 @st.cache_resource(show_spinner=False)
 def _corpus_idx():
@@ -39,7 +39,7 @@ def _corpus_idx():
         return {}
 
 
-# ── 골든 PR 목록 로드 ────────────────────────────────────────────────────
+# ── load the golden PR list ──────────────────────────────────────────────
 
 @st.cache_resource(show_spinner=False)
 def _golden_cases():
@@ -55,7 +55,7 @@ def _reload_resources():
     _golden_cases.clear()
 
 
-# ── 헬퍼 ────────────────────────────────────────────────────────────────
+# ── helpers ─────────────────────────────────────────────────────────────
 
 def _halluc_badge(finding_dict: dict, diff: str) -> str:
     idx = _corpus_idx()
@@ -72,7 +72,7 @@ def _halluc_badge(finding_dict: dict, diff: str) -> str:
 
 
 def _source_link(rule_id: str) -> str:
-    """rule_id → corpus 파일 상대 경로 (없으면 빈 문자열)."""
+    """rule_id → relative path of the corpus file (empty string if there is none)."""
     idx = _corpus_idx()
     doc = idx.get(rule_id)
     if not doc:
@@ -96,7 +96,7 @@ def _run_review(diff: str, file_paths: list[str], files: dict[str, str]) -> tupl
 
 
 def _render_timeline(trace: list[dict]) -> None:
-    """⓪→⑤ 노드 실행 타임라인 — run_review_traced 기록 그대로 (추가 LLM 호출 없음)."""
+    """⓪→⑤ node execution timeline — exactly as recorded by run_review_traced (no extra LLM calls)."""
     if not trace:
         return
     st.subheader("파이프라인 실행 흐름")
@@ -120,7 +120,7 @@ def _run_reindex() -> tuple[bool, str]:
     return res.returncode == 0, res.stderr[:1000] if res.returncode != 0 else ""
 
 
-# ── 결과 렌더링 ──────────────────────────────────────────────────────────
+# ── result rendering ─────────────────────────────────────────────────────
 
 def _render_output(output, diff: str) -> None:
     if output.gap_report:
@@ -192,7 +192,7 @@ def _render_output(output, diff: str) -> None:
         st.code(output.comment_md, language="markdown")
 
 
-# ── 메인 UI ──────────────────────────────────────────────────────────────
+# ── main UI ──────────────────────────────────────────────────────────────
 
 def main() -> None:
     st.set_page_config(
@@ -214,7 +214,7 @@ def main() -> None:
     else:
         st.sidebar.success(f"코퍼스 규칙 {len(idx)}개 로드")
 
-    # ── 사이드바: 입력 소스 선택 ─────────────────────────────────────────
+    # ── sidebar: choose the input source ─────────────────────────────────
     st.sidebar.header("입력 방법")
     input_mode = st.sidebar.radio(
         "diff 소스",
@@ -266,7 +266,7 @@ def main() -> None:
             from eval.harness import _parse_file_paths
             file_paths = _parse_file_paths(diff)
 
-    # ── 버튼 행 ────────────────────────────────────────────────────────
+    # ── button row ─────────────────────────────────────────────────────
     col1, col2, col3, col4 = st.columns([2, 2, 2, 2])
     run_btn = col1.button(":arrow_forward: 리뷰 실행", type="primary", disabled=not diff)
     reindex_btn = col2.button(":recycle: make reindex (핫스왑)")

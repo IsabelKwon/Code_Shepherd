@@ -24,7 +24,7 @@ class ReviewIssue(Base):
     keyword: Mapped[str] = mapped_column(Text, nullable=False)
     sub_category: Mapped[Optional[str]] = mapped_column(Text)
     code_context: Mapped[Optional[str]] = mapped_column(Text)
-    code_snippet: Mapped[Optional[str]] = mapped_column(Text)  # 없으면 before_code=null
+    code_snippet: Mapped[Optional[str]] = mapped_column(Text)  # if absent, before_code=null
     suggestion: Mapped[Optional[str]] = mapped_column(Text)
     programming_language: Mapped[Optional[str]] = mapped_column(Text)
     framework: Mapped[Optional[str]] = mapped_column(Text)

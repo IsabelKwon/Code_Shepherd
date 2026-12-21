@@ -1,4 +1,4 @@
-"""지식 그래프 쿼리 스키마."""
+"""Knowledge graph query schemas."""
 
 from pydantic import BaseModel
 

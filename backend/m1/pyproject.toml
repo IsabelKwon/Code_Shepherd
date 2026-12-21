@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "m1"
 version = "0.1.0"
-description = "code-shepherd M1 오케스트레이터 — PR 웹훅 수신 → 모듈 호출"
+description = "code-shepherd M1 orchestrator — receives PR webhooks → calls modules"
 requires-python = ">=3.12"
 dependencies = [
     "fastapi>=0.111.0",

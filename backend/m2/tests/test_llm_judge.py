@@ -1,7 +1,7 @@
-"""llm_judge 테스트 — mock no-op / Minor 스킵 / 재판단 / graceful fallback.
+"""llm_judge tests — mock no-op / Minor skip / re-judging / graceful fallback.
 
-실제 LLM API 없이 통과해야 한다(_call_llm_with_retry를 Mock).
-USE_MOCK_LLM=false로 강제해 실제 경로 로직을 검증하되 LLM 호출은 stub 처리한다.
+Must pass without a real LLM API (_call_llm_with_retry is mocked).
+Forces USE_MOCK_LLM=false to check the real path logic, but stubs the LLM call.
 """
 
 import asyncio
@@ -33,11 +33,11 @@ async def test_mock_is_noop(monkeypatch):
     monkeypatch.setenv("USE_MOCK_LLM", "true")
     issues = [_issue("Critical")]
     out = await llm_judge.judge_issues(issues, _ctx(), None)
-    assert out is issues  # 원본 그대로(무해 no-op)
+    assert out is issues  # Original unchanged (harmless no-op)
     assert out[0].suggestion == "orig"
 
 
-# ── Minor 스킵 ────────────────────────────────────────────────────────────
+# ── Minor skip ────────────────────────────────────────────────────────────
 
 @pytest.mark.asyncio
 async def test_minor_skipped(monkeypatch):
@@ -50,11 +50,11 @@ async def test_minor_skipped(monkeypatch):
 
     monkeypatch.setattr(llm_judge, "_call_llm_with_retry", _spy)
     out = await llm_judge.judge_issues([_issue("Minor")], _ctx(), None)
-    assert called["n"] == 0  # Minor는 LLM 호출 안 함
+    assert called["n"] == 0  # Minor does not call the LLM
     assert out[0].severity == "Minor"
 
 
-# ── 재판단 (severity/suggestion 갱신) ──────────────────────────────────────
+# ── re-judging (updates severity/suggestion) ───────────────────────────────
 
 @pytest.mark.asyncio
 async def test_rejudge_updates_severity(monkeypatch):
@@ -69,7 +69,7 @@ async def test_rejudge_updates_severity(monkeypatch):
     assert out[0].suggestion == "parameterize query"
 
 
-# ── 파싱 실패({}) → 원본 유지 ──────────────────────────────────────────────
+# ── parsing failure ({}) → keeps the original ──────────────────────────────
 
 @pytest.mark.asyncio
 async def test_empty_result_keeps_original(monkeypatch):
@@ -84,7 +84,7 @@ async def test_empty_result_keeps_original(monkeypatch):
     assert out[0].suggestion == "orig"
 
 
-# ── 개별 이슈 예외 → 원본 fallback (전체 중단 없음) ────────────────────────
+# ── per-issue exception → falls back to the original (never stops the run) ─
 
 @pytest.mark.asyncio
 async def test_exception_falls_back_to_original(monkeypatch):
@@ -99,7 +99,7 @@ async def test_exception_falls_back_to_original(monkeypatch):
     assert out[0].suggestion == "orig"
 
 
-# ── 타임아웃 → 원본 유지 ───────────────────────────────────────────────────
+# ── timeout → keeps the original ───────────────────────────────────────────
 
 @pytest.mark.asyncio
 async def test_timeout_keeps_original(monkeypatch):
@@ -115,14 +115,14 @@ async def test_timeout_keeps_original(monkeypatch):
     assert out[0].severity == "Major"
 
 
-# ── summary 재계산 ─────────────────────────────────────────────────────────
+# ── summary recalculation ──────────────────────────────────────────────────
 
 def test_summarize_recounts():
     s = llm_judge.summarize([_issue("Critical"), _issue("Major"), _issue("Minor")])
     assert (s.critical, s.major, s.minor) == (1, 1, 1)
 
 
-# ── 프롬프트에 context 3필드 주입 ──────────────────────────────────────────
+# ── injects the 3 context fields into the prompt ───────────────────────────
 
 def test_prompt_injects_context():
     p = llm_judge.build_judge_prompt(_issue("Major"), _ctx(), "junior", ["python"])

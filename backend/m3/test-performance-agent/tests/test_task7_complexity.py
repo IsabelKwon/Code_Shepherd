@@ -1,8 +1,8 @@
-"""Task 7 — 시간복잡도 탐지기 TDD 테스트.
+"""Task 7 — time complexity detector TDD tests.
 
 depth 2 → Minor (O(n²))
 depth 3 → Major (O(n³))
-comprehension → 단일 루프로 간주 (0)
+comprehension → counts as a single loop (0)
 """
 import textwrap
 
@@ -24,11 +24,11 @@ def _write_and_detect(tmp_path, code: str):
 
 
 # ════════════════════════════════════════════
-# 부정 케이스 — 이슈 없어야 함 (4)
+# Negative cases — must have no issues (4)
 # ════════════════════════════════════════════
 
 def test_no_loops_zero_issues(tmp_path):
-    """루프 없음 → 0."""
+    """No loop → 0."""
     issues = _write_and_detect(tmp_path, """
         def foo(x):
             return x + 1
@@ -37,7 +37,7 @@ def test_no_loops_zero_issues(tmp_path):
 
 
 def test_single_loop_zero_issues(tmp_path):
-    """단일 루프 → 0 (O(n))."""
+    """Single loop → 0 (O(n))."""
     issues = _write_and_detect(tmp_path, """
         def foo(xs):
             for x in xs:
@@ -47,7 +47,7 @@ def test_single_loop_zero_issues(tmp_path):
 
 
 def test_adjacent_loops_zero_issues(tmp_path):
-    """비중첩 인접 루프 2개 → 0 (중첩 아님)."""
+    """2 adjacent, non-nested loops → 0 (not nested)."""
     issues = _write_and_detect(tmp_path, """
         def foo(xs, ys):
             for x in xs:
@@ -59,7 +59,7 @@ def test_adjacent_loops_zero_issues(tmp_path):
 
 
 def test_list_comprehension_zero_issues(tmp_path):
-    """list comprehension → 단일 루프로 간주 → 0."""
+    """list comprehension → counts as a single loop → 0."""
     issues = _write_and_detect(tmp_path, """
         def foo(xs):
             return [x * 2 for x in xs]
@@ -68,11 +68,11 @@ def test_list_comprehension_zero_issues(tmp_path):
 
 
 # ════════════════════════════════════════════
-# 긍정 케이스 — 이슈 있어야 함 (2)
+# Positive cases — must have issues (2)
 # ════════════════════════════════════════════
 
 def test_double_nested_loop_minor(tmp_path):
-    """이중 중첩 → PERF-001 Minor 1건 (O(n²))."""
+    """Doubly nested → 1 PERF-001 Minor (O(n²))."""
     issues = _write_and_detect(tmp_path, """
         def foo(xs, ys):
             for x in xs:
@@ -85,7 +85,7 @@ def test_double_nested_loop_minor(tmp_path):
 
 
 def test_triple_nested_loop_major(tmp_path):
-    """삼중 중첩 → PERF-001 Major 1건 (O(n³))."""
+    """Triply nested → 1 PERF-001 Major (O(n³))."""
     issues = _write_and_detect(tmp_path, """
         def foo(xs, ys, zs):
             for x in xs:

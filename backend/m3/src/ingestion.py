@@ -1,9 +1,9 @@
-"""ingestion — corpus/*.md → §단위 청크 → 임베딩(src/embeddings) → Chroma
+"""ingestion — corpus/*.md → chunks per § section → embeddings (src/embeddings) → Chroma
 
-원커맨드 재인덱싱 (핫스왑 시연의 핵심): make reindex → 컬렉션 드롭 후 전체 재구축.
-청크 메타데이터는 contracts.Chunk 필드와 1:1 (rule_id, section, severity, source_path).
-임베딩: src/embeddings.embed_texts — provider(.env)·캐시·차원검증 단일 관리.
-컬렉션 metadata 에 임베딩 provider/model/dims 기록 → retrieve 가 불일치 검출.
+One-command re-indexing (the core of the hot-swap demo): make reindex → drop the collection and rebuild everything.
+Chunk metadata is 1:1 with the contracts.Chunk fields (rule_id, section, severity, source_path).
+Embeddings: src/embeddings.embed_texts — one place for provider (.env), cache and dimension check.
+The collection metadata records the embedding provider/model/dims → retrieve detects mismatches.
 """
 from __future__ import annotations
 
@@ -30,10 +30,10 @@ class _Chunk(NamedTuple):
 
 
 def _parse_corpus_file(path: Path) -> list[_Chunk]:
-    """마크다운 파일 → §단위 청크 목록."""
+    """Markdown file → list of chunks per § section."""
     raw = path.read_text(encoding="utf-8")
 
-    # rule_id: 첫 줄 # [CONV-API-001] 형태에서 추출
+    # rule_id: extracted from the first line in the form # [CONV-API-001]
     first_line = raw.split("\n")[0]
     id_match = re.search(r"\[([A-Z]+-[A-Z]+-\d+)\]", first_line)
     if not id_match:
@@ -46,7 +46,7 @@ def _parse_corpus_file(path: Path) -> list[_Chunk]:
 
     source_path = f"corpus/{path.name}"
 
-    # §단위 분할: "## §N" 헤딩 앞에서 split
+    # Split per § section: split before "## §N" headings
     parts = re.split(r"(?=^## §)", raw, flags=re.MULTILINE)
 
     chunks: list[_Chunk] = []
@@ -70,37 +70,37 @@ def _parse_corpus_file(path: Path) -> list[_Chunk]:
 
 
 def reindex() -> None:
-    """corpus/*.md → Chroma 전체 재인덱싱 (핫스왑 원커맨드)."""
+    """corpus/*.md → full Chroma re-indexing (one-command hot swap)."""
     corpus_dir = Path(CORPUS_DIR)
     md_files = sorted(f for f in corpus_dir.glob("*.md") if f.name != "README.md")
 
     if not md_files:
-        print(f"[ingestion] corpus 파일 없음: {corpus_dir.resolve()}")
+        print(f"[ingestion] no corpus files: {corpus_dir.resolve()}")
         return
 
-    # 1. 파싱
+    # 1. Parse
     all_chunks: list[_Chunk] = []
     for f in md_files:
         parsed = _parse_corpus_file(f)
-        print(f"[ingestion] {f.name} → {len(parsed)}청크")
+        print(f"[ingestion] {f.name} → {len(parsed)} chunks")
         all_chunks.extend(parsed)
-    print(f"[ingestion] 총 {len(all_chunks)}개 청크 파싱 완료")
+    print(f"[ingestion] {len(all_chunks)} chunks parsed in total")
 
-    # 2. 임베딩 (캐시 우선 — provider 는 .env EMBEDDING_PROVIDER)
+    # 2. Embed (cache first — the provider is EMBEDDING_PROVIDER in .env)
     texts = [c.text for c in all_chunks]
     embeddings = embed_texts(texts)
-    print(f"[ingestion] 임베딩 {len(embeddings)}개 완료 "
+    print(f"[ingestion] {len(embeddings)} embeddings done "
           f"(provider={config.EMBEDDING_PROVIDER}, dims={len(embeddings[0])})")
 
-    # 3. Chroma 재구축: 기존 컬렉션 드롭 → 재생성
+    # 3. Rebuild Chroma: drop the existing collection → recreate it
     chroma = chromadb.PersistentClient(path=CHROMA_DIR)
     try:
         chroma.delete_collection(CHROMA_COLLECTION)
-        print(f"[ingestion] 기존 컬렉션 '{CHROMA_COLLECTION}' 삭제")
+        print(f"[ingestion] deleted the existing collection '{CHROMA_COLLECTION}'")
     except Exception:
         pass
 
-    # metadata 에 임베딩 출처 기록 — retrieve 가 질의 모델과 대조해 오염 차단
+    # Record the embedding origin in metadata — retrieve compares it with the query model to block corruption
     collection = chroma.create_collection(
         name=CHROMA_COLLECTION,
         metadata={
@@ -129,7 +129,7 @@ def reindex() -> None:
     )
     print(
         f"[ingestion] Chroma '{CHROMA_COLLECTION}' "
-        f"인덱싱 완료: {len(all_chunks)}개 청크 ({CHROMA_DIR})"
+        f"Indexing done: {len(all_chunks)} chunks ({CHROMA_DIR})"
     )
 
 

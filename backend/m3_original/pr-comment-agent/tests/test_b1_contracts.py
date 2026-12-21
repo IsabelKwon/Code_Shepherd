@@ -7,12 +7,12 @@ from contracts import CombinedIssue, Issue, ReviewReport, ReviewSummary
 
 class TestIssueMirror:
     def test_rag_context_defaults_empty(self):
-        """Dev3 미러 Issue도 rag_context 칸이 있어 JSON 파싱 시 안 버려짐."""
+        """The Dev3 mirror Issue also has a rag_context field, so it is not dropped when parsing JSON."""
         issue = Issue(severity="Minor", file="a.py", message="m", rule_id="r")
         assert issue.rag_context == ""
 
     def test_rag_context_roundtrip_from_dict(self):
-        """Dev3가 보낸 dict에 rag_context 있으면 그대로 유지."""
+        """If the dict sent by Dev3 has a rag_context, it is kept unchanged."""
         issue = Issue.model_validate(
             {"severity": "Major", "file": "a.py", "message": "m",
              "rule_id": "r", "rag_context": "사내 가이드 내용"}
@@ -43,12 +43,12 @@ class TestCombinedIssue:
             CombinedIssue(severity="High", file="f.py", message="m", rule_id="r")
 
     def test_rag_context_defaults_empty(self):
-        """rag_context 미지정 → 빈 문자열 (검색결과 없음/dormant)."""
+        """rag_context not given → empty string (no search results/dormant)."""
         issue = CombinedIssue(severity="Minor", file="a.py", message="m", rule_id="r")
         assert issue.rag_context == ""
 
     def test_rag_context_accepts_value(self):
-        """검색된 사내 가이드를 rag_context로 담을 수 있다 (RAG §6)."""
+        """The retrieved in-house guide can be stored in rag_context (RAG §6)."""
         issue = CombinedIssue(
             severity="Major",
             file="a.py",

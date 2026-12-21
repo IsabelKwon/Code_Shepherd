@@ -1,6 +1,6 @@
-"""result_persist.py 테스트 — review_issue INSERT 매핑·graceful.
+"""result_persist.py tests — review_issue INSERT mapping, graceful behavior.
 
-실제 DB 없이 통과해야 한다(async 세션 팩토리를 Mock 주입).
+Must pass without a real DB (a mocked async session factory is injected).
 """
 
 import pytest
@@ -46,7 +46,7 @@ def _factory(sink, raise_on_execute=False):
     return make
 
 
-# ── 매핑 단위 ──
+# ── mapping unit ──
 
 def test_issue_params_maps_severity_and_keyword():
     issue = IssueItem(severity="Critical", message="x", rule_id="SEC-B608", file="a/b.py")
@@ -57,7 +57,7 @@ def test_issue_params_maps_severity_and_keyword():
     assert p["agent"] == "security_scan"
     assert p["programming_language"] == "python"
     assert p["sub_category"] == "SEC-B608"
-    assert p["id"]  # uuid 생성됨
+    assert p["id"]  # uuid is created
 
 
 def test_severity_major_minor_mapping():
@@ -109,7 +109,7 @@ async def test_graceful_on_db_error():
     n = await persist_issues(
         _result("security_scan", issues), "alice", factory=_factory([], raise_on_execute=True)
     )
-    assert n == 0  # 예외를 삼키고 0 반환 (분석 비중단)
+    assert n == 0  # Swallows the exception and returns 0 (does not stop the analysis)
 
 
 def test_is_disabled_by_default(monkeypatch):
@@ -119,7 +119,7 @@ def test_is_disabled_by_default(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_disabled_path_does_not_touch_db(monkeypatch):
-    # factory 미주입 + 비활성 → DB 접근 없이 0
+    # factory not injected + disabled → 0 without DB access
     monkeypatch.delenv("M2_PERSIST_ENABLED", raising=False)
     issues = [IssueItem(severity="Critical", message="a", rule_id="SEC-B1")]
     n = await persist_issues(_result("security_scan", issues), "alice")
@@ -131,7 +131,7 @@ def test_severity_map_targets_are_valid_check_values():
     assert set(result_persist._SEVERITY_MAP.values()) <= {"critical", "high", "medium", "low"}
 
 
-# ── code_snippet / code_context / name_of_function / framework 채우기 ──
+# ── filling code_snippet / code_context / name_of_function / framework ──
 
 _FW_DIFF = """diff --git a/src/app.py b/src/app.py
 --- a/src/app.py
@@ -185,7 +185,7 @@ async def test_persist_fills_code_columns_from_diff():
     assert "def create_app():" in row["code_context"]
     assert row["name_of_function"] == "create_app"
     assert row["framework"] == "FastAPI"
-    assert row["framework_version"] is None  # diff에 매니페스트 없음 → None
+    assert row["framework_version"] is None  # No manifest in the diff → None
 
 
 @pytest.mark.asyncio
@@ -197,7 +197,7 @@ async def test_framework_version_from_requirements():
         factory=_factory(sink), pr_diff=_FW_DIFF_WITH_REQS,
     )
     assert sink[0]["framework"] == "FastAPI"
-    assert sink[0]["framework_version"] == "0.110.1"  # requirements.txt에서 추출
+    assert sink[0]["framework_version"] == "0.110.1"  # Extracted from requirements.txt
 
 
 @pytest.mark.asyncio
@@ -209,7 +209,7 @@ async def test_framework_version_from_package_json():
         factory=_factory(sink), pr_diff=_PKG_JSON_DIFF,
     )
     assert sink[0]["framework"] == "React"
-    assert sink[0]["framework_version"] == "18.2.0"  # ^ 제거
+    assert sink[0]["framework_version"] == "18.2.0"  # ^ removed
 
 
 def test_issue_params_without_code_map_leaves_columns_none():

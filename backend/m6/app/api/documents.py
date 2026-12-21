@@ -1,4 +1,4 @@
-"""문서 중복 검사 + 프레임워크 메타데이터 학습 엔드포인트."""
+"""Document duplicate check + framework metadata learning endpoints."""
 
 from __future__ import annotations
 
@@ -25,7 +25,7 @@ class CheckDuplicateResponse(BaseModel):
 
 @router.post("/check-duplicate", response_model=CheckDuplicateResponse)
 async def check_duplicate(payload: CheckDuplicateRequest) -> CheckDuplicateResponse:
-    """동일 원본 URL의 미배제 문서 존재 여부 확인."""
+    """Checks whether a non-excluded document with the same original URL exists."""
     conn = await asyncpg.connect(_PG_DSN)
     try:
         row = await conn.fetchrow(
@@ -50,7 +50,7 @@ class MetadataLearnRequest(BaseModel):
 
 @router.post("/metadata/learn", status_code=200)
 async def learn_metadata(payload: MetadataLearnRequest) -> dict[str, str]:
-    """프레임워크 URL 패턴/지원 언어 학습 - HITL 메타데이터 보정."""
+    """Learns framework URL patterns/supported languages - HITL metadata correction."""
     conn = await asyncpg.connect(_PG_DSN)
     try:
         await conn.execute(
@@ -82,7 +82,7 @@ class MetadataResumeRequest(BaseModel):
 
 @router.post("/metadata/resume", status_code=202)
 async def resume_metadata(payload: MetadataResumeRequest) -> dict[str, str]:
-    """HITL 메타데이터 입력(또는 skip) 후 crawl -> extract 파이프라인 재개."""
+    """Resumes the crawl -> extract pipeline after HITL metadata input (or skip)."""
     source_prefix = payload.framework.lower() if payload.framework else "external"
     if payload.framework:
         conn = await asyncpg.connect(_PG_DSN)

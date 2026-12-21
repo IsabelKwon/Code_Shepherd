@@ -1,6 +1,6 @@
 /**
- * 학습 카드 생성 흐름 — POST /api/learn 호출 후 scan_id로 GET /api/pr/{scan_id}를 폴링한다
- * (T9, FRONTEND_SPEC Section 2/3: 2초 간격, 이슈 3개의 plan.status가 모두 종료 상태가 되면 중단).
+ * Learning card generation flow — calls POST /api/learn, then polls GET /api/pr/{scan_id} with the scan_id
+ * (T9, FRONTEND_SPEC Section 2/3: every 2 seconds, stopping once plan.status of all 3 issues is terminal).
  */
 
 import { useCallback, useRef, useState } from "react";

@@ -1,4 +1,4 @@
-﻿"""tests/test_pipeline.py — Celery 파이프라인 태스크 단위 테스트 (mock 기반)."""
+﻿"""tests/test_pipeline.py — Celery pipeline task unit tests (mock-based)."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ class TestPrescanTask:
     @patch("app.worker.tasks.asyncio.run")
     @patch("app.worker.tasks._emit")
     def test_prescan_emits_running_then_done_event(self, mock_emit, mock_run):
-        """prescan 시작 시 Input/RUNNING, 성공 시 Input/DONE step_update 이벤트 발행."""
+        """Publishes the step_update events Input/RUNNING when prescan starts and Input/DONE on success."""
         mock_run.return_value = {
             "skip": False, "doc_id": "doc_abc123", "url": "https://nestjs.com",
             "session_id": "test-session-id",
@@ -36,7 +36,7 @@ class TestPrescanTask:
     @patch("app.worker.tasks._set_failed_sync")
     @patch("app.worker.tasks._emit")
     def test_prescan_sets_failed_on_exception(self, mock_emit, mock_set_failed, mock_run):
-        """prescan 예외 발생 시 _set_failed_sync 호출."""
+        """Calls _set_failed_sync when prescan raises an exception."""
         mock_run.side_effect = RuntimeError("connection refused")
 
         from app.worker.tasks import prescan_task
@@ -48,7 +48,7 @@ class TestPrescanTask:
     @patch("app.worker.tasks.asyncio.run")
     @patch("app.worker.tasks._emit")
     def test_prescan_emits_skipped_and_finished_on_duplicate(self, mock_emit, mock_run):
-        """중복 문서 감지 시 SKIPPED + finished 이벤트를 순서대로 발행."""
+        """Publishes SKIPPED + finished events in order when a duplicate document is detected."""
         mock_run.return_value = {
             "skip": True, "doc_id": "doc_dup123", "session_id": "test-session-id",
             "skip_reason": "이미 처리된 문서입니다 (doc_id=doc_dup123, state=COMMITTED) - 파이프라인을 건너뜁니다.",
@@ -79,7 +79,7 @@ class TestPrescanTask:
     def test_prescan_emits_metadata_required_without_finished_when_framework_unmatched(
         self, mock_emit, mock_run
     ):
-        """프레임워크 미인식 시 metadata_required 이벤트만 발행하고 finished는 보내지 않음."""
+        """If the framework is not recognized, publishes only the metadata_required event and does not send finished."""
         mock_run.return_value = {
             "skip": False, "awaiting_metadata": True,
             "doc_id": "doc_new123", "url": "https://docs.astro.build/",
@@ -110,7 +110,7 @@ class TestCrawlTask:
     @patch("app.worker.tasks.asyncio.run")
     @patch("app.worker.tasks._emit")
     def test_crawl_skips_when_flag_set(self, mock_emit, mock_run):
-        """skip=True 컨텍스트는 crawl을 건너뜀."""
+        """A skip=True context skips crawl."""
         from app.worker.tasks import crawl_task
         ctx = {"skip": True, "doc_id": "doc_abc", "session_id": "sid"}
         result = crawl_task.run(ctx)
@@ -120,7 +120,7 @@ class TestCrawlTask:
     @patch("app.worker.tasks.asyncio.run")
     @patch("app.worker.tasks._emit")
     def test_crawl_skips_when_awaiting_metadata(self, mock_emit, mock_run):
-        """awaiting_metadata=True 컨텍스트는 crawl을 건너뜀 (HITL 대기)."""
+        """An awaiting_metadata=True context skips crawl (waiting for HITL)."""
         from app.worker.tasks import crawl_task
         ctx = {"skip": False, "awaiting_metadata": True, "doc_id": "doc_abc", "session_id": "sid"}
         result = crawl_task.run(ctx)
@@ -131,7 +131,7 @@ class TestCrawlTask:
     @patch("app.worker.tasks.asyncio.run")
     @patch("app.worker.tasks._emit")
     def test_crawl_emits_running_then_done_event(self, mock_emit, mock_run):
-        """crawl 시작 시 Crawler/RUNNING, 성공 시 Crawler/DONE step_update 이벤트."""
+        """step_update events Crawler/RUNNING when crawl starts and Crawler/DONE on success."""
         ctx = {"skip": False, "doc_id": "doc_abc", "url": "https://x.com", "session_id": "sid"}
         mock_run.return_value = {**ctx, "chunks": ["chunk1"]}
 
@@ -154,7 +154,7 @@ class TestCrawlTask:
 class TestExtractTextNoiseStripping:
     @pytest.mark.asyncio
     async def test_strips_banner_menu_and_version_noise_outside_main(self):
-        """nav/header 밖의 배너·메뉴·버전 안내(예: nextjs.org)도 본문(main) 추출 시 제거됨."""
+        """Banners, menus and version notices outside nav/header (e.g. nextjs.org) are also removed when extracting the body (main)."""
         from app.worker.tasks import _extract_text
 
         html = """
@@ -200,7 +200,7 @@ class TestExtractTask:
     @patch("app.worker.tasks.asyncio.run")
     @patch("app.worker.tasks._emit")
     def test_extract_skips_when_flag_set(self, mock_emit, mock_run):
-        """skip=True 컨텍스트는 extract를 건너뜀."""
+        """A skip=True context skips extract."""
         from app.worker.tasks import extract_task
         ctx = {"skip": True, "session_id": "sid"}
         result = extract_task.run(ctx)
@@ -209,7 +209,7 @@ class TestExtractTask:
     @patch("app.worker.tasks.asyncio.run")
     @patch("app.worker.tasks._emit")
     def test_extract_skips_when_awaiting_metadata(self, mock_emit, mock_run):
-        """awaiting_metadata=True 컨텍스트는 extract를 건너뜀 (HITL 대기)."""
+        """An awaiting_metadata=True context skips extract (waiting for HITL)."""
         from app.worker.tasks import extract_task
         ctx = {"skip": False, "awaiting_metadata": True, "doc_id": "doc_abc", "session_id": "sid"}
         result = extract_task.run(ctx)
@@ -220,7 +220,7 @@ class TestExtractTask:
     @patch("app.worker.tasks.asyncio.run")
     @patch("app.worker.tasks._emit")
     def test_extract_emits_running_done_and_finished(self, mock_emit, mock_run):
-        """extract 시작 시 Extractor/RUNNING, 성공 시 Extractor/DONE + finished 이벤트 순서대로."""
+        """Extractor/RUNNING when extract starts, then Extractor/DONE + finished events in order on success."""
         ctx = {
             "skip": False, "doc_id": "doc_abc",
             "chunks": ["text"], "session_id": "sid",
@@ -245,8 +245,8 @@ class TestExtractTask:
     @patch("app.worker.tasks.asyncio.run")
     @patch("app.worker.tasks._emit")
     def test_extract_emits_failed_with_reason_when_no_concepts_found(self, mock_emit, mock_run):
-        """문서 전체가 노이즈로 판정되어 적재 가능한 개념이 없으면 Extractor/FAILED + 안내
-        문구(reason)를 emit하고, 재시도 없이 finished를 emit한다 (crawling-chunking-guide §2)."""
+        """If the whole document is judged to be noise and there is no concept to store, emits Extractor/FAILED + a
+        message (reason), then emits finished without retrying (crawling-chunking-guide §2)."""
         ctx = {
             "skip": False, "doc_id": "doc_abc",
             "chunks": ["text"], "session_id": "sid",
@@ -273,7 +273,7 @@ class TestExtractTask:
 class TestFetchMeta:
     @pytest.mark.asyncio
     async def test_returns_default_lang_when_head_request_fails(self):
-        """HEAD 요청 실패 시에도 content_lang이 'ko' 기본값을 유지하고 예외 없이 반환됨."""
+        """Even if the HEAD request fails, content_lang keeps its default 'ko' and it returns without an exception."""
         from app.worker.tasks import _fetch_meta
 
         mock_get_resp = MagicMock()
@@ -294,7 +294,7 @@ class TestFetchMeta:
 
     @pytest.mark.asyncio
     async def test_detects_english_lang_from_content_language_header(self):
-        """HEAD 응답의 Content-Language가 en이면 content_lang='en'으로 설정됨."""
+        """If Content-Language in the HEAD response is en, sets content_lang='en'."""
         from app.worker.tasks import _fetch_meta
 
         mock_head_resp = MagicMock()
@@ -316,7 +316,7 @@ class TestFetchMeta:
 
     @pytest.mark.asyncio
     async def test_falls_back_to_get_response_etag_when_head_omits_it(self):
-        """HEAD 응답에 etag가 없으면 GET 응답 헤더의 etag로 보강한다 (knowledge_documents.etag 누락 방지)."""
+        """If the HEAD response has no etag, uses the etag from the GET response headers (prevents a missing knowledge_documents.etag)."""
         from app.worker.tasks import _fetch_meta
 
         mock_head_resp = MagicMock()
@@ -338,7 +338,7 @@ class TestFetchMeta:
 
     @pytest.mark.asyncio
     async def test_head_etag_takes_precedence_over_get_etag(self):
-        """HEAD 응답에 etag가 있으면 GET 응답의 etag로 덮어쓰지 않는다."""
+        """If the HEAD response has an etag, it is not overwritten with the one from the GET response."""
         from app.worker.tasks import _fetch_meta
 
         mock_head_resp = MagicMock()
@@ -393,7 +393,7 @@ class TestChunkText:
         assert chunks == [""]
 
     def test_snaps_to_markdown_header_within_window(self):
-        """30000~40000자 윈도우 내에서 가장 가까운 마크다운 헤더 직전에서 청크를 마감한다."""
+        """Ends the chunk just before the nearest markdown header within the 30000-40000 character window."""
         from app.worker.tasks import _chunk_text
         text = "A" * 25 + "\n\n## Section\n" + "B" * 25
         chunks = _chunk_text(text, min_len=20, max_len=45, overlap=0)
@@ -401,7 +401,7 @@ class TestChunkText:
         assert chunks[1].startswith("## Section")
 
     def test_falls_back_to_paragraph_break_without_header(self):
-        """헤더가 없으면 빈 줄(문단 경계)에서 청크를 마감한다."""
+        """Without a header, ends the chunk at a blank line (paragraph boundary)."""
         from app.worker.tasks import _chunk_text
         text = "A" * 25 + "\n\n" + "B" * 25
         chunks = _chunk_text(text, min_len=20, max_len=45, overlap=0)
@@ -409,7 +409,7 @@ class TestChunkText:
         assert chunks[1] == "B" * 25
 
     def test_overlap_duplicates_trailing_context_into_next_chunk(self):
-        """청크 경계의 마지막 overlap자를 다음 청크 상단에 중복 적재한다."""
+        """Repeats the last overlap characters at the chunk boundary at the top of the next chunk."""
         from app.worker.tasks import _chunk_text
         text = "A" * 25 + "\n\n" + "B" * 25
         chunks = _chunk_text(text, min_len=20, max_len=45, overlap=5)
@@ -426,8 +426,8 @@ class TestMockExtract:
         assert "Django" in result[0]["domains"] or "django" in result[0]["domains"]
 
     def test_concept_name_matches_pascal_case_pattern(self):
-        """crawling-chunking-guide-v3.md §2 — concept_name은 concept_ 접두사/해시 접미사/
-        프레임워크 원형(예: 'Next.js') 없이 ^[A-Z][a-zA-Z0-9]+$ PascalCase여야 한다."""
+        """crawling-chunking-guide-v3.md §2 — concept_name must be PascalCase ^[A-Z][a-zA-Z0-9]+$, without a
+        concept_ prefix, hash suffix or raw framework name (e.g. 'Next.js')."""
         import re
 
         from app.domain.models import ConceptExtractionSchema
@@ -436,7 +436,7 @@ class TestMockExtract:
         result = _mock_extract("chunk", {"framework": "Next.js", "source_prefix": "nextjs"})
 
         assert re.match(r"^[A-Z][a-zA-Z0-9]+$", result[0]["concept_name"])
-        # ConceptExtractionSchema 검증을 통과해야 한다 (디스크 적재 차단 방지)
+        # Must pass the ConceptExtractionSchema validation (so that storage is not blocked)
         ConceptExtractionSchema(**result[0])
 
     def test_concept_name_deterministic(self):
@@ -448,7 +448,7 @@ class TestMockExtract:
         assert r1[0]["concept_name"] == r2[0]["concept_name"]
 
     def test_domains_classified_from_allowed_domains_metadata(self):
-        """Layer 0 - allowed_domains가 주입되면 domains를 그 중에서 선택한다."""
+        """Layer 0 - when allowed_domains is injected, chooses domains from it."""
         from app.worker.tasks import _mock_extract
         result = _mock_extract(
             "chunk", {"framework": "Django", "source_prefix": "django"},
@@ -459,21 +459,21 @@ class TestMockExtract:
 
 class TestEnsureDomains:
     def test_filters_domains_to_allowed_list(self):
-        """허용 도메인 목록 밖의 값은 제거한다."""
+        """Removes values outside the allowed domain list."""
         from app.worker.tasks import _ensure_domains
         concept = {"domains": ["django", "security"]}
         _ensure_domains(concept, {"source_prefix": "django"}, ["security", "performance"])
         assert concept["domains"] == ["security"]
 
     def test_falls_back_to_first_allowed_domain_when_empty(self):
-        """domains가 비어있으면 [Checkpoint] 허용 도메인의 첫 항목으로 보정한다."""
+        """[Checkpoint] if domains is empty, corrects it to the first allowed domain."""
         from app.worker.tasks import _ensure_domains
         concept = {"domains": []}
         _ensure_domains(concept, {"source_prefix": "django"}, ["security", "performance"])
         assert concept["domains"] == ["security"]
 
     def test_keeps_source_prefix_when_no_allowed_domains_registered(self):
-        """허용 도메인 레지스트리가 비어있으면 source_prefix로 폴백한다."""
+        """Falls back to source_prefix if the allowed domain registry is empty."""
         from app.worker.tasks import _ensure_domains
         concept = {"domains": []}
         _ensure_domains(concept, {"source_prefix": "django"}, [])
@@ -481,10 +481,10 @@ class TestEnsureDomains:
 
 
 class TestValidateConcepts:
-    """_validate_concepts — Pydantic 강제 파싱 + 논리 무결성 검증 (crawling-chunking-guide-v2.md §1, §2)."""
+    """_validate_concepts — Pydantic forced parsing + logical integrity check (crawling-chunking-guide-v2.md §1, §2)."""
 
     def test_normalizes_valid_concepts_via_model_dump(self):
-        """유효한 개념은 ConceptExtractionSchema.model_dump() 결과로 정규화되어 반환된다."""
+        """Valid concepts are returned normalized as the result of ConceptExtractionSchema.model_dump()."""
         from app.worker.tasks import _validate_concepts
 
         concepts = [{
@@ -501,8 +501,8 @@ class TestValidateConcepts:
         assert result[0]["mechanism"] == []
 
     def test_skips_concept_with_description_noise_without_raising(self):
-        """description_ko에 웹사이트 메뉴 노이즈가 섞이면 해당 개념만 건너뛰고
-        ValidationError를 전파하지 않는다 (비관련 페이지에서 파이프라인이 멈추지 않도록)."""
+        """If website menu noise is mixed into description_ko, skips only that concept and does not
+        propagate ValidationError (so the pipeline does not stop on unrelated pages)."""
         from app.worker.tasks import _validate_concepts
 
         concepts = [{
@@ -517,7 +517,7 @@ class TestValidateConcepts:
         assert result == []
 
     def test_raises_validation_error_on_concept_without_mechanism(self):
-        """concept_type='concept'인데 mechanism이 비어있으면 ValidationError를 전파한다."""
+        """Propagates ValidationError if concept_type='concept' but mechanism is empty."""
         from app.worker.tasks import _validate_concepts
         from pydantic import ValidationError
 
@@ -533,7 +533,7 @@ class TestValidateConcepts:
             _validate_concepts(concepts, "sid", "doc_abc")
 
     def test_logs_debug_for_each_validated_concept(self):
-        """검증을 통과한 각 개념에 대해 디버그 로그를 남긴다 (백엔드 결과 확인용)."""
+        """Writes a debug log for each concept that passes validation (for checking results in the backend)."""
         from app.worker.tasks import _validate_concepts
 
         concepts = [{
@@ -562,7 +562,7 @@ class TestListAllowedDomains:
 class TestGeminiExtract:
     @pytest.mark.asyncio
     async def test_prompt_includes_4layer_ontology_context(self):
-        """4-Layer 온톨로지 프롬프트에 framework/language/allowed_domains 컨텍스트가 주입된다."""
+        """The framework/language/allowed_domains context is injected into the 4-Layer ontology prompt."""
         from app.worker.tasks import _gemini_extract
 
         mock_resp = MagicMock()
@@ -588,7 +588,7 @@ class TestGeminiExtract:
 
     @pytest.mark.asyncio
     async def test_prompt_includes_pydantic_format_instructions(self):
-        """ConceptExtractionSchema 스키마 기반 포맷 지시문을 프롬프트에 주입해 구조적 뇌절을 차단한다."""
+        """Injects format instructions based on ConceptExtractionSchema into the prompt to block structural errors."""
         from app.worker.tasks import _gemini_extract
 
         mock_resp = MagicMock()
@@ -612,7 +612,7 @@ class TestGeminiExtract:
 
     @pytest.mark.asyncio
     async def test_prompt_includes_few_shot_and_negative_instructions(self):
-        """crawling-chunking-guide-v3.md §3 — Few-Shot 예시 + 명명 규칙 부정 지시어가 주입된다."""
+        """crawling-chunking-guide-v3.md §3 — few-shot examples + negative naming rules are injected."""
         from app.worker.tasks import _gemini_extract
 
         mock_resp = MagicMock()
@@ -631,14 +631,14 @@ class TestGeminiExtract:
             await _gemini_extract("some chunk text", ctx, metadata)
 
         sent_prompt = mock_client.post.call_args.kwargs["json"]["contents"][0]["parts"][0]["text"]
-        assert "concept_Next.js_b6ce44" in sent_prompt  # 잘못된 명명 규칙 부정 예시
-        assert "MemoryLeak" in sent_prompt  # Few-Shot 모범 출력 예시
+        assert "concept_Next.js_b6ce44" in sent_prompt  # Negative examples of wrong naming
+        assert "MemoryLeak" in sent_prompt  # Few-shot example of a model output
         assert "PascalCase" in sent_prompt
         assert "Was this helpful?" in sent_prompt
 
     @pytest.mark.asyncio
     async def test_logs_raw_gemini_response_at_debug_level(self):
-        """Gemini 원본 응답을 디버그 로그로 남겨 백엔드에서 결과를 확인할 수 있게 한다."""
+        """Writes the raw Gemini response to the debug log so the result can be checked in the backend."""
         from app.worker.tasks import _gemini_extract
 
         mock_resp = MagicMock()
@@ -663,7 +663,7 @@ class TestGeminiExtract:
 class TestExtractAsync:
     @pytest.mark.asyncio
     async def test_mock_mode_processes_only_first_chunk(self):
-        """USE_REAL_LLM=False(MOCK)이면 두 번째 청크부터는 건너뛰어 중복 적재를 방지한다."""
+        """With USE_REAL_LLM=False (MOCK), skips from the second chunk on to prevent duplicate storage."""
         from app.worker.tasks import _extract_async
 
         mock_conn = AsyncMock()
@@ -696,7 +696,7 @@ class TestExtractAsync:
 
     @pytest.mark.asyncio
     async def test_emits_resolver_running_and_done_around_resolve_loop(self):
-        """개념 해석(HybridResolver) 단계 전후로 Resolver/RUNNING, Resolver/DONE step_update를 발행한다."""
+        """Publishes the step_updates Resolver/RUNNING and Resolver/DONE before and after the concept resolution (HybridResolver) step."""
         from app.worker.tasks import _extract_async
 
         mock_conn = AsyncMock()
@@ -733,7 +733,7 @@ class TestExtractAsync:
 
     @pytest.mark.asyncio
     async def test_production_mode_sleeps_between_chunks_to_respect_rate_limit(self):
-        """USE_REAL_LLM=True(PRODUCTION)이면 두 번째 청크부터 Gemini 20RPM 방지용 4초 대기를 건다."""
+        """With USE_REAL_LLM=True (PRODUCTION), waits 4 seconds from the second chunk on to stay within Gemini 20RPM."""
         from app.worker.tasks import _extract_async
 
         mock_conn = AsyncMock()
@@ -769,9 +769,9 @@ class TestExtractAsync:
 
     @pytest.mark.asyncio
     async def test_returns_no_concepts_found_when_all_concepts_filtered_as_noise(self):
-        """추출된 개념이 모두 description_ko 노이즈로 필터링되면 staged=0,
-        no_concepts_found=True를 반환하고 문서 상태를 EXTRACTED로 갱신한다
-        (취약점/안티패턴과 무관한 페이지 - 파이프라인은 멈추지 않음)."""
+        """If every extracted concept is filtered out as description_ko noise, returns staged=0 and
+        no_concepts_found=True and updates the document state to EXTRACTED
+        (a page unrelated to weaknesses/anti-patterns - the pipeline does not stop)."""
         from app.worker.tasks import _extract_async
 
         mock_conn = AsyncMock()
@@ -808,7 +808,7 @@ class TestWriteGraphTask:
     @patch("app.worker.tasks.asyncio.run")
     @patch("app.worker.tasks._emit")
     def test_write_graph_emits_finished(self, mock_emit, mock_run):
-        """write_graph 성공 시 GraphWriter + finished 이벤트."""
+        """GraphWriter + finished events when write_graph succeeds."""
         mock_run.return_value = {
             "session_id": "test-sid",
             "summary": {"MERGE": 1, "RELATED_TO": 0, "NEW": 0},

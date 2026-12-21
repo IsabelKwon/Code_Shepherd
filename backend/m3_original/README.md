@@ -1,10 +1,10 @@
-# m3 — 테스트 검증·성능 분석 스텁
+# m3 — Test Verification and Performance Analysis Stub
 
-**담당 범위**: 테스트 커버리지 측정, 엣지케이스 탐지, N+1 쿼리 감지, 성능 분석.
+**Scope**: test coverage measurement, edge case detection, N+1 query detection, performance analysis.
 
-현재 **스텁** — 계약 엔드포인트만 구현됨.
+Currently a **stub** — only the contract endpoints are implemented.
 
-## 확장 지점
+## Extension Points
 
-- `POST /verify/tests`: pytest 커버리지 측정, 80% 미달 Major 이슈
-- `POST /analyze/performance`: N+1 쿼리 탐지, O(n²) 경고, 메모리 누수 패턴
+- `POST /verify/tests`: measure pytest coverage, raise a Major issue below 80%
+- `POST /analyze/performance`: detect N+1 queries, warn on O(n²), detect memory leak patterns

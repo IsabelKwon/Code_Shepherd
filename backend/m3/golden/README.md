@@ -1,26 +1,26 @@
-# golden/ — 골든셋 (게이트 1: 라벨 확정 후 수정 금지)
+# golden/ — Golden Set (Gate 1: Do Not Edit After Labels Are Finalized)
 
-> **이 디렉토리는 정현의 라벨 전수 확인 후 동결된다. eval 실패 시 코드를 고친다 — 골든셋을 고치지 않는다.**
-> 라벨 변경/추가/삭제는 [결정요청] + 명시적 승인 필수.
+> **This directory is frozen after Jeonghyeon checks every label. If eval fails, fix the code — not the golden set.**
+> Changing, adding or deleting labels requires a [Decision Request] and explicit approval.
 
-## 구조 (브리프 §4.1)
+## Structure (Brief §4.1)
 
 ```
 golden/
   pr_001/
     diff.patch        # unified diff
-    files/            # 변경 파일 전문 (diff 적용 후 상태)
-    label.yaml        # contracts/README.md 의 GoldenLabel 스키마
+    files/            # Full text of changed files (after applying the diff)
+    label.yaml        # GoldenLabel schema from contracts/README.md
 ```
 
-## 구성 (12 PR — 세션 C 초안 → 정현 전수 검수)
+## Composition (12 PRs — Drafted in Session C → Fully Reviewed by Jeonghyeon)
 
-| 분류 | 수 | 기대 라벨 | 용도 |
+| Category | Count | Expected label | Purpose |
 |---|---|---|---|
-| 위반 | 6 | `expected: [{rule_id, verdict: violation}]` | 탐지율 분모 ("6/6") |
-| 예외조항 적용 정상 | 1 | `expected: []` | 오탐 회피 시연 (장면2) |
-| 일반 정상 | 3 | `expected: []` | 오탐 0 분모 |
-| 지침공백 | 2 | `expected: gap` | 정직 보고 시연 (장면3) |
+| Violation | 6 | `expected: [{rule_id, verdict: violation}]` | Denominator for the detection rate ("6/6") |
+| Clean via exception clause | 1 | `expected: []` | Demo of false positive avoidance (scene 2) |
+| Ordinary clean | 3 | `expected: []` | Denominator for 0 false positives |
+| Guideline gap | 2 | `expected: gap` | Demo of honest reporting (scene 3) |
 
-※ 위 12개 구성은 **승인됨** (정현, D1 2026-06-12 — 브리프 §4.1 표기 11↔12 불일치를 12로 확정).
-개별 PR의 **기대 라벨 확정은 정현 전수 검수 후** (게이트 1) — 검수 전까지 라벨은 초안 상태다.
+Note: the 12-PR composition above is **approved** (Jeonghyeon, D1 2026-06-12 — resolves the 11↔12 mismatch in brief §4.1 as 12).
+The **expected label of each PR is finalized only after Jeonghyeon's full review** (gate 1) — until then, labels are drafts.

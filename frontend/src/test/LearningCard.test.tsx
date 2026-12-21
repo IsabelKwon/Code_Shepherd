@@ -1,5 +1,5 @@
 /**
- * TDD: LearningCard — 완료된 학습 카드 렌더링 + 자동 완료 처리 (T9 Slice 3, FRONTEND_SPEC Section 4/5/6-1).
+ * TDD: LearningCard — renders a completed learning card + marks it complete automatically (T9 Slice 3, FRONTEND_SPEC Section 4/5/6-1).
  */
 
 import { render, screen } from "@testing-library/react";
@@ -37,11 +37,11 @@ const COMPLETED_ISSUE: IssueWithPlan = {
       },
       before_code: "def vulnerable_query(keyword):\n    return f\"SELECT * FROM t WHERE x='{keyword}'\"",
       after_code: 'def safe_query(keyword):\n    return "SELECT * FROM t WHERE x=%s", (keyword,)',
-      explanation: "사용자 입력을 직접 SQL에 삽입하면 공격자가 쿼리를 조작할 수 있습니다.",
-      why_dangerous: "상품 검색에 SQL Injection이 발생하면 전체 DB가 노출될 수 있습니다.",
-      core_summary: "SQL Injection: 사용자 입력은 Parameterized Query로만 처리한다",
+      explanation: "Inserting user input directly into SQL lets an attacker manipulate the query.",
+      why_dangerous: "SQL Injection in the product search could expose the whole DB.",
+      core_summary: "SQL Injection: handle user input only with a Parameterized Query",
       learning_recommendations: [
-        { title: "Parameterized Query 패턴", description: "FastAPI + SQLAlchemy 안전한 쿼리 작성법" },
+        { title: "Parameterized Query pattern", description: "Writing safe queries with FastAPI + SQLAlchemy" },
       ],
     },
   },
@@ -52,7 +52,7 @@ describe("LearningCard", () => {
     vi.mocked(m4Api.post).mockClear();
   });
 
-  it("완료된 카드의 핵심 내용(헤더, before/after 코드, 설명, 핵심 요약)을 표시한다", async () => {
+  it("shows the key content of a completed card (header, before/after code, explanation, core summary)", async () => {
     const user = userEvent.setup();
     render(<LearningCard issue={COMPLETED_ISSUE} />);
 
@@ -63,18 +63,18 @@ describe("LearningCard", () => {
 
     expect(screen.getByText(/vulnerable_query/)).toBeInTheDocument();
     expect(screen.getByText(/safe_query/)).toBeInTheDocument();
-    expect(screen.getByText(/사용자 입력을 직접 SQL에 삽입하면/)).toBeInTheDocument();
-    expect(screen.getByText(/Parameterized Query로만 처리한다/)).toBeInTheDocument();
+    expect(screen.getByText(/Inserting user input directly into SQL/)).toBeInTheDocument();
+    expect(screen.getByText(/only with a Parameterized Query/)).toBeInTheDocument();
   });
 
-  it("마운트 시 자동으로 POST /api/complete { plan_id }를 1번 호출한다 (D11, idempotent)", () => {
+  it("automatically calls POST /api/complete { plan_id } once on mount (D11, idempotent)", () => {
     render(<LearningCard issue={COMPLETED_ISSUE} />);
 
     expect(m4Api.post).toHaveBeenCalledWith("/api/complete", { plan_id: "plan-1" });
     expect(m4Api.post).toHaveBeenCalledTimes(1);
   });
 
-  it("before_code가 null이면 Before 패널을 숨기고 After 코드만 표시한다", async () => {
+  it("hides the Before panel and shows only the After code when before_code is null", async () => {
     const user = userEvent.setup();
     const issueWithoutBeforeCode: IssueWithPlan = {
       ...COMPLETED_ISSUE,
@@ -90,13 +90,13 @@ describe("LearningCard", () => {
     render(<LearningCard issue={issueWithoutBeforeCode} />);
     await user.click(screen.getByRole("button"));
 
-    expect(screen.queryByText("Before (문제 코드)")).not.toBeInTheDocument();
+    expect(screen.queryByText("Before (problem code)")).not.toBeInTheDocument();
     expect(screen.queryByText(/vulnerable_query/)).not.toBeInTheDocument();
-    expect(screen.getByText("After (수정 코드)")).toBeInTheDocument();
+    expect(screen.getByText("After (fixed code)")).toBeInTheDocument();
     expect(screen.getByText(/safe_query/)).toBeInTheDocument();
   });
 
-  it("framework 정보가 없으면 framework/version 없이 language만 표시하고 군더더기 구분자를 남기지 않는다", () => {
+  it("shows only the language, with no leftover separator, when there is no framework info", () => {
     const noFrameworkIssue: IssueWithPlan = {
       ...COMPLETED_ISSUE,
       plan: {
@@ -115,7 +115,7 @@ describe("LearningCard", () => {
     expect(metaLine.textContent).toBe("Python");
   });
 
-  it("llm_fallback이 true이면 사내 문서 기반이 아니라는 라벨을 표시한다", () => {
+  it("shows the not-based-on-internal-documents label when llm_fallback is true", () => {
     const fallbackIssue: IssueWithPlan = {
       ...COMPLETED_ISSUE,
       plan: { ...COMPLETED_ISSUE.plan, llm_fallback: true },
@@ -123,10 +123,10 @@ describe("LearningCard", () => {
 
     render(<LearningCard issue={fallbackIssue} />);
 
-    expect(screen.getByText(/사내 문서 기반 아님/)).toBeInTheDocument();
+    expect(screen.getByText(/Not based on internal documents/)).toBeInTheDocument();
   });
 
-  it.each(["pending", "running"] as const)("status가 %s이면 로딩 스피너를 표시하고 카드 본문은 렌더링하지 않는다", (status) => {
+  it.each(["pending", "running"] as const)("shows a loading spinner and does not render the card body when status is %s", (status) => {
     const inProgressIssue: IssueWithPlan = {
       ...COMPLETED_ISSUE,
       plan: { ...COMPLETED_ISSUE.plan, status, card_content: null },
@@ -135,24 +135,24 @@ describe("LearningCard", () => {
     render(<LearningCard issue={inProgressIssue} />);
 
     expect(screen.getByRole("status")).toBeInTheDocument();
-    expect(screen.queryByText(/Parameterized Query로만 처리한다/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/only with a Parameterized Query/)).not.toBeInTheDocument();
     expect(m4Api.post).not.toHaveBeenCalled();
   });
 
-  it("status가 failed이면 친절한 안내 메시지를 표시하고 원본 error_message는 노출하지 않는다", () => {
+  it("shows a friendly message and does not expose the raw error_message when status is failed", () => {
     const failedIssue: IssueWithPlan = {
       ...COMPLETED_ISSUE,
       plan: {
         ...COMPLETED_ISSUE.plan,
         status: "failed",
         card_content: null,
-        error_message: "Gemini API 오류: 429 rate limit exceeded",
+        error_message: "Gemini API error: 429 rate limit exceeded",
       },
     };
 
     render(<LearningCard issue={failedIssue} />);
 
-    expect(screen.getByText("카드를 생성하는 중 문제가 발생했어요")).toBeInTheDocument();
+    expect(screen.getByText("Something went wrong while generating the cards")).toBeInTheDocument();
     expect(screen.queryByText(/rate limit/)).not.toBeInTheDocument();
     expect(m4Api.post).not.toHaveBeenCalled();
   });

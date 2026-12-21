@@ -1,11 +1,11 @@
 """
-TDD — HITL reject 시 파생 GCS 파일 삭제
+TDD — delete derived GCS files on HITL reject
 
-정책:
-  DELETE  images/{doc_id}/page_*.png   (페이지 이미지 — 용량 큼)
-  DELETE  markdown/{doc_id}/*          (파생 마크다운)
-  KEEP    originals/{doc_id}.*         (원본 — 재처리 가능성)
-  KEEP    documents 레코드              (감사 이력)
+Policy:
+  DELETE  images/{doc_id}/page_*.png   (page images — large)
+  DELETE  markdown/{doc_id}/*          (derived markdown)
+  KEEP    originals/{doc_id}.*         (original — may be reprocessed)
+  KEEP    documents record              (audit history)
 """
 
 import re
@@ -16,10 +16,10 @@ STORAGE_FILE    = M0_ROOT / "app" / "storage.py"
 HITL_ROUTE_FILE = M0_ROOT / "app" / "routes" / "hitl_routes.py"
 
 
-# ── Storage 인터페이스 ────────────────────────────────────────────────────────
+# ── Storage interface ─────────────────────────────────────────────────────────
 
 def test_storage_has_delete_method():
-    """Storage ABC에 delete(path) 메서드가 있어야 한다."""
+    """The Storage ABC must have a delete(path) method."""
     source = STORAGE_FILE.read_text(encoding="utf-8")
     assert re.search(r"async def delete\s*\(", source), (
         "Storage must define 'async def delete(self, path)'"
@@ -27,17 +27,17 @@ def test_storage_has_delete_method():
 
 
 def test_storage_has_list_prefix_method():
-    """Storage ABC에 list_prefix(prefix) 메서드가 있어야 한다."""
+    """The Storage ABC must have a list_prefix(prefix) method."""
     source = STORAGE_FILE.read_text(encoding="utf-8")
     assert re.search(r"async def list_prefix\s*\(", source), (
         "Storage must define 'async def list_prefix(self, prefix)'"
     )
 
 
-# ── reject 엔드포인트 동작 ────────────────────────────────────────────────────
+# ── reject endpoint behavior ──────────────────────────────────────────────────
 
 def test_reject_calls_delete_images():
-    """reject_hitl이 images/{doc_id}/ 경로를 삭제해야 한다."""
+    """reject_hitl must delete the images/{doc_id}/ path."""
     source = HITL_ROUTE_FILE.read_text(encoding="utf-8")
     assert re.search(r"images/.*doc_id", source), (
         "reject_hitl must delete 'images/{doc_id}/' page images from storage"
@@ -45,7 +45,7 @@ def test_reject_calls_delete_images():
 
 
 def test_reject_calls_delete_markdown():
-    """reject_hitl이 markdown/{doc_id}/ 경로를 삭제해야 한다."""
+    """reject_hitl must delete the markdown/{doc_id}/ path."""
     source = HITL_ROUTE_FILE.read_text(encoding="utf-8")
     assert re.search(r"markdown/.*doc_id", source), (
         "reject_hitl must delete 'markdown/{doc_id}/' files from storage"
@@ -53,18 +53,18 @@ def test_reject_calls_delete_markdown():
 
 
 def test_reject_does_not_delete_originals():
-    """reject_hitl이 originals/ 경로를 삭제 대상 prefix로 사용하면 안 된다."""
+    """reject_hitl must not use the originals/ path as a prefix to delete."""
     source = HITL_ROUTE_FILE.read_text(encoding="utf-8")
     reject_fn = _extract_reject_function(source)
-    # 실제 prefix 목록에 originals/ 가 포함되면 안 됨
-    # (docstring/주석에 언급은 허용)
+    # The actual prefix list must not include originals/
+    # (mentions in docstrings/comments are allowed)
     assert not re.search(r'["\']originals/.*?["\']', reject_fn), (
         "reject_hitl must NOT include 'originals/' in deletion prefix list"
     )
 
 
 def test_reject_uses_list_prefix_then_delete():
-    """reject_hitl이 list_prefix로 파일 목록을 조회 후 delete 해야 한다."""
+    """reject_hitl must list files with list_prefix and then delete them."""
     source = HITL_ROUTE_FILE.read_text(encoding="utf-8")
     assert "list_prefix" in source, (
         "reject_hitl must use list_prefix() to enumerate files before deleting"
@@ -75,11 +75,11 @@ def test_reject_uses_list_prefix_then_delete():
 
 
 def _extract_reject_function(source: str) -> str:
-    """reject_hitl 함수 본문만 추출."""
+    """Extract only the body of the reject_hitl function."""
     start = source.find("async def reject_hitl")
     if start == -1:
         return source
-    # 다음 @router 또는 async def 까지
+    # Up to the next @router or async def
     next_fn = re.search(r"\n@router|\nasync def ", source[start + 1:])
     end = start + 1 + next_fn.start() if next_fn else len(source)
     return source[start:end]

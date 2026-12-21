@@ -24,7 +24,7 @@ export function useGraphMerge(): UseGraphMergeResult {
 
         switch (item.infer_action) {
           case "MERGE": {
-            // 승인 전: 대상 노드를 MERGE_PENDING 링 + 병합 후보를 DRAFT 점선으로 표시, 승인 후: 정상 상태로 복귀(노드 추가 없음)
+            // Before approval: show the target node with a MERGE_PENDING ring + the merge candidate as a DRAFT dashed line; after approval: back to normal (no node added)
             if (isApproved) break;
             const target = baseNodes.find(
               (n) => n.name === item.target_concept_name
@@ -37,7 +37,7 @@ export function useGraphMerge(): UseGraphMergeResult {
             break;
           }
           case "RELATED_TO": {
-            // 승인 전: DRAFT 점선 + 주황 NEW 링, 승인 후: 실선 COMMITTED로 실시간 전환
+            // Before approval: DRAFT dashed line + orange NEW ring; after approval: switches to solid COMMITTED in real time
             const draftNode: GraphNode = isApproved
               ? { ...item, status: "COMMITTED", is_staging: false, is_new: false }
               : { ...item, status: "DRAFT", is_staging: true, is_new: true };

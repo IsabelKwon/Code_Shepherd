@@ -1,6 +1,6 @@
-"""Policy as Data — 복잡도 기준이 DB(policy_store)에서 오고, 없으면 fallback.
+"""Policy as Data — complexity criteria come from the DB (policy_store), with a fallback if missing.
 
-판정 로직(complexity.py)은 그대로. 바뀌는 건 "기준값이 오는 곳"뿐. (커버리지와 동일 패턴)
+The verdict logic (complexity.py) is unchanged. Only "where the criteria come from" changes. (Same pattern as coverage)
 """
 import textwrap
 
@@ -16,7 +16,7 @@ def _reset_cache():
     policy_store.reset_cache()
 
 
-# ─── 1) DB 없으면 하드코딩 fallback 그대로 ────────────────────────────────────
+# ─── 1) without a DB, the hardcoded fallback as-is ────────────────────────────
 def test_complexity_rules_fallback_without_db(monkeypatch):
     monkeypatch.setattr(policy_store, "get_params", lambda k: None)
     rules = conventions.complexity_rules()
@@ -25,7 +25,7 @@ def test_complexity_rules_fallback_without_db(monkeypatch):
     assert rules["major_depth"] == 3
 
 
-# ─── 2) DB 정책이 있으면 그 값으로 (코드 수정 없이 기준 변경) ─────────────────
+# ─── 2) with a DB policy, uses its values (criteria change without code edits) ─
 def test_complexity_rules_from_db(monkeypatch):
     db_rules = {"minor_depth": 1, "major_depth": 2}
     monkeypatch.setattr(policy_store, "get_params",
@@ -35,14 +35,14 @@ def test_complexity_rules_from_db(monkeypatch):
     assert rules["major_depth"] == 2
 
 
-# ─── 3) DB params에 키가 빠지면 깨진 데이터 → fallback (안전) ─────────────────
+# ─── 3) a missing key in the DB params → broken data → fallback (safe) ────────
 def test_complexity_rules_ignores_invalid_db(monkeypatch):
     monkeypatch.setattr(policy_store, "get_params", lambda k: {"minor_depth": 1})
     rules = conventions.complexity_rules()
-    assert rules == conventions.COMPLEXITY_RULES        # major_depth 없음 → fallback
+    assert rules == conventions.COMPLEXITY_RULES        # No major_depth → fallback
 
 
-# ─── 4) detect()가 DB 기준으로 판정 (end-to-end, DB는 mock) ───────────────────
+# ─── 4) detect() judges by the DB criteria (end-to-end, mocked DB) ────────────
 def _write(tmp_path, code: str):
     src = tmp_path / "src"
     src.mkdir()
@@ -51,8 +51,8 @@ def _write(tmp_path, code: str):
 
 
 def test_detect_uses_db_thresholds(tmp_path, monkeypatch):
-    # DB에서 major_depth=2로 낮추면 2중 중첩 루프가 Major로 잡힘
-    # (fallback이면 major_depth=3이라 2중은 Minor였을 것)
+    # If the DB lowers major_depth to 2, a doubly nested loop is reported as Major
+    # (with the fallback, major_depth=3, so 2 levels would have been Minor)
     db_rules = {"minor_depth": 1, "major_depth": 2}
     monkeypatch.setattr(policy_store, "get_params",
                         lambda k: db_rules if k == "complexity" else None)
@@ -64,12 +64,12 @@ def test_detect_uses_db_thresholds(tmp_path, monkeypatch):
     """)
     issues = detect(repo, changed)
     assert len(issues) == 1
-    assert issues[0].severity == "Major"        # DB 기준(major=2) → Major
+    assert issues[0].severity == "Major"        # DB criterion (major=2) → Major
     assert issues[0].rule_id == "PERF-001"
 
 
 def test_detect_fallback_default(tmp_path, monkeypatch):
-    # DB 없으면 fallback(minor=2, major=3) → 2중 중첩은 Minor
+    # Without the DB, fallback (minor=2, major=3) → 2 nested levels are Minor
     monkeypatch.setattr(policy_store, "get_params", lambda k: None)
     from performance.complexity import detect
     repo, changed = _write(tmp_path, """

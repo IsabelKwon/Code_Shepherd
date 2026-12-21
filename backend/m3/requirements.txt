@@ -1,5 +1,5 @@
-# 버전 고정 (브리프 §3 동결 스택). LangGraph 핀 변경 금지 — 문법 기준: examples/langgraph_reference.py
-# 새 의존성 추가는 게이트 3 (결정요청 + 명시 승인) 필요.
+# Pinned versions (brief §3 frozen stack). Do not change the LangGraph pin — syntax reference: examples/langgraph_reference.py
+# Adding a new dependency requires gate 3 (decision request + explicit approval).
 langgraph==1.2.4
 anthropic==0.109.1
 openai==2.41.1

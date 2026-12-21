@@ -1,4 +1,4 @@
-"""structlog JSON 설정 + 요청별 trace_id 주입 미들웨어."""
+"""structlog JSON configuration + middleware that injects a trace_id per request."""
 
 import os
 import uuid
@@ -11,7 +11,7 @@ from starlette.responses import Response
 
 
 def configure_logging() -> None:
-    """서비스 startup 시 한 번 호출해 structlog를 JSON 출력으로 설정."""
+    """Called once at service startup to configure structlog for JSON output."""
     log_level = int(os.getenv("LOG_LEVEL", 20))
     
     structlog.configure(
@@ -35,7 +35,7 @@ def get_logger(name: str | None = None) -> structlog.stdlib.BoundLogger:
 
 
 class TraceIDMiddleware(BaseHTTPMiddleware):
-    """요청마다 `X-Trace-ID` 헤더 값(없으면 UUID 생성)을 structlog 컨텍스트에 바인딩."""
+    """Bind the `X-Trace-ID` header value (or a generated UUID if absent) to the structlog context for each request."""
 
     async def dispatch(
         self, request: Request, call_next: Callable[[Request], Awaitable[Response]]

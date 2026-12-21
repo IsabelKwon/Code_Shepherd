@@ -79,7 +79,7 @@ export async function getGraphOverview(): Promise<GraphOverviewResponse> {
     const { data } = await m5Client.get<GraphOverviewResponse>("/m5-api/graph/overview");
     return data;
   } catch (e) {
-    throw extractDetail(e, "그래프 데이터를 불러오지 못했습니다");
+    throw extractDetail(e, "Failed to load graph data");
   }
 }
 
@@ -90,7 +90,7 @@ export async function getConceptGraph(keyword: string): Promise<ConceptGraphResp
     });
     return data;
   } catch (e) {
-    throw extractDetail(e, `'${keyword}' 개념을 찾을 수 없습니다`);
+    throw extractDetail(e, `Concept '${keyword}' not found`);
   }
 }
 
@@ -104,6 +104,6 @@ export async function getRankedRecommendations(
     );
     return data;
   } catch (e) {
-    throw extractDetail(e, "YouTube 추천 요청에 실패했습니다");
+    throw extractDetail(e, "The YouTube recommendation request failed");
   }
 }

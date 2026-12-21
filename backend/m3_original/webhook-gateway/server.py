@@ -1,18 +1,18 @@
-"""GitHub Webhook 수신 서버 (공용 게이트웨이).
+"""GitHub webhook receiver server (shared gateway).
 
-신입이 PR을 올리면 GitHub가 이 서버로 신호(POST)를 쏜다.
-서버는 PR 정보를 추출해 등록된 분석 에이전트들을 호출하고 코멘트를 등록한다.
+When a new hire opens a PR, GitHub sends a signal (POST) to this server.
+The server extracts the PR info, calls the registered analysis agents and posts a comment.
 
-실행:
-    py server.py                 # http://localhost:5000 에서 대기
-그리고 ngrok 으로 공개:
-    ngrok http 5000              # → https://xxxx.ngrok.io 주소를 GitHub Webhook에 등록
+Run:
+    py server.py                 # listens on http://localhost:5000
+Then expose it with ngrok:
+    ngrok http 5000              # → register the https://xxxx.ngrok.io address as a GitHub webhook
 
-GitHub 설정:
-    레포 Settings → Webhooks → Add webhook
+GitHub settings:
+    repo Settings → Webhooks → Add webhook
       - Payload URL: https://xxxx.ngrok.io/webhook
       - Content type: application/json
-      - Events: "Pull requests" 선택
+      - Events: select "Pull requests"
 """
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ import threading
 
 from flask import Flask, request, jsonify
 
-# .env 로드
+# Load .env
 _envp = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env")
 if os.path.exists(_envp):
     for line in open(_envp, encoding="utf-8"):
@@ -37,17 +37,17 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from registry import PRContext                       # noqa: E402
 from gateway import process_pr                        # noqa: E402
-import agents.dev3_adapter  # noqa: E402,F401  (등록 트리거 — import만으로 register됨)
-# 🟢 Dev2는 여기에 한 줄 추가: import agents.dev2_adapter
+import agents.dev3_adapter  # noqa: E402,F401  (registration trigger — importing it registers it)
+# 🟢 Dev2 adds one line here: import agents.dev2_adapter
 
 app = Flask(__name__)
 WEBHOOK_SECRET = os.getenv("GITHUB_WEBHOOK_SECRET", "")
 
 
 def _verify_signature(payload: bytes, signature: str) -> bool:
-    """GitHub Webhook 서명 검증 (시크릿 설정 시)."""
+    """Verifies the GitHub webhook signature (when a secret is set)."""
     if not WEBHOOK_SECRET:
-        return True  # 시크릿 미설정 시 검증 생략 (데모)
+        return True  # Skip verification if the secret is not set (demo)
     expected = "sha256=" + hmac.new(
         WEBHOOK_SECRET.encode(), payload, hashlib.sha256
     ).hexdigest()
@@ -62,7 +62,7 @@ def webhook():
     event = request.headers.get("X-GitHub-Event", "")
     data = request.get_json(silent=True) or {}
 
-    # PR이 열리거나(opened) 새 커밋 push(synchronize) 됐을 때만 처리
+    # Process only when a PR is opened (opened) or a new commit is pushed (synchronize)
     if event == "pull_request" and data.get("action") in ("opened", "synchronize", "reopened"):
         pr = data["pull_request"]
         ctx = PRContext(
@@ -73,29 +73,29 @@ def webhook():
             branch=pr["head"]["ref"],
             author=pr["user"]["login"],
         )
-        print(f"\n🔔 PR #{ctx.pr_number} 수신 ({ctx.repo_full_name}, by {ctx.author})")
-        # 분석은 백그라운드로 (GitHub에 빠르게 200 응답)
+        print(f"\n🔔 PR #{ctx.pr_number} received ({ctx.repo_full_name}, by {ctx.author})")
+        # Analyze in the background (respond 200 to GitHub quickly)
         threading.Thread(target=_process_safe, args=(ctx,), daemon=True).start()
         return jsonify({"status": "accepted", "pr": ctx.pr_number}), 202
 
     return jsonify({"status": "ignored", "event": event}), 200
 
 
-# 한 번에 하나의 PR만 처리 (Dev3 모듈의 sys.modules 조작이 동시 실행에 안전하지 않음)
+# Process only one PR at a time (Dev3's sys.modules manipulation is not safe for concurrent runs)
 _PROCESS_LOCK = threading.Lock()
 
 
 def _process_safe(ctx: PRContext):
     import traceback
-    with _PROCESS_LOCK:                       # 직렬화: 충돌 방지
+    with _PROCESS_LOCK:                       # Serialization: prevents clashes
         try:
-            print(f"⏳ PR #{ctx.pr_number} 처리 시작...", flush=True)
+            print(f"⏳ Processing PR #{ctx.pr_number}...", flush=True)
             out = process_pr(ctx, do_comment=True)
             post = out.get("post") or {}
-            print(f"✅ PR #{ctx.pr_number} 완료 — {out.get('issue_count')} 이슈, "
+            print(f"✅ PR #{ctx.pr_number} done — {out.get('issue_count')} issues, "
                   f"verdict={out.get('verdict')}, post={post.get('mode')}", flush=True)
         except Exception:  # noqa: BLE001
-            print(f"❌ PR #{ctx.pr_number} 처리 실패:", flush=True)
+            print(f"❌ PR #{ctx.pr_number} failed:", flush=True)
             traceback.print_exc()
 
 
@@ -111,10 +111,10 @@ def health():
 if __name__ == "__main__":
     from registry import registered_agents
     print("=" * 60)
-    print("  Webhook Gateway 시작")
+    print("  Webhook Gateway started")
     print("=" * 60)
-    print(f"  등록된 분석 에이전트: {[a.name for a in registered_agents()]}")
+    print(f"  Registered analysis agents: {[a.name for a in registered_agents()]}")
     print("  Webhook URL: http://localhost:5000/webhook")
-    print("  ngrok http 5000  으로 공개 주소를 만드세요.")
+    print("  Create a public address with ngrok http 5000.")
     print("=" * 60)
     app.run(host="0.0.0.0", port=5000)

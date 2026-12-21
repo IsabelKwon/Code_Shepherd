@@ -1,14 +1,14 @@
-"""실행 추적 — agent_traces 로깅.
+"""Execution tracing — agent_traces logging.
 
-로컬 데모: SQLite (dev3_demo.db).
-GCP 운영: log_trace_pg(conn, ...) — agent_traces 실제 스키마에 맞춤.
+Local demo: SQLite (dev3_demo.db).
+GCP production: log_trace_pg(conn, ...) — matches the actual agent_traces schema.
 
-GCP agent_traces 실제 스키마 제약:
-  - status CHECK (running/success/fail/review) — 'partial_fail' 허용 안됨
-    → Dev3 'partial_fail' → 'success' 매핑, 원인은 error_message + output_summary에 보존
-  - task_id uuid 타입 → uuid 변환 성공 시 저장, 실패 시 NULL + output_summary에 원본 동봉
-  - scan_id 전용 컬럼 없음 → output_summary JSON 텍스트에 동봉
-  - execution_ms CHECK (>= 0) → max(0, ...) 보정
+Constraints of the actual GCP agent_traces schema:
+  - status CHECK (running/success/fail/review) — 'partial_fail' is not allowed
+    → Dev3 'partial_fail' is mapped to 'success', and the cause is kept in error_message + output_summary
+  - task_id is of type uuid → saved if it converts to a uuid, otherwise NULL + the original goes in output_summary
+  - no dedicated scan_id column → included in the output_summary JSON text
+  - execution_ms CHECK (>= 0) → corrected with max(0, ...)
 """
 from __future__ import annotations
 
@@ -36,13 +36,13 @@ CREATE TABLE IF NOT EXISTS agent_traces (
 );
 """
 
-# GCP agent_traces.status CHECK 허용값 매핑
+# Mapping to the values allowed by the GCP agent_traces.status CHECK
 _GCP_STATUS: dict[str, str] = {
     "success":      "success",
     "fail":         "fail",
     "running":      "running",
     "review":       "review",
-    "partial_fail": "success",   # partial_fail → success, 원인은 error_message에 보존
+    "partial_fail": "success",   # partial_fail → success, the cause is kept in error_message
 }
 
 
@@ -54,7 +54,7 @@ def log_trace(trace_id: str, agent_name: str, task_id: str, scan_id: int,
               status: str, execution_ms: int,
               started_at: str | None = None,
               error_message: str | None = None) -> None:
-    """SQLite 로컬 로깅 — 데모/오프라인용."""
+    """Local SQLite logging — for demo/offline use."""
     conn = sqlite3.connect(DB_PATH)
     conn.executescript(SCHEMA)
     conn.execute(
@@ -86,15 +86,15 @@ def log_trace_pg(conn, trace_id: str, agent_name: str, task_id, scan_id: int,
                  status: str, execution_ms: int,
                  started_at=None, ended_at=None,
                  error_message: str | None = None) -> None:
-    """GCP Postgres agent_traces에 요약 1행 INSERT.
+    """INSERTs one summary row into GCP Postgres agent_traces.
 
-    conn 주입 필수 — 커밋은 호출자가 제어(테스트 rollback 가능).
+    conn must be injected — the caller controls the commit (tests can roll back).
 
-    매핑 규칙:
-      - status: partial_fail → 'success', 원인은 error_message + output_summary.dev3_status에 보존
-      - task_id: uuid 문자열이면 컬럼에 저장, 아니면 NULL + output_summary에 원본 동봉
-      - scan_id: output_summary JSON에 동봉
-      - execution_ms: max(0, ...) 보정 (CHECK >= 0)
+    Mapping rules:
+      - status: partial_fail → 'success', the cause is kept in error_message + output_summary.dev3_status
+      - task_id: saved in the column if it is a uuid string, otherwise NULL + the original goes in output_summary
+      - scan_id: included in the output_summary JSON
+      - execution_ms: corrected with max(0, ...) (CHECK >= 0)
     """
     import uuid as _uuid
 

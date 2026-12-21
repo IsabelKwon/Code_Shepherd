@@ -1,14 +1,14 @@
-"""Dev3 파이프라인 — 골든 4 탐지기 오케스트레이션.
+"""Dev3 pipeline — orchestration of the golden 4 detectors.
 
 run(dev3_input, repo_path) → list[AgentOutput]
 
-탐지 순서:
-  1. coverage.measure()          (test_verification 선행)
-  2. missing_funcs.detect()      (coverage.json 의존)
-  3. nplus1.detect()             (병렬 실행 대상)
-  4. complexity.detect()         (병렬 실행 대상)
+Detection order:
+  1. coverage.measure()          (runs first for test_verification)
+  2. missing_funcs.detect()      (depends on coverage.json)
+  3. nplus1.detect()             (can run in parallel)
+  4. complexity.detect()         (can run in parallel)
 
-부분 실패 허용: 탐지기가 예외를 던지면 빈 결과로 대체 (PRD §3 원칙 ②).
+Partial failure allowed: if a detector raises an exception, its result is replaced with an empty one (PRD §3 principle ②).
 """
 from __future__ import annotations
 
@@ -27,12 +27,12 @@ from test_verification import coverage, missing_funcs
 
 @instrument("dev3.run", "chain")
 def run(dev3_input: Dev3Input, repo_path: str) -> list[AgentOutput]:
-    """골든 4 탐지기 실행 후 diff 필터 적용 → 2개 AgentOutput 반환."""
+    """Runs the golden 4 detectors, applies the diff filter → returns 2 AgentOutputs."""
     t0 = time.time()
 
     changed = parse_diff(dev3_input.pr_diff)
 
-    # ── test_verification 탐지기 ──────────────────
+    # ── test_verification detectors ───────────────
     try:
         cov_issues, metrics = coverage.measure(repo_path, changed)
     except Exception:
@@ -43,7 +43,7 @@ def run(dev3_input: Dev3Input, repo_path: str) -> list[AgentOutput]:
     except Exception:
         mf_issues = []
 
-    # ── performance 탐지기 ───────────────────────
+    # ── performance detectors ────────────────────
     try:
         n1_issues = nplus1.detect(repo_path, changed)
     except Exception:
@@ -56,29 +56,29 @@ def run(dev3_input: Dev3Input, repo_path: str) -> list[AgentOutput]:
 
     elapsed_ms = int((time.time() - t0) * 1000)
 
-    # ── diff 교집합 필터 ─────────────────────────
+    # ── diff intersection filter ─────────────────
     test_issues = filter_issues(cov_issues + mf_issues, changed, repo_path)
     perf_issues = filter_issues(n1_issues + cx_issues, changed, repo_path)
 
-    # ── code_snippet(AST)·code_context(LLM) 채움 — 성능(PERF) 이슈만 (Dev4 요청) ──
-    # 테스트 이슈엔 채우지 않음: Dev4가 성능 분석에만 함수 소스/설명을 사용.
+    # ── fill code_snippet (AST) and code_context (LLM) — performance (PERF) issues only (requested by Dev4) ──
+    # Not filled for test issues: Dev4 uses the function source/description only in performance analysis.
     code_context.augment_issues(perf_issues, repo_path)
 
-    # ── programming_language·framework·framework_version 채움 (레포 단위, 모든 이슈) ──
+    # ── fill programming_language, framework, framework_version (repo level, all issues) ──
     framework.augment_issues(test_issues + perf_issues, repo_path)
 
-    # ── github_id 채움 — PR 작성자 GitHub 아이디(문자), 모든 이슈 ──
+    # ── fill github_id — PR author's GitHub ID (string), all issues ──
     github_id = dev3_input.developer.id
     for issue in test_issues + perf_issues:
         issue.github_id = github_id
 
-    # ── 사내 컨벤션 RAG 채움 (rag_context) — RAG_ENABLED일 때만 (기본 비활성) ──
-    # 기본 off: 평소·테스트에서 BGE-M3 로드·GCP 접속이 일어나지 않게.
+    # ── fill in-house convention RAG (rag_context) — only when RAG_ENABLED (disabled by default) ──
+    # Off by default: so BGE-M3 loading and GCP access do not happen normally or in tests.
     if os.getenv("RAG_ENABLED"):
         rag_augment.augment_issues(test_issues)
         rag_augment.augment_issues(perf_issues)
 
-    # ── 조립 ────────────────────────────────────
+    # ── assembly ────────────────────────────────
     tv_output = assemble_output(
         task_id=dev3_input.task_id,
         scan_id=dev3_input.scan_id,
@@ -102,7 +102,7 @@ def run(dev3_input: Dev3Input, repo_path: str) -> list[AgentOutput]:
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# __main__: fixture 입력으로 실행 후 demo_output.json 저장
+# __main__: runs with the fixture input and saves demo_output.json
 # ─────────────────────────────────────────────────────────────────────────────
 
 if __name__ == "__main__":
@@ -126,7 +126,7 @@ if __name__ == "__main__":
     outputs = run(inp, repo_path)
 
     total_issues = sum(len(o.issues) for o in outputs)
-    print(f"이슈 탐지: {total_issues}건")
+    print(f"Issues detected: {total_issues}")
     for o in outputs:
         print(f"  [{o.agent}] major={o.summary.major} minor={o.summary.minor}")
         for i in o.issues:
@@ -137,4 +137,4 @@ if __name__ == "__main__":
     Path("demo_output.json").write_text(
         json.dumps(output_data, ensure_ascii=False, indent=2), encoding="utf-8"
     )
-    print("\ndemo_output.json 저장 완료")
+    print("\ndemo_output.json saved")

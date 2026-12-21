@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""태그 불일치 분석 스크립트"""
+"""Tag mismatch analysis script"""
 import json, pathlib, re, sys
 sys.stdout.reconfigure(encoding='utf-8')
 
@@ -10,23 +10,23 @@ EVAL_DIR = pathlib.Path(__file__).parent
 golden_raw = json.loads((EVAL_DIR / "golden_dataset.json").read_text(encoding="utf-8"))
 output_raw = json.loads((EVAL_DIR / "results/pipeline_output.json").read_text(encoding="utf-8"))
 
-# golden_dataset.json 구조 확인
-print("=== golden 구조 샘플 ===")
+# Check the golden_dataset.json structure
+print("=== golden structure sample ===")
 print(type(golden_raw), type(golden_raw[0] if isinstance(golden_raw, list) else None))
 if isinstance(golden_raw, list):
     first = golden_raw[0]
     print("Keys:", list(first.keys()))
 
 print()
-print("=== pipeline_output 구조 샘플 ===")
+print("=== pipeline_output structure sample ===")
 if isinstance(output_raw, list):
     first_o = output_raw[0]
     print("Keys:", list(first_o.keys()))
     print("tags sample:", first_o.get("tags", [])[:5])
 
-# golden을 id → entry 맵핑
+# Map golden as id → entry
 if isinstance(golden_raw, list):
-    # 리스트 형태: [{"id": "md_01", "expected": {...}, ...}]
+    # List form: [{"id": "md_01", "expected": {...}, ...}]
     golden_map = {g["id"]: g for g in golden_raw}
     def get_golden_tags(g):
         return g.get("expected", {}).get("tags", [])
@@ -42,7 +42,7 @@ else:
 output_map = {o["golden_id"]: o for o in output_raw if o.get("golden_id")}
 
 print()
-print("=== 태그 F1 상세 분석 ===")
+print("=== Detailed tag F1 analysis ===")
 f1_list = []
 for gid, o in sorted(output_map.items()):
     g = golden_map.get(gid)
@@ -52,7 +52,7 @@ for gid, o in sorted(output_map.items()):
     exp = get_golden_tags(g)
     act = o.get("tags", [])
     if not exp:
-        print(f"  [{gid}] golden tags 없음")
+        print(f"  [{gid}] no golden tags")
         continue
     exp_norm = {normalize_text(t) for t in exp}
     act_norm = {normalize_text(t) for t in act}
@@ -71,16 +71,16 @@ for gid, o in sorted(output_map.items()):
         print(f"     EXTRA: {extra[:6]}")
 
 if f1_list:
-    print(f"\n  평균 tags_f1 = {sum(f1_list)/len(f1_list):.4f} (n={len(f1_list)})")
+    print(f"\n  average tags_f1 = {sum(f1_list)/len(f1_list):.4f} (n={len(f1_list)})")
 
 print()
-print("=== 엔티티 recall 상세 분석 ===")
+print("=== Detailed entity recall analysis ===")
 recall_list = []
 for gid, o in sorted(output_map.items()):
     g = golden_map.get(gid)
     if not g: continue
     golden_entities = get_golden_entities(g)
-    # 전체 golden entity names
+    # All golden entity names
     all_expected_names = [n for names in golden_entities.values() for n in names]
     if not all_expected_names:
         continue
@@ -100,4 +100,4 @@ for gid, o in sorted(output_map.items()):
             print(f"     [{etype}] {found}/{names} missing={[n for n in names if normalize_text(n) not in actual_all]}")
 
 if recall_list:
-    print(f"\n  평균 entity_name_recall = {sum(recall_list)/len(recall_list):.4f} (n={len(recall_list)})")
+    print(f"\n  average entity_name_recall = {sum(recall_list)/len(recall_list):.4f} (n={len(recall_list)})")

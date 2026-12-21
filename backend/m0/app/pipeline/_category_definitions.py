@@ -1,14 +1,14 @@
 """
-카테고리 정의 공통 모듈
+Common category definitions module
 
-stage5_metadata_agent 와 stage5b_metadata_validate_agent 가 동일한
-카테고리 기준을 사용하도록 단일 진실 공급원(Single Source of Truth) 역할을 한다.
+Acts as the single source of truth so that stage5_metadata_agent and
+stage5b_metadata_validate_agent use the same category criteria.
 
-VALID_CATEGORIES 는 stage5b 에서 rule-check 에 사용하고,
-CATEGORY_DEFINITIONS 는 LLM 프롬프트에 삽입해 분류 정확도를 높인다.
+VALID_CATEGORIES is used for the rule-check in stage5b, and
+CATEGORY_DEFINITIONS is inserted into the LLM prompt to improve classification accuracy.
 
-카테고리 이름은 categories DB 테이블의 name 컬럼과 일치해야 한다.
-lifespan 에서 get_valid_categories() 로 VALID_CATEGORIES 를 갱신한다.
+Category names must match the name column of the categories DB table.
+lifespan refreshes VALID_CATEGORIES through get_valid_categories().
 """
 
 from __future__ import annotations
@@ -52,12 +52,12 @@ CATEGORY_DEFINITIONS: dict[str, str] = {
     ),
 }
 
-# stage5b rule-check 용 유효 카테고리 집합
+# Set of valid categories for the stage5b rule-check
 VALID_CATEGORIES: frozenset[str] = frozenset(CATEGORY_DEFINITIONS.keys())
 
 
 def build_category_prompt_snippet() -> str:
-    """LLM 프롬프트에 삽입할 카테고리 정의 텍스트를 반환한다."""
+    """Return the category definition text to insert into the LLM prompt."""
     lines = ["카테고리 선택 기준:"]
     for name, definition in CATEGORY_DEFINITIONS.items():
         lines.append(f'- "{name}": {definition}')

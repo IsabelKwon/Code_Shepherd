@@ -1,10 +1,10 @@
-"""T11 단위 테스트 — Curator 에이전트 (개발자 프로필 + 이슈 → curator_instruction, D22) (Mock 기반, 실 LLM 없이).
+"""T11 unit tests — Curator agent (developer profile + issue → curator_instruction, D22) (mock-based, no real LLM).
 
 User journey:
   As the Phase 2 learning pipeline, I want to ask the Curator agent for a
   curator_instruction built from a developer's profile and the current review
-  issue, so that depth/card_type/RAG 검색 필드를 이 개발자에게 맞게 동적으로 정할 수 있다
-  (D22 — Phase 1의 고정 규칙 D16/D18/D15를 대체).
+  issue, so that depth/card_type/RAG search fields can be chosen dynamically for this developer
+  (D22 — replaces the fixed rules D16/D18/D15 of Phase 1).
 """
 
 import asyncio
@@ -79,7 +79,7 @@ EMPTY_QUERY_FIELDS_INSTRUCTION = {
 
 
 def _capture_curator_prompt(monkeypatch) -> list[str]:
-    """genai.GenerativeModel을 대체해 curator_agent가 실제로 구성한 프롬프트 문자열을 캡처한다."""
+    """Replaces genai.GenerativeModel to capture the prompt string that curator_agent actually builds."""
     captured: list[str] = []
 
     class FakeGenerativeModel:
@@ -96,7 +96,7 @@ def _capture_curator_prompt(monkeypatch) -> list[str]:
 
 @pytest.mark.asyncio
 async def test_curator_agent_returns_curator_instruction_with_expected_keys(monkeypatch):
-    """LLM이 반환한 JSON을 D22 계약의 6개 키(depth/focus/analogy/key_points/card_type/query_fields)를 가진 dict로 그대로 반환한다."""
+    """Returns the JSON from the LLM as-is, as a dict with the 6 keys of the D22 contract (depth/focus/analogy/key_points/card_type/query_fields)."""
     _capture_curator_prompt(monkeypatch)
 
     instruction = await curator_agent(profile=make_profile(), issue=make_issue())
@@ -107,7 +107,7 @@ async def test_curator_agent_returns_curator_instruction_with_expected_keys(monk
 
 @pytest.mark.asyncio
 async def test_curator_agent_prompt_includes_profile_and_issue_details(monkeypatch):
-    """프롬프트에 개발자의 약점 분야(weak_categories)/과거 실수 이력(past_mistakes)과 이번 이슈의 keyword/severity가 포함된다."""
+    """The prompt includes the developer's weak areas (weak_categories)/past mistakes (past_mistakes) and this issue's keyword/severity."""
     captured = _capture_curator_prompt(monkeypatch)
     profile = make_profile(weak_categories=["input validation"], past_mistakes=["SQL Injection 반복 발생"])
     issue = make_issue(keyword="SQL Injection", severity="critical")
@@ -123,9 +123,9 @@ async def test_curator_agent_prompt_includes_profile_and_issue_details(monkeypat
 
 @pytest.mark.asyncio
 async def test_curator_agent_prompt_includes_code_and_language_details(monkeypatch):
-    """프롬프트에 D15가 RAG 검색어(query_fields) 구성에 쓰던 sub_category/code_context/code_snippet/
-    programming_language/framework/framework_version이 포함된다 — 검색 카테고리마다 참고하던 issue
-    필드가 달랐던 것을 Curator가 query_fields를 만들 때도 동일하게 참고할 수 있게 한다 (T13)."""
+    """The prompt includes sub_category/code_context/code_snippet/programming_language/framework/
+    framework_version, which D15 used to build the RAG search text (query_fields) — each search category
+    used different issue fields, so the Curator can refer to the same fields when it builds query_fields (T13)."""
     captured = _capture_curator_prompt(monkeypatch)
 
     await curator_agent(profile=make_profile(), issue=make_issue())
@@ -141,7 +141,7 @@ async def test_curator_agent_prompt_includes_code_and_language_details(monkeypat
 
 @pytest.mark.asyncio
 async def test_curator_agent_prompt_omits_retry_hint_when_first_attempt(monkeypatch):
-    """최초 호출(hint=None)에는 재시도 안내 문구가 프롬프트에 들어가지 않는다 — 불필요한 지시로 결과를 흔들지 않기 위함."""
+    """The first call (hint=None) has no retry guidance in the prompt — so unnecessary instructions do not sway the result."""
     captured = _capture_curator_prompt(monkeypatch)
 
     await curator_agent(profile=make_profile(), issue=make_issue())
@@ -153,7 +153,7 @@ async def test_curator_agent_prompt_omits_retry_hint_when_first_attempt(monkeypa
 
 @pytest.mark.asyncio
 async def test_curator_agent_prompt_narrows_query_on_low_faithfulness_hint(monkeypatch):
-    """hint='narrow_query'(D26 — low_faithfulness 재시도)면 query_fields 검색 범위를 좁히라는 지시가 추가된다."""
+    """With hint='narrow_query' (D26 — low_faithfulness retry), an instruction to narrow the query_fields search scope is added."""
     captured = _capture_curator_prompt(monkeypatch)
 
     await curator_agent(profile=make_profile(), issue=make_issue(), hint="narrow_query")
@@ -165,7 +165,7 @@ async def test_curator_agent_prompt_narrows_query_on_low_faithfulness_hint(monke
 
 @pytest.mark.asyncio
 async def test_curator_agent_prompt_changes_framing_on_low_relevancy_hint(monkeypatch):
-    """hint='change_framing'(D26 — low_relevancy 재시도)면 카드 설명 방식을 바꾸라는 지시가 추가된다."""
+    """With hint='change_framing' (D26 — low_relevancy retry), an instruction to change how the card explains things is added."""
     captured = _capture_curator_prompt(monkeypatch)
 
     await curator_agent(profile=make_profile(), issue=make_issue(), hint="change_framing")
@@ -177,7 +177,7 @@ async def test_curator_agent_prompt_changes_framing_on_low_relevancy_hint(monkey
 
 @pytest.mark.asyncio
 async def test_curator_agent_uses_curator_model(monkeypatch):
-    """gemini-2.5-flash(D22/D27 — 저비용 모델)로 GenerativeModel을 생성한다."""
+    """Creates the GenerativeModel with gemini-2.5-flash (D22/D27 — low-cost model)."""
     captured_model_names: list[str] = []
 
     class FakeGenerativeModel:
@@ -196,10 +196,10 @@ async def test_curator_agent_uses_curator_model(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_curator_agent_fills_empty_security_and_convention_query_fields_with_d15_fallback(monkeypatch):
-    """curator_agent가 "보안"/"코딩컨벤션" query_fields를 빈 문자열로 반환하면 embed_query("")로 인해
-    rag_search가 None을 반환해 llm_fallback=True(오탐)가 된다 — D15 고정 검색어
-    (build_search1_text/build_search2_text)로 채워 이를 막는다. "코드성능검증"은 llm_fallback
-    판정과 무관하므로 비어 있어도 그대로 둔다."""
+    """If curator_agent returns empty strings for the "보안"/"코딩컨벤션" query_fields, embed_query("") makes
+    rag_search return None, giving llm_fallback=True (a false positive) — filling them with the fixed D15 search text
+    (build_search1_text/build_search2_text) prevents this. "코드성능검증" has no effect on the llm_fallback
+    decision, so it is left empty."""
 
     class FakeGenerativeModel:
         def __init__(self, *_args, **_kwargs):
@@ -220,9 +220,9 @@ async def test_curator_agent_fills_empty_security_and_convention_query_fields_wi
 
 @pytest.mark.asyncio
 async def test_curator_agent_raises_timeout_error_when_gemini_hangs(monkeypatch):
-    """Gemini 호출이 응답 없이 멈추면 GEMINI_TIMEOUT_SECONDS 후 TimeoutError를 던진다 — 그렇지 않으면
-    background task(_run_card_generation)가 예외 없이 멈춰 plan이 error_message=None인 채
-    status='running'에 영구히 남는다 (재생성 중 실제로 발생한 버그)."""
+    """If the Gemini call hangs without a response, raises TimeoutError after GEMINI_TIMEOUT_SECONDS — otherwise
+    the background task (_run_card_generation) hangs without an exception and the plan stays in
+    status='running' forever with error_message=None (a bug that actually happened during regeneration)."""
     monkeypatch.setattr(curator_agent_module, "GEMINI_TIMEOUT_SECONDS", 0.05)
 
     class HangingGenerativeModel:

@@ -1,10 +1,10 @@
-"""LLM 호출 래퍼 — 모든 Anthropic 호출은 이 모듈만 거친다.
+"""LLM call wrapper — every Anthropic call goes through this module only.
 
-책임 (브리프 §5.3-6, §9):
-1. src/config.py 의 MODELS/PROMPT_VERSIONS/MAX_TOKENS 만 사용 (하드코딩 금지)
-2. 호출마다 로깅: node, model, prompt_version, cache_hit, latency_ms
-3. 디스크 캐시: sha256(모델명+시스템+사용자) → .cache/llm/ (temperature 0 → 무손실)
-4. Anthropic 프롬프트 캐싱: system 메시지에 cache_control 적용 (고정 프리픽스)
+Responsibilities (brief §5.3-6, §9):
+1. Use only MODELS/PROMPT_VERSIONS/MAX_TOKENS from src/config.py (no hardcoding)
+2. Log every call: node, model, prompt_version, cache_hit, latency_ms
+3. Disk cache: sha256(model name+system+user) → .cache/llm/ (temperature 0 → lossless)
+4. Anthropic prompt caching: cache_control on the system message (fixed prefix)
 """
 from __future__ import annotations
 
@@ -30,7 +30,7 @@ def _get_client() -> anthropic.Anthropic:
 
 
 def call_llm(node: str, system_prefix: str, user_suffix: str) -> str:
-    """노드 1회 호출. 반환: 모델 텍스트 응답 (디스크 캐시 히트 시 API 미호출)."""
+    """Calls one node. Returns: the model's text response (no API call on a disk cache hit)."""
     model = MODELS[node]
     prompt_version = PROMPT_VERSIONS[node]
     max_tokens = MAX_TOKENS[node]

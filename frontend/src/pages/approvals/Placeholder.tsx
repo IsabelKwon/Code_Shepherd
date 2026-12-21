@@ -5,9 +5,9 @@ export default function ApprovalsPlaceholder() {
       data-testid="placeholder-approvals"
     >
       <p className="text-4xl mb-4">✅</p>
-      <h2 className="text-lg font-semibold text-notion-text mb-2">승인 관리</h2>
+      <h2 className="text-lg font-semibold text-notion-text mb-2">Approvals</h2>
       <p className="text-sm text-notion-text-secondary">
-        준비 중입니다 — 모듈 구현 후 활성화됩니다.
+        Coming soon — available once the module is implemented.
       </p>
     </div>
   );

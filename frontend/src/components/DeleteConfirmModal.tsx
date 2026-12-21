@@ -24,11 +24,11 @@ export function DeleteConfirmModal({ isOpen, docTitle, onConfirm, onCancel, load
       }}>
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
           <span style={{ fontSize: 22 }}>🗑️</span>
-          <span style={{ fontSize: 16, fontWeight: 700, color: "#1e293b" }}>문서 삭제</span>
+          <span style={{ fontSize: 16, fontWeight: 700, color: "#1e293b" }}>Delete Document</span>
         </div>
 
         <div style={{ fontSize: 14, color: "#475569", lineHeight: 1.6 }}>
-          <strong style={{ color: "#1e293b" }}>{docTitle}</strong> 문서를 삭제하시겠습니까?
+          Delete <strong style={{ color: "#1e293b" }}>{docTitle}</strong>?
         </div>
 
         <div style={{
@@ -36,7 +36,7 @@ export function DeleteConfirmModal({ isOpen, docTitle, onConfirm, onCancel, load
           background: "#fef2f2", border: "1px solid #fca5a5",
           fontSize: 12, color: "#b91c1c", lineHeight: 1.6,
         }}>
-          이 작업은 되돌릴 수 없습니다. PostgreSQL, pgVector, Neo4j, GCS 4개 저장소에서 영구 삭제됩니다.
+          This cannot be undone. The document is permanently deleted from PostgreSQL, pgVector, Neo4j and GCS.
         </div>
 
         <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", marginTop: 4 }}>
@@ -48,7 +48,7 @@ export function DeleteConfirmModal({ isOpen, docTitle, onConfirm, onCancel, load
               border: "1px solid #e2e8f0", background: "#f8fafc",
               color: "#475569", cursor: loading ? "not-allowed" : "pointer",
             }}
-          >취소</button>
+          >Cancel</button>
           <button
             onClick={onConfirm}
             disabled={loading}
@@ -58,7 +58,7 @@ export function DeleteConfirmModal({ isOpen, docTitle, onConfirm, onCancel, load
               color: "#fff", cursor: loading ? "not-allowed" : "pointer",
               minWidth: 72,
             }}
-          >{loading ? "삭제 중..." : "삭제"}</button>
+          >{loading ? "Deleting..." : "Delete"}</button>
         </div>
       </div>
     </div>

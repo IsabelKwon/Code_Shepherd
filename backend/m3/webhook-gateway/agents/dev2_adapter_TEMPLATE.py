@@ -1,56 +1,56 @@
-"""[Dev2 템플릿] 정적분석·보안 에이전트 어댑터.
+"""[Dev2 template] Adapter for the static analysis and security agent.
 
-★ 사용법:
-   1. 이 파일을 dev2_adapter.py 로 복사
-   2. 아래 analyze() 안의 TODO 부분을 Dev2 실제 분석으로 교체
-   3. server.py 에 한 줄 추가:  import agents.dev2_adapter
-   → 끝. PR 오면 자동으로 같이 실행됨.
+★ Usage:
+   1. Copy this file to dev2_adapter.py
+   2. Replace the TODO part in analyze() below with the real Dev2 analysis
+   3. Add one line to server.py:  import agents.dev2_adapter
+   → Done. It runs automatically with the others when a PR arrives.
 
-규약 (이것만 지키면 됨):
-   - 함수는 ctx(PRContext) 하나를 받는다
-   - list[dict] 를 반환한다 (dict는 아래 표준 Issue 형식)
-   - 게이트웨이 코드는 건드리지 않는다
+Rules (just follow these):
+   - the function takes a single ctx (PRContext)
+   - it returns list[dict] (each dict in the standard Issue format below)
+   - do not touch the gateway code
 """
 from __future__ import annotations
 
 from registry import PRContext, register
 
 
-@register("security_scan")          # ← 에이전트 이름 (자유롭게)
+@register("security_scan")          # ← agent name (your choice)
 def analyze(ctx: PRContext) -> list[dict]:
-    """clone된 레포를 Dev2 방식(정적분석·보안)으로 분석 → 이슈 목록 반환.
+    """Analyzes the cloned repo the Dev2 way (static analysis, security) → returns an issue list.
 
-    ctx에서 쓸 수 있는 것:
-        ctx.work_dir       # clone된 코드의 로컬 경로 (여기서 파일 읽으면 됨)
+    Available in ctx:
+        ctx.work_dir       # local path of the cloned code (read files from here)
         ctx.repo_full_name # "owner/repo"
-        ctx.pr_number      # PR 번호
-        ctx.commit_sha     # 커밋 SHA
-        ctx.pr_diff        # PR의 unified diff (신입이 바꾼 부분)
+        ctx.pr_number      # PR number
+        ctx.commit_sha     # commit SHA
+        ctx.pr_diff        # unified diff of the PR (the part the new hire changed)
     """
     issues: list[dict] = []
 
     # ─────────────────────────────────────────────
-    # TODO: Dev2의 실제 분석으로 교체
-    #   예: ESLint/Pylint 실행, SQL 인젝션 탐지, OWASP 체크 등
-    #   ctx.work_dir 안의 파일을 읽어서 분석하면 됨
+    # TODO: replace with the real Dev2 analysis
+    #   e.g. run ESLint/Pylint, detect SQL injection, OWASP checks etc.
+    #   just read and analyze the files in ctx.work_dir
     #
-    # 예시) 보안 이슈 하나를 반환하는 형태:
+    # Example) the shape that returns one security issue:
     #
     # issues.append({
     #     "severity": "Critical",          # "Critical" | "Major" | "Minor"
-    #     "file": "src/auth.py",           # 파일 경로
-    #     "line": 23,                      # 줄 번호 (없으면 None)
-    #     "message": "SQL 인젝션 가능성: 사용자 입력이 쿼리에 직접 삽입됨",
-    #     "rule_id": "SEC-001",            # 보안=SEC-xxx, 정적분석=SA-xxx
-    #     "suggestion": "파라미터 바인딩을 사용하세요",
-    #     "_agent": "security_scan",       # 이 에이전트 이름 (위 @register와 동일)
+    #     "file": "src/auth.py",           # file path
+    #     "line": 23,                      # line number (None if there is none)
+    #     "message": "Possible SQL injection: user input is inserted directly into the query",
+    #     "rule_id": "SEC-001",            # security=SEC-xxx, static analysis=SA-xxx
+    #     "suggestion": "Use parameter binding",
+    #     "_agent": "security_scan",       # this agent's name (same as @register above)
     # })
     # ─────────────────────────────────────────────
 
     return issues
 
 
-# 정적분석을 보안과 별도 에이전트로 두고 싶으면 함수 하나 더:
+# If you want static analysis as a separate agent from security, add one more function:
 #
 # @register("static_analysis")
 # def analyze_static(ctx: PRContext) -> list[dict]:

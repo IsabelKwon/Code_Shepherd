@@ -1,24 +1,24 @@
-"""프레임워크 감지 — Issue.programming_language·framework·framework_version (Dev2 통일).
+"""Framework detection — Issue.programming_language, framework, framework_version (unified with Dev2).
 
-requirements.txt(없으면 pyproject.toml)를 읽어 파이썬 웹 프레임워크와 핀 버전을
-파싱한다. 파일 파싱=사실이라 LLM 없음. 레포 단위 정보 → 모든 이슈에 동일하게 채움.
+Reads requirements.txt (pyproject.toml if missing) and parses the Python web framework and its pinned
+version. File parsing = fact, so no LLM. Repo-level information → the same for every issue.
 
-- 의존성 파일이 없으면 전부 빈 값(안전): programming_language도 채우지 않음.
-- 여러 프레임워크가 있으면 우선순위(django > fastapi > flask)로 1개 선택.
+- Without a dependency file everything is empty (safe): programming_language is not filled either.
+- With several frameworks, one is chosen by priority (django > fastapi > flask).
 """
 from __future__ import annotations
 
 import re
 from pathlib import Path
 
-# 우선순위 순서 (앞이 우선)
+# Priority order (first wins)
 FRAMEWORKS = ["django", "fastapi", "flask"]
 
 _REQ_FILES = ("requirements.txt", "pyproject.toml")
 
 
 def _read_dependency_text(repo_path: str) -> str | None:
-    """requirements.txt(우선) 또는 pyproject.toml 내용. 둘 다 없으면 None."""
+    """Content of requirements.txt (preferred) or pyproject.toml. None if neither exists."""
     repo = Path(repo_path)
     for name in _REQ_FILES:
         path = repo / name
@@ -31,9 +31,9 @@ def _read_dependency_text(repo_path: str) -> str | None:
 
 
 def _parse_framework(text: str) -> tuple[str, str]:
-    """의존성 텍스트에서 프레임워크명과 버전을 우선순위로 1개 추출. (framework, version)."""
+    """Extracts one framework name and version from the dependency text by priority. (framework, version)."""
     for fw in FRAMEWORKS:
-        # 줄 시작에서 프레임워크명(대소문자 무시), 선택적으로 '==버전'
+        # Framework name at the start of a line (case-insensitive), optionally with '==version'
         m = re.search(
             rf"(?im)^\s*{re.escape(fw)}\s*(?:==\s*([0-9][\w.\-]*))?",
             text,
@@ -44,7 +44,7 @@ def _parse_framework(text: str) -> tuple[str, str]:
 
 
 def detect(repo_path: str) -> tuple[str, str, str]:
-    """(programming_language, framework, framework_version). 의존성 파일 없으면 모두 빈 값."""
+    """(programming_language, framework, framework_version). All empty without a dependency file."""
     text = _read_dependency_text(repo_path)
     if text is None:
         return "", "", ""
@@ -53,7 +53,7 @@ def detect(repo_path: str) -> tuple[str, str, str]:
 
 
 def augment_issues(issues: list, repo_path: str) -> None:
-    """모든 이슈에 programming_language·framework·framework_version을 채운다(제자리 수정)."""
+    """Fills programming_language, framework and framework_version on every issue (modified in place)."""
     language, framework, version = detect(repo_path)
     if not language:
         return

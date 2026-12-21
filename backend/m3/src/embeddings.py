@@ -1,12 +1,12 @@
-"""임베딩 단일 진입점 — provider 전환(.env) + 디스크 캐시 (ingestion·retrieve 공용).
+"""Single entry point for embeddings — provider switch (.env) + disk cache (shared by ingestion and retrieve).
 
-통합 불변조건: 기본 bge-m3(ollama, 1024d), openai text-embedding-3-small(1536d)은 폴백.
-환경 전환은 .env 만으로 — EMBEDDING_PROVIDER, OLLAMA_BASE_URL(도커=host.docker.internal).
+Integration invariant: bge-m3 (ollama, 1024d) by default, openai text-embedding-3-small (1536d) as the fallback.
+Switch environments with .env only — EMBEDDING_PROVIDER, OLLAMA_BASE_URL (Docker=host.docker.internal).
 
-캐시 키: sha256(모델명 + 텍스트) → 모델별 자동 분리 (1024d/1536d 혼입 불가).
-차원 검증: provider 기대 차원과 불일치 시 즉시 RuntimeError (조용한 인덱스 오염 방지).
-ollama 장애 시 자동 폴백하지 않는다 — 인덱스와 질의의 provider 가 어긋나면 검색이
-조용히 무의미해지므로, 명시적으로 EMBEDDING_PROVIDER=openai + make reindex 를 안내한다.
+Cache key: sha256(model name + text) → separated per model automatically (1024d/1536d cannot mix).
+Dimension check: immediate RuntimeError if it differs from the provider's expected dimension (prevents silent index corruption).
+Does not fall back automatically if ollama fails — if the index and query providers differ, search
+silently becomes meaningless, so it tells the user to set EMBEDDING_PROVIDER=openai + make reindex explicitly.
 """
 from __future__ import annotations
 
@@ -49,8 +49,8 @@ def _embed_ollama(texts: list[str]) -> list[list[float]]:
         resp.raise_for_status()
     except Exception as exc:
         raise RuntimeError(
-            f"ollama 임베딩 실패 ({type(exc).__name__}) — base_url={config.OLLAMA_BASE_URL}. "
-            "폴백: .env 에 EMBEDDING_PROVIDER=openai 설정 후 make reindex"
+            f"ollama embedding failed ({type(exc).__name__}) — base_url={config.OLLAMA_BASE_URL}. "
+            "Fallback: set EMBEDDING_PROVIDER=openai in .env, then make reindex"
         ) from exc
     return resp.json()["embeddings"]
 
@@ -61,7 +61,7 @@ def _embed_openai(texts: list[str]) -> list[list[float]]:
 
 
 def embed_texts(texts: list[str]) -> list[list[float]]:
-    """텍스트 배치 → 벡터 (캐시 우선, 미캐시만 provider 호출)."""
+    """Batch of texts → vectors (cache first; the provider is called only for uncached texts)."""
     provider = config.EMBEDDING_PROVIDER
     model = _active_model(provider)
     expected_dims = config.EMBEDDING_DIMS.get(provider)
@@ -85,8 +85,8 @@ def embed_texts(texts: list[str]) -> list[list[float]]:
             vec = vecs[pos]
             if expected_dims and len(vec) != expected_dims:
                 raise RuntimeError(
-                    f"임베딩 차원 불일치: provider={provider} model={model} "
-                    f"기대 {expected_dims}d, 응답 {len(vec)}d — 모델 설정 확인 필요"
+                    f"Embedding dimension mismatch: provider={provider} model={model} "
+                    f"expected {expected_dims}d, got {len(vec)}d — check the model settings"
                 )
             _cache_path(model, texts[idx]).write_text(json.dumps(vec), encoding="utf-8")
             results[idx] = vec

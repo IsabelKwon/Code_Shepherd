@@ -1,4 +1,4 @@
-"""Neo4j MERGE 레포지토리 — APOC 기반 멱등성 Upsert."""
+"""Neo4j MERGE repository — idempotent APOC-based upsert."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from neo4j import AsyncDriver
 
 from app.domain.models import ConceptExtractionSchema
 
-# aliases에 방어책 명사가 섞이면 다음 Resolver가 오판 — 흡수 시 필터링
+# If names of defenses get mixed into aliases, the next Resolver run misjudges — filter them when absorbing
 _ALIAS_POISON_PATTERN = re.compile(
     r"(Protection|Defense|Mitigation|Guard|Filter|Handler)$", re.I
 )
@@ -22,7 +22,7 @@ class Neo4jConceptRepo:
         self._db = database
 
     async def init_schema(self, cypher_path: Path) -> None:
-        """init_db.cypher 실행 — 제약조건 + 인덱스 (멱등)."""
+        """Runs init_db.cypher — constraints + indexes (idempotent)."""
         raw = cypher_path.read_text(encoding="utf-8")
         statements = [
             s.strip()
@@ -37,7 +37,7 @@ class Neo4jConceptRepo:
                     await session.run(body)
 
     async def merge_concept(self, concept: ConceptExtractionSchema) -> str:
-        """Concept + Mechanism + RootCause + Component + CodeExample MERGE (APOC 기반 멱등)."""
+        """MERGEs Concept + Mechanism + RootCause + Component + CodeExample (APOC-based, idempotent)."""
         async with self._driver.session(database=self._db) as session:
             tx = await session.begin_transaction()
             try:
@@ -61,7 +61,7 @@ class Neo4jConceptRepo:
         incoming: ConceptExtractionSchema,
         target_name: str,
     ) -> None:
-        """정책 2: 방어책 오기출 Concept을 target의 L3 Mechanism으로 격하 이식."""
+        """Policy 2: demotes a defense wrongly extracted as a Concept to an L3 Mechanism of target."""
         mechanism_name = _pascal_to_snake(incoming.concept_name)
         async with self._driver.session(database=self._db) as session:
             tx = await session.begin_transaction()
@@ -81,7 +81,7 @@ class Neo4jConceptRepo:
         incoming: ConceptExtractionSchema,
         target_name: str,
     ) -> None:
-        """MERGE action: incoming 개념을 target 노드에 흡수 (새 노드 생성 없음)."""
+        """MERGE action: absorbs the incoming concept into the target node (no new node is created)."""
         async with self._driver.session(database=self._db) as session:
             tx = await session.begin_transaction()
             try:
@@ -94,7 +94,7 @@ class Neo4jConceptRepo:
                     await _merge_root_cause_node(tx, incoming.root_cause, target_name)
                 for comp in incoming.affected_components:
                     await _merge_component_node(tx, comp, target_name)
-                # 잔존 소스 노드 정리: incoming_name과 동일한 노드가 존재하면 관계 이전 후 삭제
+                # Clean up a leftover source node: if a node named incoming_name exists, move its relationships and delete it
                 await _consolidate_source_node(tx, incoming.concept_name, target_name)
                 await tx.commit()
             except Exception:
@@ -102,11 +102,11 @@ class Neo4jConceptRepo:
                 raise
 
     async def get_topology(self) -> dict[str, list[dict]]:
-        """4-Layer 온톨로지 전체 토폴로지 - 노드/엣지 (force-graph 뷰어용).
+        """Full topology of the 4-Layer ontology - nodes/edges (for the force-graph viewer).
 
-        L1 Domain(가상 집계) / L2 Concept / L3 Mechanism·RootCause·Component /
-        L4 CodeExample 노드와 BELONGS_TO·MITIGATED_BY·CAUSED_BY·AFFECTS·
-        HAS_EXAMPLE·RELATED_TO 엣지를 반환한다.
+        Returns the L1 Domain (virtual aggregate) / L2 Concept / L3 Mechanism·RootCause·Component /
+        L4 CodeExample nodes and the BELONGS_TO·MITIGATED_BY·CAUSED_BY·AFFECTS·
+        HAS_EXAMPLE·RELATED_TO edges.
         """
         async with self._driver.session(database=self._db) as session:
             concept_result = await session.run(
@@ -388,7 +388,7 @@ async def _merge_code_example(tx, ce, mechanism_name: str) -> None:
 async def _absorb_concept_node(
     tx, incoming: ConceptExtractionSchema, target_name: str
 ) -> None:
-    """기존 target 노드에 incoming의 별칭·메타데이터를 흡수 (MATCH, 새 노드 생성 안 함)."""
+    """Absorbs the incoming aliases and metadata into the existing target node (MATCH, no new node is created)."""
     incoming_aliases = [
         a for a in ([incoming.concept_name] + incoming.aliases)
         if not _ALIAS_POISON_PATTERN.search(a)
@@ -423,10 +423,10 @@ async def _absorb_concept_node(
 
 
 async def _consolidate_source_node(tx, incoming_name: str, target_name: str) -> None:
-    """MERGE 완료 후 incoming_name 노드가 Neo4j에 잔존하면 관계를 target으로 이전하고 삭제.
+    """If the incoming_name node remains in Neo4j after a MERGE, moves its relationships to target and deletes it.
 
-    이전 파이프라인 버그나 시드 데이터로 생성된 고립 노드(예: CsrfAttack)가
-    CSRF와 별개로 남아 그래프가 파편화되는 현상을 방지한다.
+    Prevents isolated nodes created by earlier pipeline bugs or seed data (e.g. CsrfAttack)
+    from remaining separate from CSRF and fragmenting the graph.
     """
     if incoming_name == target_name:
         return
@@ -453,7 +453,7 @@ async def _consolidate_source_node(tx, incoming_name: str, target_name: str) -> 
 async def merge_related_to(
     driver: AsyncDriver, source_name: str, target_name: str, database: str = "neo4j"
 ) -> None:
-    """RELATED_TO 엣지 생성 — 양 노드 존재 확인 후 생성 (순서 보장)."""
+    """Creates a RELATED_TO edge — only after checking that both nodes exist (guarantees the order)."""
     cypher = """
     MATCH (source:Concept {name: $source_name})
     MATCH (target:Concept {name: $target_name})

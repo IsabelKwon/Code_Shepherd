@@ -13,7 +13,7 @@ async def main():
     # documents
     doc = await conn.fetchrow("SELECT * FROM documents WHERE doc_id = $1", DOC_ID)
     if not doc:
-        print("❌ documents 테이블에 없음")
+        print("❌ not in the documents table")
         await conn.close()
         return
 
@@ -30,7 +30,7 @@ async def main():
         "FROM chunks WHERE doc_id = $1 ORDER BY chunk_index",
         DOC_ID,
     )
-    print(f"\n=== PostgreSQL: chunks ({len(chunks)}건) ===")
+    print(f"\n=== PostgreSQL: chunks ({len(chunks)}) ===")
     for c in chunks:
         print(f"  [{c['chunk_type']:6}] idx={c['chunk_index']}  {c['token_count']}tok  {str(c['section_header'] or '')[:40]}")
 
@@ -44,7 +44,7 @@ async def main():
     )
     status = "✅" if emb["n"] > 0 else "❌"
     print(f"\n=== pgVector: chunk_embeddings ===")
-    print(f"  {status} {emb['n']}건 | 차원={emb['dim']} | 모델={emb['model']}")
+    print(f"  {status} {emb['n']} rows | dim={emb['dim']} | model={emb['model']}")
 
     await conn.close()
 
@@ -67,14 +67,14 @@ async def main():
             )
             rec = await r.single()
         if rec and rec["title"]:
-            print(f"  ✅ Document 노드 존재")
+            print(f"  ✅ Document node exists")
             print(f"     title={rec['title']}")
             print(f"     category={rec['cat']}")
-            print(f"     Chunk 노드={rec['chunks']}개, Entity 노드={rec['entities']}개")
+            print(f"     Chunk nodes={rec['chunks']}, Entity nodes={rec['entities']}")
         else:
-            print("  ❌ Neo4j에 Document 노드 없음")
+            print("  ❌ No Document node in Neo4j")
         await driver.close()
     except Exception as e:
-        print(f"  ❌ Neo4j 연결 실패: {e}")
+        print(f"  ❌ Neo4j connection failed: {e}")
 
 asyncio.run(main())

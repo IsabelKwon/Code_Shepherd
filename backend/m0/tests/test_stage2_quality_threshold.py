@@ -84,7 +84,7 @@ async def test_structure_loss_does_not_trigger_hitl_when_score_above_threshold()
 
 # ---------------------------------------------------------------------------
 # Bug fix 2: PDF-specific threshold (0.50 vs 0.80)
-# pdf_03_complex.pdf (score=0.55) 처리를 위해 임계값을 0.65 → 0.50으로 낮춤
+# Threshold lowered from 0.65 → 0.50 to handle pdf_03_complex.pdf (score=0.55)
 # ---------------------------------------------------------------------------
 
 @pytest.mark.asyncio

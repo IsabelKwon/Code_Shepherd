@@ -1,9 +1,9 @@
-"""Task 9 — main.run() TDD 테스트.
+"""Task 9 — main.run() TDD tests.
 
-- mocked 탐지기 결과 → 2개 AgentOutput 반환
-- 한 탐지기 Exception → 그 결과만 빈 리스트, 나머지 정상
-- scan_id / pr_id / task_id 정확 전달
-- 탐지기 이슈가 올바른 agent로 분배
+- mocked detector results → returns 2 AgentOutputs
+- one detector raises an Exception → only its result is an empty list, the rest are normal
+- scan_id / pr_id / task_id passed correctly
+- detector issues are assigned to the right agent
 """
 from unittest.mock import patch
 
@@ -32,12 +32,12 @@ def _make_input(pr_diff: str = "") -> Dev3Input:
 
 
 # ──────────────────────────────────────────
-# 기본 반환 구조
+# Basic return structure
 # ──────────────────────────────────────────
 
 
 def test_run_returns_exactly_two_outputs(tmp_path):
-    """모든 탐지기 정상 → AgentOutput 정확히 2개 반환."""
+    """All detectors normal → returns exactly 2 AgentOutputs."""
     inp = _make_input()
     with (
         patch("main.coverage.measure", return_value=([], {})),
@@ -53,7 +53,7 @@ def test_run_returns_exactly_two_outputs(tmp_path):
 
 
 def test_run_scan_id_pr_id_task_id_passed_through(tmp_path):
-    """scan_id / pr_id / task_id 가 AgentOutput 모두에 정확히 전달된다."""
+    """scan_id / pr_id / task_id are passed correctly to every AgentOutput."""
     inp = _make_input()
     with (
         patch("main.coverage.measure", return_value=([], None)),
@@ -70,12 +70,12 @@ def test_run_scan_id_pr_id_task_id_passed_through(tmp_path):
 
 
 # ──────────────────────────────────────────
-# 부분 실패 허용
+# Partial failure allowed
 # ──────────────────────────────────────────
 
 
 def test_run_nplus1_exception_graceful(tmp_path):
-    """nplus1.detect 예외 → performance 이슈에 PERF-002 없고 나머지 정상."""
+    """nplus1.detect raises → no PERF-002 in the performance issues, the rest are normal."""
     cx_issue = Issue(
         severity="Minor",
         file="src/foo.py",
@@ -94,19 +94,19 @@ def test_run_nplus1_exception_graceful(tmp_path):
 
     assert len(outputs) == 2
     perf = next(o for o in outputs if o.agent == "performance")
-    # nplus1 실패 → PERF-002 없음
+    # nplus1 failed → no PERF-002
     assert all(i.rule_id != "PERF-002" for i in perf.issues)
-    # complexity 정상 → PERF-001 있음 (src/foo.py:1 은 diff 안)
+    # complexity normal → PERF-001 present (src/foo.py:1 is in the diff)
     assert any(i.rule_id == "PERF-001" for i in perf.issues)
 
 
 # ──────────────────────────────────────────
-# 이슈 분배
+# Issue assignment
 # ──────────────────────────────────────────
 
 
 def test_run_issues_routed_to_correct_agent(tmp_path):
-    """커버리지+누락함수 → test_verification, N+1+복잡도 → performance."""
+    """coverage + missing functions → test_verification, N+1 + complexity → performance."""
     cov_issue = Issue(
         severity="Major", file="(전체)", line=None, message="cov", rule_id="TEST-001"
     )

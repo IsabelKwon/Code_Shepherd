@@ -1,4 +1,4 @@
-# 비밀·로컬 아티팩트 — 이미지/빌드 컨텍스트에서 제외
+# Secrets and local artifacts — excluded from the image/build context
 .env
 .env.*
 .venv/

@@ -1,4 +1,4 @@
-"""인증 서비스 — GitHub OAuth, JWT 발급, 세션 관리."""
+"""Auth service — GitHub OAuth, JWT issuing, session management."""
 
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ from ..models.user import User
 
 
 async def github_exchange_code(code: str) -> dict:
-    """GitHub OAuth code를 access_token으로 교환."""
+    """Exchange a GitHub OAuth code for an access_token."""
     settings = get_settings()
     data = {
         "client_id": settings.github_oauth_client_id,
@@ -36,7 +36,7 @@ async def github_exchange_code(code: str) -> dict:
 
 
 async def github_get_user_profile(access_token: str) -> dict:
-    """GitHub access_token으로 사용자 프로필 조회."""
+    """Fetch the user profile with a GitHub access_token."""
     async with httpx.AsyncClient() as client:
         resp = await client.get(
             "https://api.github.com/user",
@@ -50,7 +50,7 @@ async def github_get_user_profile(access_token: str) -> dict:
 
 
 async def upsert_user(session: AsyncSession, github_profile: dict) -> User:
-    """GitHub 프로필로 통합 DDL `users` 테이블에 upsert."""
+    """Upsert the GitHub profile into the unified DDL `users` table."""
     github_login = github_profile["login"]
     result = await session.execute(
         select(User).where(User.github_id == github_login)
@@ -81,7 +81,7 @@ async def upsert_user(session: AsyncSession, github_profile: dict) -> User:
 
 
 def issue_tokens(user: User) -> dict[str, str]:
-    """access + refresh 토큰 쌍 발급."""
+    """Issue an access + refresh token pair."""
     jti = str(uuid.uuid4())
     access = create_access_token(
         subject=user.user_id,

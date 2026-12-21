@@ -20,15 +20,15 @@ dependencies = [
     "langchain-google-genai>=1.0.0",
     # LLM — Gemini
     "google-generativeai>=0.7.0",
-    # 문서 파싱
+    # Document parsing
     "pymupdf>=1.24.0",
     "unstructured[pdf,docx,pptx]>=0.14.0",
     "python-docx>=1.1.0",
     "python-pptx>=0.6.23",
-    # 임베딩 / pgVector
+    # Embedding / pgVector
     "pgvector>=0.3.0",
-    "httpx>=0.27.0",            # Ollama API 호출
-    "openai>=1.30.0",           # 대용량 문서 폴백
+    "httpx>=0.27.0",            # Ollama API calls
+    "openai>=1.30.0",           # fallback for large documents
     # Storage
     "aiofiles>=24.1.0",
     "google-cloud-storage>=2.17.0",
@@ -36,16 +36,16 @@ dependencies = [
     "neo4j>=5.20.0",
     # Upstage
     "requests>=2.32.0",
-    # 텍스트 처리
+    # Text processing
     "tiktoken>=0.7.0",
     "markdown-it-py>=3.0.0",
-    # 파일 업로드
+    # File upload
     "python-multipart>=0.0.9",
-    # Retry / HTML 파싱
+    # Retry / HTML parsing
     "tenacity>=8.2.0",
     "beautifulsoup4>=4.12.0",
     "lxml>=5.0.0",
-    # SQL 검증 (chat_api _validate_sql_v2)
+    # SQL validation (chat_api _validate_sql_v2)
     "sqlglot>=23.0.0",
     "playwright>=1.60.0",
     "marker-pdf>=1.10.2",

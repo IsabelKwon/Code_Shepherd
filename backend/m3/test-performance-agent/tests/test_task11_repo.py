@@ -8,7 +8,7 @@ from contracts import RepoInfo
 
 
 # ──────────────────────────────────────────────
-# 헬퍼
+# Helpers
 # ──────────────────────────────────────────────
 
 def _make_repo(clone_url="https://github.com/test/repo.git", commit_sha="abc123def456"):
@@ -16,7 +16,7 @@ def _make_repo(clone_url="https://github.com/test/repo.git", commit_sha="abc123d
 
 
 def _ok():
-    """subprocess.run 성공 반환값."""
+    """Successful subprocess.run return value."""
     m = MagicMock()
     m.returncode = 0
     m.stdout = b""
@@ -25,11 +25,11 @@ def _ok():
 
 
 # ──────────────────────────────────────────────
-# Test 1: shallow clone → fetch → checkout 순서 검증
+# Test 1: checks the order shallow clone → fetch → checkout
 # ──────────────────────────────────────────────
 
 def test_prepare_repo_calls_clone_fetch_checkout(tmp_path):
-    """prepare_repo가 clone → fetch → checkout 순서로 subprocess를 호출한다."""
+    """prepare_repo calls subprocess in the order clone → fetch → checkout."""
     repo = _make_repo()
     with patch("prepare.repo.subprocess.run", return_value=_ok()) as mock_run, \
          patch("prepare.repo.tempfile.mkdtemp", return_value=str(tmp_path)):
@@ -58,11 +58,11 @@ def test_prepare_repo_calls_clone_fetch_checkout(tmp_path):
 
 
 # ──────────────────────────────────────────────
-# Test 2: 반환값이 문자열 경로여야 한다
+# Test 2: the return value must be a string path
 # ──────────────────────────────────────────────
 
 def test_prepare_repo_returns_string_path(tmp_path):
-    """prepare_repo는 작업 폴더 경로(str)를 반환한다."""
+    """prepare_repo returns the working folder path (str)."""
     repo = _make_repo()
     with patch("prepare.repo.subprocess.run", return_value=_ok()), \
          patch("prepare.repo.tempfile.mkdtemp", return_value=str(tmp_path)):
@@ -73,11 +73,11 @@ def test_prepare_repo_returns_string_path(tmp_path):
 
 
 # ──────────────────────────────────────────────
-# Test 3: tempfile.mkdtemp으로 작업 디렉토리를 생성한다 (Windows .git read-only 회피)
+# Test 3: creates the working directory with tempfile.mkdtemp (avoids the read-only .git problem on Windows)
 # ──────────────────────────────────────────────
 
 def test_prepare_repo_uses_tempfile_mkdtemp(tmp_path):
-    """Windows .git read-only 문제 회피를 위해 tempfile.mkdtemp를 사용한다."""
+    """Uses tempfile.mkdtemp to avoid the read-only .git problem on Windows."""
     repo = _make_repo()
     with patch("prepare.repo.subprocess.run", return_value=_ok()) as mock_run, \
          patch("prepare.repo.tempfile.mkdtemp", return_value=str(tmp_path)) as mock_mkdtemp:
@@ -87,11 +87,11 @@ def test_prepare_repo_uses_tempfile_mkdtemp(tmp_path):
 
 
 # ──────────────────────────────────────────────
-# Test 4: clone 실패 시 RuntimeError
+# Test 4: RuntimeError when the clone fails
 # ──────────────────────────────────────────────
 
 def test_prepare_repo_raises_on_clone_failure(tmp_path):
-    """git clone 실패(returncode != 0) → RuntimeError."""
+    """git clone failure (returncode != 0) → RuntimeError."""
     repo = _make_repo()
     fail = MagicMock()
     fail.returncode = 128
@@ -104,11 +104,11 @@ def test_prepare_repo_raises_on_clone_failure(tmp_path):
 
 
 # ──────────────────────────────────────────────
-# Test 5: git -C <work_dir> fetch/checkout 형식 (분리 실행)
+# Test 5: git -C <work_dir> fetch/checkout form (run separately)
 # ──────────────────────────────────────────────
 
 def test_prepare_repo_uses_git_dash_C(tmp_path):
-    """`git -C <work_dir> fetch/checkout` 형식으로 서브커맨드를 실행한다."""
+    """Runs the subcommands in the form `git -C <work_dir> fetch/checkout`."""
     repo = _make_repo()
     with patch("prepare.repo.subprocess.run", return_value=_ok()) as mock_run, \
          patch("prepare.repo.tempfile.mkdtemp", return_value=str(tmp_path)):
@@ -118,22 +118,22 @@ def test_prepare_repo_uses_git_dash_C(tmp_path):
     fetch_cmd = calls[1][0][0]
     checkout_cmd = calls[2][0][0]
 
-    # fetch/checkout은 git -C <dir> 형식이어야 함
+    # fetch/checkout must use the git -C <dir> form
     assert fetch_cmd[1] == "-C"
     assert checkout_cmd[1] == "-C"
 
 
 # ──────────────────────────────────────────────
-# Test 6: commit_sha 없으면 fetch/checkout 생략
+# Test 6: fetch/checkout skipped without commit_sha
 # ──────────────────────────────────────────────
 
 def test_prepare_repo_skips_fetch_when_no_sha(tmp_path):
-    """commit_sha가 빈 문자열이면 fetch/checkout을 생략하고 경로만 반환한다."""
+    """If commit_sha is an empty string, skips fetch/checkout and returns only the path."""
     repo = RepoInfo(clone_url="https://github.com/test/repo.git", commit_sha="")
     with patch("prepare.repo.subprocess.run", return_value=_ok()) as mock_run, \
          patch("prepare.repo.tempfile.mkdtemp", return_value=str(tmp_path)):
         result = prepare_repo(repo)
 
-    # clone 1번만 호출 (fetch·checkout 생략)
+    # Only 1 clone call (fetch and checkout skipped)
     assert mock_run.call_count == 1
     assert isinstance(result, str)

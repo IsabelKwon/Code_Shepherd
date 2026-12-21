@@ -1,4 +1,4 @@
-"""M0 KMS — FastAPI 진입점."""
+"""M0 KMS — FastAPI entry point."""
 
 from contextlib import asynccontextmanager
 
@@ -27,18 +27,18 @@ async def lifespan(_app: FastAPI):
     storage = get_storage()
     pipeline = build_pipeline(db_session_factory=session_factory, storage=storage)
 
-    # Neo4j 인덱스/제약 보장 (멱등 실행)
+    # Ensure Neo4j indexes/constraints (idempotent)
     await _ensure_neo4j_indexes()
 
-    # DB 카테고리를 로드해 VALID_CATEGORIES 갱신 (KB Evolution으로 추가된 카테고리 반영)
+    # Load DB categories to refresh VALID_CATEGORIES (reflects categories added by KB Evolution)
     try:
         db_categories = await get_valid_categories(session_factory)
         if db_categories:
             _cat_defs.VALID_CATEGORIES = db_categories
     except Exception:
-        pass  # DB 연결 실패 시 하드코딩 frozenset 유지
+        pass  # Keep the hardcoded frozenset if the DB connection fails
 
-    # 라우터 모듈에 싱글턴 주입
+    # Inject singletons into the router modules
     kms_routes._db_session_factory = session_factory
     kms_routes._pipeline = pipeline
     kms_routes._storage = storage
@@ -67,7 +67,7 @@ async def health():
 
 @app.post("/ingest", response_model=M0IngestResponse)
 async def ingest(payload: M0IngestRequest) -> M0IngestResponse:
-    """M1 오케스트레이터용 계약 엔드포인트 — 문서 업로드는 /kms/upload 사용."""
+    """Contract endpoint for the M1 orchestrator — use /kms/upload for document uploads."""
     return M0IngestResponse(
         task_id=payload.task_id,
         status="accepted",

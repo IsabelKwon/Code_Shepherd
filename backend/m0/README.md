@@ -1,29 +1,29 @@
-# m0 — KMS 인제스트 스텁
+# m0 — KMS Ingestion Stub
 
-**담당 범위**: 사내 문서(PDF/DOCX/PPTX/TXT) → Markdown 변환 → 청킹 → pgVector 저장.
+**Scope**: internal documents (PDF/DOCX/PPTX/TXT) → Markdown conversion → chunking → pgVector storage.
 
-현재는 **스텁** — `/health` + `/ingest` 계약 엔드포인트만 구현됨.
+Currently a **stub** — only the `/health` and `/ingest` contract endpoints are implemented.
 
-## 확장 지점
+## Extension Points
 
-`app/main.py`의 `ingest()` 함수를 실제 파이프라인으로 교체:
-1. UnStructured.io로 문서 파싱 → Markdown 변환
-2. Markdown 검증 (품질 점수 ≥ 0.8)
-3. Parent/Child 청킹
-4. pgVector 저장
+Replace the `ingest()` function in `app/main.py` with the real pipeline:
+1. Parse documents with UnStructured.io → convert to Markdown
+2. Validate the Markdown (quality score ≥ 0.8)
+3. Parent/Child chunking
+4. Store in pgVector
 
 ## Alembic
 
-빈 골격 — m0 담당자가 필요한 테이블 스키마를 추가한다.
-`users`, `teams` 등 공통 테이블은 `api-core` alembic 소유 (FK만 참조).
+Empty skeleton — the m0 owner adds the table schemas they need.
+Shared tables such as `users` and `teams` are owned by the `api-core` Alembic setup (reference them by FK only).
 
-## 실행
+## Running
 
 ```bash
 docker compose up m0
 ```
 
-## 테스트
+## Tests
 
 ```bash
 uv run pytest tests/

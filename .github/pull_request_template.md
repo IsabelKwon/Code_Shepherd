@@ -1,31 +1,31 @@
-## 작업 내용
+## Summary
 
 -
 
-## 담당 모듈
+## Module
 
-- [ ] Module 0 — KMS 문서 파이프라인
-- [ ] Module 1 — 오케스트레이터
-- [ ] Module 2 — 정적분석 + 보안
-- [ ] Module 3 — 테스트 + 성능
-- [ ] Module 4 — 커리큘럼 에이전트
+- [ ] Module 0 — KMS document pipeline
+- [ ] Module 1 — Orchestrator
+- [ ] Module 2 — Static analysis + security
+- [ ] Module 3 — Tests + performance
+- [ ] Module 4 — Curriculum agent
 - [ ] Module 5 — GraphDB + YouTube
-- [ ] FE / 공통
+- [ ] FE / shared
 
-## 변경 파일
+## Changed Files
 
 -
 
-## 테스트 결과
+## Test Results
 
-- [ ] 단위 테스트 통과 (Mock 기반, 실 DB/LLM 없이)
-- [ ] 기존 테스트 회귀 없음
+- [ ] Unit tests pass (mock-based, no real DB/LLM)
+- [ ] No regressions in existing tests
 
 ```
-pytest 결과:  passed,  failed,  error
+pytest result:  passed,  failed,  error
 ```
 
-## Harness 결과
+## Harness Results
 
 - trace_id:
 - score:
@@ -33,18 +33,18 @@ pytest 결과:  passed,  failed,  error
 
 ## LangSmith Trace
 
-- trace_id 또는 URL:
+- trace_id or URL:
 
-## Output Contract 변경 여부
+## Output Contract Changes
 
-- [ ] 없음
-- [ ] 있음 → `docs/MODULE_CONTRACT.md` 업데이트 완료 + 영향 모듈 담당자 공지
+- [ ] None
+- [ ] Yes → `docs/MODULE_CONTRACT.md` updated + owners of affected modules notified
 
-## `src/common/state.py` 변경 여부
+## `src/common/state.py` Changes
 
-- [ ] 없음
-- [ ] 있음 → PR description에 변경 필드 명시
+- [ ] None
+- [ ] Yes → changed fields listed in the PR description
 
-## 이슈 사항
+## Issues
 
 -

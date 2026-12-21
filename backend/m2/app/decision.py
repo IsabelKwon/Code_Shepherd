@@ -1,15 +1,15 @@
-"""m2 mini-orchestrator — 분석 라우팅 판단.
+"""m2 mini-orchestrator — analysis routing decision.
 
-PR diff를 보고 어떤 분석을 돌릴지 결정한다:
-  - 정적분석만 / 보안스캔만 / 둘 다 / 건너뜀(skip)
+Looks at the PR diff and decides which analyses to run:
+  - static analysis only / security scan only / both / skip
 
-판단 근거(현재 도구 능력에 한정):
-  - analyzer가 실제로 스캔할 수 있는 파일은 .py/.js/.jsx/.ts/.tsx 뿐이다.
-    → 지원 소스 파일이 하나도 없으면 분석할 게 없으므로 skip.
-  - 정적분석/보안스캔 도구는 같은 소스 파일 집합 위에서 돈다.
-    → 기본적으로 지원 소스가 있으면 둘 다 후보.
-  - 보안 민감 신호(키워드/의존성 파일 변경)가 있으면 보안스캔을 명시적으로 켠다.
-    (지원 소스가 없어도 보안 신호만으로는 스캔 대상 파일이 없어 skip — 도구가 못 돈다.)
+Basis for the decision (limited to what the tools can currently do):
+  - The analyzer can only scan .py/.js/.jsx/.ts/.tsx files.
+    → If there is no supported source file, there is nothing to analyze, so skip.
+  - The static analysis and security scan tools run on the same set of source files.
+    → By default, both are candidates when there are supported sources.
+  - If there are security-sensitive signals (keywords/dependency file changes), the security scan is turned on explicitly.
+    (Without supported sources, security signals alone still skip, because the tools have no files to scan.)
 """
 
 from __future__ import annotations
@@ -20,8 +20,8 @@ from pydantic import BaseModel, Field
 
 from app.analyzer import _SUPPORTED_EXT, _parse_diff
 
-# 보안 민감 키워드 — 추가된 코드(diff post-image)에서 발견되면 보안스캔 우선.
-# 대소문자 무시. 과탐을 줄이려 토큰 위주로만 둔다.
+# Security-sensitive keywords — if found in added code (diff post-image), prioritize the security scan.
+# Case-insensitive. Kept to tokens to reduce false positives.
 _SECURITY_KEYWORDS = (
     "password",
     "passwd",
@@ -45,7 +45,7 @@ _SECURITY_KEYWORDS = (
     "drop ",
 )
 
-# 보안 관점에서 의미 있는 의존성/설정 파일 (정적/보안 도구로는 직접 스캔 못 해도 신호로 사용)
+# Dependency/config files relevant to security (used as a signal even if the static/security tools cannot scan them directly)
 _DEPENDENCY_FILES = (
     "requirements.txt",
     "pyproject.toml",
@@ -61,7 +61,7 @@ _DEPENDENCY_FILES = (
 
 
 class AnalysisDecision(BaseModel):
-    """오케스트레이터 라우팅 결정."""
+    """Orchestrator routing decision."""
 
     needs_static: bool = False
     needs_security: bool = False
@@ -82,7 +82,7 @@ def _has_security_keyword(content: str) -> bool:
 
 
 def decide(pr_diff: str) -> AnalysisDecision:
-    """PR diff → 분석 라우팅 결정."""
+    """PR diff → analysis routing decision."""
     files = _parse_diff(pr_diff or "")
     if not files:
         return AnalysisDecision(skip=True, reason="diff에서 복원된 파일 없음")
@@ -95,7 +95,7 @@ def decide(pr_diff: str) -> AnalysisDecision:
     )
 
     if not supported:
-        # 스캔 가능한 소스 파일이 없음 → 도구가 돌 대상이 없어 skip.
+        # No scannable source files → skip because the tools have nothing to run on.
         reason = "지원 소스 파일(.py/.js/.ts) 변경 없음"
         if security_signal:
             reason += " (보안 신호는 있으나 스캔 대상 파일 없음)"

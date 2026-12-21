@@ -1,9 +1,9 @@
-"""B4+B5 — rag/retriever.py TDD (B안: 쿼리 embed + pgvector 코사인 검색).
+"""B4+B5 — rag/retriever.py TDD (plan B: query embed + pgvector cosine search).
 
-A안(Dev1 KMS API) 폐기 → B안 재작성. 고립: embedder.embed·_connect 둘 다 Mock.
-- B4 정상: rows → {content,doc_title,source_url,score} 매핑, top_k, 공유 임베더(위험1),
-           이슈 message 통째로(위험4)
-- B5 환각방지: DB연결 없음/임베딩 실패/쿼리 예외/저score → 빈 결과 (정직성)
+Plan A (Dev1 KMS API) dropped → rewritten for plan B. Isolated: both embedder.embed and _connect are mocked.
+- B4 normal: rows → {content,doc_title,source_url,score} mapping, top_k, shared embedder (risk 1),
+           the whole issue message (risk 4)
+- B5 hallucination prevention: no DB connection/embedding failure/query exception/low score → empty result (honesty)
 """
 from config import settings
 from rag import embedder, retriever
@@ -47,7 +47,7 @@ def _setup(monkeypatch, rows, embed=None):
     return conn
 
 
-# ─── B4: 정상 검색 ────────────────────────────────────────────────────────────
+# ─── B4: normal search ────────────────────────────────────────────────────────
 def test_maps_rows_to_dicts(monkeypatch):
     _setup(monkeypatch, [("내용A", "N+1 가이드", "http://a", 0.9)])
     out = retriever.search_convention("N+1 쿼리: 루프 안 DB 호출")
@@ -71,7 +71,7 @@ def test_top_k_passed_to_query(monkeypatch):
 
 
 def test_uses_shared_embedder_with_whole_message(monkeypatch):
-    """위험 1(공유 임베더) + 위험 4(message 통째로)."""
+    """Risk 1 (shared embedder) + risk 4 (the whole message)."""
     calls = []
     _setup(monkeypatch, [], embed=lambda t: calls.append(t) or [[0.1] * 1024])
     msg = "N+1 쿼리: 루프 안에서 DB 호출이 반복됩니다"
@@ -85,7 +85,7 @@ def test_connection_closed(monkeypatch):
     assert conn.closed
 
 
-# ─── B5: 환각 방지 fallback ───────────────────────────────────────────────────
+# ─── B5: hallucination prevention fallback ────────────────────────────────────
 def test_no_db_url_returns_empty(monkeypatch):
     monkeypatch.setattr(embedder, "embed", lambda t: [[0.1] * 1024])
     monkeypatch.setattr(retriever, "_connect", lambda: None)

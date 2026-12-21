@@ -1,4 +1,4 @@
-"""M2 정적 분석·보안 스캔 스텁."""
+"""M2 static analysis and security scan stub."""
 
 import asyncio
 from contextlib import asynccontextmanager
@@ -27,7 +27,7 @@ async def health():
 
 @app.post("/analyze/static", response_model=M2AnalyzeResponse)
 async def analyze_static(payload: M2AnalyzeRequest) -> M2AnalyzeResponse:
-    """Pylint / Radon / ESLint 정적 분석."""
+    """Pylint / Radon / ESLint static analysis."""
     issues, summary, execution_ms = await asyncio.to_thread(
         analyze, payload.pr_diff, "static_analysis"
     )
@@ -42,7 +42,7 @@ async def analyze_static(payload: M2AnalyzeRequest) -> M2AnalyzeResponse:
 
 @app.post("/analyze/security", response_model=M2AnalyzeResponse)
 async def analyze_security(payload: M2AnalyzeRequest) -> M2AnalyzeResponse:
-    """Bandit / Semgrep 보안 스캔 (OWASP Top 10)."""
+    """Bandit / Semgrep security scan (OWASP Top 10)."""
     issues, summary, execution_ms = await asyncio.to_thread(
         analyze, payload.pr_diff, "security_scan"
     )

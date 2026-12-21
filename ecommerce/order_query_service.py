@@ -1,10 +1,10 @@
 # ecommerce/order_query_service.py
 #
-# 주문 조회 / 상품 검색 / 정렬 / 로그인 처리 서비스
-# Django E-Commerce 백엔드 — 주문 관련 데이터 접근 레이어
+# Order lookup / product search / sorting / login service
+# Django E-Commerce backend — data access layer for orders
 #
-# ※ 데모 파일: 코드 리뷰 시연용
-#   각 함수에 포함된 위반 패턴은 주석으로 명시됨
+# ※ Demo file: for the code review demo
+#   The violation patterns in each function are marked in comments
 
 from django.db import connection
 from django.http import JsonResponse
@@ -13,22 +13,22 @@ from shop.models import Order, Product, Customer
 
 
 # ---------------------------------------------------------------------------
-# 1. 주문 상세 조회 — cursor.execute() + f-string 직접 조합
+# 1. Order detail lookup — cursor.execute() + direct f-string composition
 # ---------------------------------------------------------------------------
 
 def get_order_detail(order_id: str, user_id: str) -> dict:
     """
-    주문 상세 정보를 반환한다.
-    URL 파라미터로 받은 order_id, user_id를 쿼리에 직접 삽입한다.
+    Returns the order details.
+    Inserts order_id and user_id from URL parameters directly into the query.
 
-    [위반] §4-2 cursor.execute() 오용:
-      cursor.execute(sql, [params]) 패턴을 사용하지 않고
-      f-string으로 SQL 문자열을 직접 조합 → SQL Injection 취약
-    [위반] §4-6 입력값 검증 부재:
-      order_id가 숫자인지 isdigit() 검증 없이 쿼리에 삽입
+    [Violation] §4-2 cursor.execute() misuse:
+      Does not use the cursor.execute(sql, [params]) pattern and
+      builds the SQL string directly with an f-string → vulnerable to SQL Injection
+    [Violation] §4-6 no input validation:
+      Inserts order_id into the query without checking that it is a number with isdigit()
     """
     with connection.cursor() as cursor:
-        # ❌ f-string으로 SQL 조합 — 파라미터 바인딩 없음
+        # ❌ SQL built with an f-string — no parameter binding
         sql = (
             f"SELECT o.id, o.status, o.total_price, o.created_at, "
             f"       u.username, u.email, a.street, a.city "
@@ -37,7 +37,7 @@ def get_order_detail(order_id: str, user_id: str) -> dict:
             f"JOIN shop_address a ON o.shipping_address_id = a.id "
             f"WHERE o.id = {order_id} AND o.user_id = {user_id}"
         )
-        cursor.execute(sql)  # ❌ params 인자 없음
+        cursor.execute(sql)  # ❌ No params argument
         row = cursor.fetchone()
 
     if not row:
@@ -56,22 +56,22 @@ def get_order_detail(order_id: str, user_id: str) -> dict:
 
 def get_orders_by_status(user_id: str, status: str) -> list:
     """
-    특정 상태의 주문 목록을 반환한다.
+    Returns the list of orders with a given status.
 
-    [위반] §4-2 cursor.execute() 오용:
-      status 값을 따옴표로 감싸서 SQL에 직접 삽입
-      Django 공식 문서: "%s 플레이스홀더 주변에 따옴표를 붙이면 안 된다"
-    [위반] §4-6 입력값 검증 부재:
-      status 값이 허용된 목록인지 확인하지 않음
+    [Violation] §4-2 cursor.execute() misuse:
+      Wraps the status value in quotes and inserts it directly into the SQL
+      Django docs: "do not put quotes around the %s placeholder"
+    [Violation] §4-6 no input validation:
+      Does not check that the status value is in an allowed list
     """
     with connection.cursor() as cursor:
-        # ❌ %s에 따옴표 + 문자열 포매팅으로 SQL 조합
+        # ❌ SQL built with quotes around %s + string formatting
         sql = (
             "SELECT id, status, total_price, created_at "
             "FROM shop_order "
             "WHERE user_id = %s AND status = '%s'" % (user_id, status)
         )
-        cursor.execute(sql)  # ❌ params 분리 없이 직접 실행
+        cursor.execute(sql)  # ❌ Executed directly without separating params
         rows = cursor.fetchall()
 
     return [
@@ -86,20 +86,20 @@ def get_orders_by_status(user_id: str, status: str) -> list:
 
 
 # ---------------------------------------------------------------------------
-# 2. 상품 검색 — Manager.raw() + 사용자 입력 직접 삽입
+# 2. Product search — Manager.raw() + user input inserted directly
 # ---------------------------------------------------------------------------
 
 def search_products(keyword: str, category_id: str) -> list:
     """
-    키워드와 카테고리로 상품을 검색한다.
+    Searches products by keyword and category.
 
-    [위반] §4-1 raw() 오용:
-      사용자 입력(keyword)을 f-string으로 raw() 쿼리에 직접 삽입
-      Django 공식 문서: "Do not use string formatting on raw queries"
-    [위반] §4-1 raw() 오용:
-      category_id도 파라미터 분리 없이 문자열 조합
+    [Violation] §4-1 raw() misuse:
+      Inserts user input (keyword) directly into a raw() query with an f-string
+      Django docs: "Do not use string formatting on raw queries"
+    [Violation] §4-1 raw() misuse:
+      category_id is also concatenated without parameter separation
     """
-    # ❌ f-string으로 raw() 쿼리 직접 조합 — params 인자 사용 안 함
+    # ❌ raw() query built directly with an f-string — params argument not used
     queryset = Product.objects.raw(
         f"SELECT id, name, price, stock, description, thumbnail_url "
         f"FROM shop_product "
@@ -123,15 +123,15 @@ def search_products(keyword: str, category_id: str) -> list:
 
 def search_products_by_price_range(min_price: str, max_price: str) -> list:
     """
-    가격 범위로 상품을 검색한다.
+    Searches products by price range.
 
-    [위반] §4-3 extra() / RawSQL 오용:
-      min_price, max_price를 extra()에 직접 삽입
-      Django 공식 문서: extra() 사용 시 각별한 주의 필요 (exercise caution)
-    [위반] §4-3 extra() / RawSQL 오용:
-      params 인자 없이 where 절에 값을 직접 포매팅
+    [Violation] §4-3 extra() / RawSQL misuse:
+      Inserts min_price and max_price directly into extra()
+      Django docs: special care is needed when using extra() (exercise caution)
+    [Violation] §4-3 extra() / RawSQL misuse:
+      Formats values directly into the where clause without a params argument
     """
-    # ❌ extra()에 사용자 입력을 직접 삽입 — params 인자 없음
+    # ❌ User input inserted directly into extra() — no params argument
     queryset = Product.objects.extra(
         where=[f"price >= {min_price} AND price <= {max_price}"],  # ❌
         select={"price_with_vat": f"price * 1.1"}
@@ -143,28 +143,28 @@ def search_products_by_price_range(min_price: str, max_price: str) -> list:
 
 
 # ---------------------------------------------------------------------------
-# 3. 상품 정렬 — ORDER BY에 Allowlist 없이 사용자 입력 직접 삽입
+# 3. Product sorting — user input inserted directly into ORDER BY without an allowlist
 # ---------------------------------------------------------------------------
 
 def list_products_sorted(sort_by: str, direction: str, category_id: int) -> list:
     """
-    상품 목록을 정렬하여 반환한다. sort_by와 direction을 쿼리 파라미터로 받는다.
+    Returns a sorted product list. Takes sort_by and direction as query parameters.
 
-    [위반] §4-4 ORDER BY 동적 정렬:
-      ORDER BY 절에 sort_by, direction을 Allowlist 검증 없이 직접 삽입
-      컬럼명은 parameterized query로 처리 불가 — Allowlist만이 해결책
-    [위반] §4-4 ORDER BY 동적 정렬:
-      direction도 'asc'/'desc' 허용 목록 검증 없이 그대로 사용
+    [Violation] §4-4 dynamic ORDER BY sorting:
+      Inserts sort_by and direction directly into the ORDER BY clause without allowlist validation
+      Column names cannot be handled by a parameterized query — an allowlist is the only solution
+    [Violation] §4-4 dynamic ORDER BY sorting:
+      direction is also used as-is without checking an 'asc'/'desc' allowlist
     """
     with connection.cursor() as cursor:
-        # ❌ ORDER BY에 사용자 입력 직접 삽입 — Allowlist 검증 없음
+        # ❌ User input inserted directly into ORDER BY — no allowlist validation
         sql = (
             f"SELECT id, name, price, stock, created_at "
             f"FROM shop_product "
             f"WHERE category_id = %s AND is_active = 1 "
-            f"ORDER BY {sort_by} {direction}"  # ❌ 임의 컬럼명/방향 삽입 가능
+            f"ORDER BY {sort_by} {direction}"  # ❌ Arbitrary column names/directions can be inserted
         )
-        cursor.execute(sql, [category_id])  # category_id만 params, 나머지는 직접 삽입
+        cursor.execute(sql, [category_id])  # Only category_id is in params; the rest is inserted directly
         rows = cursor.fetchall()
 
     return [
@@ -181,13 +181,13 @@ def list_products_sorted(sort_by: str, direction: str, category_id: int) -> list
 
 def list_products_sorted_raw(sort_by: str, direction: str) -> list:
     """
-    전체 상품을 정렬하여 반환하는 관리자용 API 핸들러.
+    Admin API handler that returns all products sorted.
 
-    [위반] §4-4 ORDER BY 동적 정렬:
-      raw()에서도 ORDER BY에 사용자 입력을 직접 삽입
-      UI에서 선택한 값이라 안전하다고 오해하는 전형적인 케이스
+    [Violation] §4-4 dynamic ORDER BY sorting:
+      Inserts user input directly into ORDER BY in raw() as well
+      A typical case of wrongly assuming a value is safe because it was selected in the UI
     """
-    # ❌ raw() ORDER BY에도 Allowlist 없이 직접 삽입
+    # ❌ Inserted directly into raw() ORDER BY without an allowlist too
     queryset = Product.objects.raw(
         "SELECT id, name, price, stock, is_active "
         "FROM shop_product "
@@ -200,27 +200,27 @@ def list_products_sorted_raw(sort_by: str, direction: str) -> list:
 
 
 # ---------------------------------------------------------------------------
-# 4. 로그인 처리 — 이메일/비밀번호를 SQL에 직접 연결
+# 4. Login — email/password concatenated directly into the SQL
 # ---------------------------------------------------------------------------
 
 def authenticate_customer(email: str, password: str) -> dict | None:
     """
-    이메일과 비밀번호로 고객을 인증하여 Customer 객체를 반환한다.
+    Authenticates a customer by email and password and returns a Customer object.
 
-    [위반] §4-5 로그인 인증 쿼리:
-      이메일과 비밀번호를 cursor.execute()의 SQL 문자열에 직접 연결
-      공격자가 email에 ' OR '1'='1 삽입 시 인증 로직 완전 우회 가능
-    [위반] §4-2 cursor.execute() 오용:
-      params 인자 없이 % 포매팅으로 SQL 조합
+    [Violation] §4-5 login authentication query:
+      Concatenates the email and password directly into the SQL string of cursor.execute()
+      An attacker can bypass authentication completely by putting ' OR '1'='1 in email
+    [Violation] §4-2 cursor.execute() misuse:
+      Builds the SQL with % formatting without a params argument
     """
     with connection.cursor() as cursor:
-        # ❌ 이메일/비밀번호를 SQL 문자열에 직접 연결 — 인증 우회 취약
+        # ❌ Email/password concatenated directly into the SQL string — vulnerable to authentication bypass
         sql = (
             "SELECT id, username, email, is_active "
             "FROM shop_customer "
             "WHERE email = '%s' AND password = '%s'" % (email, password)  # ❌
         )
-        cursor.execute(sql)  # ❌ params 분리 없음
+        cursor.execute(sql)  # ❌ No params separation
         row = cursor.fetchone()
 
     if not row:
@@ -238,13 +238,13 @@ def authenticate_customer(email: str, password: str) -> dict | None:
 
 def login_view(request) -> JsonResponse:
     """
-    로그인 API 뷰 — POST body에서 이메일/비밀번호를 받아 인증한다.
+    Login API view — authenticates with the email/password from the POST body.
 
-    [위반] §4-5 로그인 인증 쿼리:
-      authenticate_customer()가 SQL Injection에 취약한 함수이므로
-      이 뷰도 동일한 취약점을 가짐
-    [위반] §4-6 입력값 검증 부재:
-      email, password 형식 검증(Django Form/Serializer) 없이 바로 쿼리 실행
+    [Violation] §4-5 login authentication query:
+      authenticate_customer() is vulnerable to SQL Injection,
+      so this view has the same vulnerability
+    [Violation] §4-6 no input validation:
+      Runs the query without validating the email/password format (Django Form/Serializer)
     """
     if request.method != "POST":
         return JsonResponse({"error": "POST 요청만 허용됩니다."}, status=405)
@@ -252,7 +252,7 @@ def login_view(request) -> JsonResponse:
     email = request.POST.get("email", "")
     password = request.POST.get("password", "")
 
-    # ❌ 입력값 형식 검증 없이 바로 SQL 실행 함수로 전달
+    # ❌ Passed straight to the SQL function without validating the input format
     result = authenticate_customer(email, password)
 
     if result is None:

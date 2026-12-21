@@ -1,4 +1,4 @@
-"""TDD: /health 엔드포인트 — DB 연결 확인 포함."""
+"""TDD: /health endpoint — includes verifying the DB connection."""
 
 import pytest
 

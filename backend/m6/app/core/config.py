@@ -1,4 +1,4 @@
-"""M6 서비스 환경 변수 설정."""
+"""M6 service environment variable settings."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import os
 
 
 def pg_dsn() -> str:
-    """asyncpg 호환 DSN (postgresql:// 형식)."""
+    """asyncpg-compatible DSN (postgresql:// format)."""
     if url := os.getenv("DATABASE_URL"):
         return url.replace("postgresql+asyncpg://", "postgresql://")
     host = os.getenv("DB_HOST", "cloud-sql-proxy")

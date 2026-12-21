@@ -1,4 +1,4 @@
-"""Alembic env.py 골격 — m0 담당자가 모델 추가 후 채운다."""
+"""Alembic env.py skeleton — the m0 owner fills this in after adding models."""
 
 import asyncio
 import sys
@@ -7,7 +7,7 @@ from logging.config import fileConfig
 from pathlib import Path
 
 from dotenv import load_dotenv
-# 프로젝트 루트 .env 로드 (shared.config가 DB 환경변수를 읽을 수 있도록)
+# Load the project root .env (so shared.config can read the DB environment variables)
 load_dotenv(Path(__file__).parent.parent.parent.parent / ".env")
 
 from alembic import context
@@ -41,7 +41,7 @@ def do_run_migrations(connection):
     context.configure(
         connection=connection,
         target_metadata=target_metadata,
-        version_table="alembic_version_m4",  # api-core 버전 테이블과 분리
+        version_table="alembic_version_m4",  # Keep separate from the api-core version table
     )
     with context.begin_transaction():
         context.run_migrations()

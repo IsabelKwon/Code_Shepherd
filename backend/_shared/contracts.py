@@ -1,7 +1,7 @@
-"""서비스 간 요청/응답 Pydantic DTO (계약의 단일 출처 — SSoT).
+"""Pydantic DTOs for inter-service requests/responses (single source of truth for contracts — SSoT).
 
-오케스트레이터(m1)가 각 모듈을 호출할 때 사용하는 입출력 계약.
-모듈 팀은 이 파일의 DTO에 맞춰 엔드포인트를 구현한다.
+Input/output contracts the orchestrator (m1) uses when calling each module.
+Module teams implement their endpoints to match the DTOs in this file.
 """
 
 from __future__ import annotations
@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 
 
 # ---------------------------------------------------------------------------
-# 공통
+# Common
 # ---------------------------------------------------------------------------
 
 class IssueItem(BaseModel):
@@ -31,7 +31,7 @@ class IssueSummary(BaseModel):
 
 
 # ---------------------------------------------------------------------------
-# m0 — KMS 인제스트
+# m0 — KMS ingest
 # ---------------------------------------------------------------------------
 
 class M0IngestRequest(BaseModel):
@@ -48,7 +48,7 @@ class M0IngestResponse(BaseModel):
 
 
 # ---------------------------------------------------------------------------
-# m2 — 정적 분석·보안 스캔
+# m2 — static analysis and security scan
 # ---------------------------------------------------------------------------
 
 class AnalysisContext(BaseModel):
@@ -81,7 +81,7 @@ class M2AnalyzeResponse(BaseModel):
 
 
 # ---------------------------------------------------------------------------
-# m3 — 테스트 검증·성능 분석
+# m3 — test verification and performance analysis
 # ---------------------------------------------------------------------------
 
 class M3VerifyRequest(BaseModel):
@@ -102,7 +102,7 @@ class M3VerifyResponse(BaseModel):
 
 
 # ---------------------------------------------------------------------------
-# m4 — 커리큘럼·판정
+# m4 — curriculum and verdict
 # ---------------------------------------------------------------------------
 
 class M4EvaluateRequest(BaseModel):
@@ -138,7 +138,7 @@ class M4CurriculumResponse(BaseModel):
 
 
 # ---------------------------------------------------------------------------
-# m5 — GraphDB + YouTube (독립 모듈)
+# m5 — GraphDB + YouTube (independent module)
 # ---------------------------------------------------------------------------
 
 class M5ExtractRequest(BaseModel):
@@ -177,11 +177,11 @@ class M5YoutubeRecommendResponse(BaseModel):
 
 
 # ---------------------------------------------------------------------------
-# 트리거 공통
+# Trigger common
 # ---------------------------------------------------------------------------
 
 class PRTriggerPayload(BaseModel):
-    """GitHub Webhook payload (간소화 — m1 라우팅에 필요한 필드만)."""
+    """GitHub Webhook payload (simplified — only the fields m1 routing needs)."""
     action: str
     pr_id: str | None = None
     pr_diff: str = ""
@@ -191,7 +191,7 @@ class PRTriggerPayload(BaseModel):
 
 
 class DocumentTriggerPayload(BaseModel):
-    """문서 업로드 완료 신호."""
+    """Document upload completion signal."""
     doc_id: str
     source: Literal["upload", "notion", "confluence", "slack"] = "upload"
     trace_id: str | None = None

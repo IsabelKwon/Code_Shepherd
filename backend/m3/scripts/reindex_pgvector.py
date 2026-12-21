@@ -1,12 +1,12 @@
-"""corpus/*.md → documents → chunks → chunk_embeddings UPSERT (pgVector 재인덱싱)
+"""corpus/*.md → documents → chunks → chunk_embeddings UPSERT (pgVector re-indexing)
 
-실행 조건: ENABLE_DB_WRITE=true 일 때만 실제 쓰기 수행.
-기존 m0 데이터는 건드리지 않음 — UPSERT (ON CONFLICT DO UPDATE).
-결정적 UUID5 사용 — 반복 실행해도 중복 없음.
+Run condition: really writes only when ENABLE_DB_WRITE=true.
+Does not touch existing m0 data — UPSERT (ON CONFLICT DO UPDATE).
+Uses deterministic UUID5 — no duplicates even when run repeatedly.
 
-사용법:
-  python -m scripts.reindex_pgvector            # 전체 재인덱싱
-  python -m scripts.reindex_pgvector --dry-run  # DB 쓰기 없이 결과만 출력
+Usage:
+  python -m scripts.reindex_pgvector            # full re-indexing
+  python -m scripts.reindex_pgvector --dry-run  # only prints the result, no DB writes
 """
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ import os
 
 from src.embeddings import embed_texts
 
-# ── 설정 ─────────────────────────────────────────────────────────────────────
+# ── settings ─────────────────────────────────────────────────────────────────
 
 CORPUS_DIR = _HERE.parent / "corpus"
 
@@ -49,7 +49,7 @@ _NS = uuid.UUID("a1b2c3d4-e5f6-7890-abcd-ef1234567890")
 EMBEDDING_MODEL = "bge-m3"
 
 
-# ── 청크 파싱 ─────────────────────────────────────────────────────────────────
+# ── chunk parsing ─────────────────────────────────────────────────────────────
 
 class _Chunk(NamedTuple):
     rule_id: str
@@ -67,7 +67,7 @@ def _parse_corpus_file(path: Path) -> list[_Chunk]:
     first_line = raw.split("\n")[0]
     id_match = re.search(r"\[([A-Z]+-[A-Z]+-\d+)\]", first_line)
     if not id_match:
-        print(f"[skip] rule_id 없음: {path.name}")
+        print(f"[skip] no rule_id: {path.name}")
         return []
     rule_id = id_match.group(1)
 
@@ -90,7 +90,7 @@ def _parse_corpus_file(path: Path) -> list[_Chunk]:
     return chunks
 
 
-# ── UUID 헬퍼 ─────────────────────────────────────────────────────────────────
+# ── UUID helpers ──────────────────────────────────────────────────────────────
 
 def _doc_id(stem: str) -> str:
     return str(uuid.uuid5(_NS, f"m3-doc-{stem}"))
@@ -99,7 +99,7 @@ def _chunk_id(stem: str, section: str) -> str:
     return str(uuid.uuid5(_NS, f"m3-chunk-{stem}-{section}"))
 
 
-# ── DB 연결 ───────────────────────────────────────────────────────────────────
+# ── DB connection ─────────────────────────────────────────────────────────────
 
 def _get_conn():
     import psycopg2
@@ -107,7 +107,7 @@ def _get_conn():
 
     host = os.getenv("DB_HOST", "")
     if not host:
-        raise RuntimeError("DB_HOST 미설정")
+        raise RuntimeError("DB_HOST not set")
     conn = psycopg2.connect(
         host=host,
         port=int(os.getenv("DB_PORT", "5432")),
@@ -165,42 +165,42 @@ ON CONFLICT (chunk_id) DO UPDATE SET
 """
 
 
-# ── 메인 ─────────────────────────────────────────────────────────────────────
+# ── main ─────────────────────────────────────────────────────────────────────
 
 def main(dry_run: bool = False) -> None:
     enable_write = os.getenv("ENABLE_DB_WRITE", "false").lower() == "true"
     if not dry_run and not enable_write:
-        print("[abort] ENABLE_DB_WRITE=true 가 아닌 상태에서는 실행 불가.")
+        print("[abort] cannot run unless ENABLE_DB_WRITE=true.")
         sys.exit(1)
 
     md_files = sorted(f for f in CORPUS_DIR.glob("*.md") if f.name != "README.md")
     if not md_files:
-        print(f"[abort] corpus 파일 없음: {CORPUS_DIR.resolve()}")
+        print(f"[abort] no corpus files: {CORPUS_DIR.resolve()}")
         sys.exit(1)
 
-    print(f"[reindex] corpus 파일 {len(md_files)}개 파싱...")
+    print(f"[reindex] parsing {len(md_files)} corpus files...")
     all_chunks: list[_Chunk] = []
     for f in md_files:
         chunks = _parse_corpus_file(f)
-        print(f"  {f.name}: {len(chunks)}개 청크")
+        print(f"  {f.name}: {len(chunks)} chunks")
         all_chunks.extend(chunks)
 
-    print(f"\n[reindex] 총 {len(all_chunks)}개 청크 임베딩 시작 (bge-m3)...")
+    print(f"\n[reindex] embedding {len(all_chunks)} chunks in total (bge-m3)...")
     vectors = embed_texts([c.text for c in all_chunks])
-    print(f"[reindex] 임베딩 완료 — 벡터 {len(vectors)}개, 차원 {len(vectors[0])}")
+    print(f"[reindex] embedding done — {len(vectors)} vectors, dim {len(vectors[0])}")
 
     if dry_run:
-        print("\n[dry-run] DB 쓰기 없음. 파싱 결과:")
+        print("\n[dry-run] no DB writes. Parsing result:")
         for c in all_chunks:
             cid = _chunk_id(c.stem, c.section)
             cat = RULE_CATEGORY.get(c.stem, "코드성능검증")
-            print(f"  {cid[:8]}… | {c.rule_id} | {c.section} | {cat} | {len(c.text)}자")
+            print(f"  {cid[:8]}… | {c.rule_id} | {c.section} | {cat} | {len(c.text)} chars")
         return
 
     conn = _get_conn()
     cur = conn.cursor()
 
-    # ① documents UPSERT (파일당 1행)
+    # ① documents UPSERT (1 row per file)
     stems_done: set[str] = set()
     for chunk in all_chunks:
         if chunk.stem in stems_done:
@@ -214,7 +214,7 @@ def main(dry_run: bool = False) -> None:
             cat,
             chunk.source_path,
         ))
-    print(f"\n[reindex] documents UPSERT — {len(stems_done)}행")
+    print(f"\n[reindex] documents UPSERT — {len(stems_done)} rows")
 
     # ② chunks UPSERT
     for chunk in all_chunks:
@@ -225,7 +225,7 @@ def main(dry_run: bool = False) -> None:
             cid, did, chunk.text, tok,
             chunk.section, chunk.source_path,
         ))
-    print(f"[reindex] chunks UPSERT — {len(all_chunks)}행")
+    print(f"[reindex] chunks UPSERT — {len(all_chunks)} rows")
 
     # ③ chunk_embeddings UPSERT
     for chunk, vec in zip(all_chunks, vectors):
@@ -240,13 +240,13 @@ def main(dry_run: bool = False) -> None:
             "embedding_model": EMBEDDING_MODEL,
         }, ensure_ascii=False)
         cur.execute(_EMB_UPSERT, (cid, vec, EMBEDDING_MODEL, chunk.text, meta))
-    print(f"[reindex] chunk_embeddings UPSERT — {len(all_chunks)}행")
+    print(f"[reindex] chunk_embeddings UPSERT — {len(all_chunks)} rows")
 
     conn.commit()
     cur.close()
     conn.close()
 
-    print("\n[reindex] 완료. ENABLE_DB_WRITE=false 로 복구하세요.")
+    print("\n[reindex] done. Restore ENABLE_DB_WRITE=false.")
 
 
 if __name__ == "__main__":

@@ -13,7 +13,7 @@ import type { Domain, GraphEdge, GraphNode } from "@/types/graphPipeline";
 import { GraphTopologyViewer } from "@/components/GraphTopologyViewer";
 import VideoRankCard from "./VideoRankCard";
 
-// ── 전체 개요 → GraphNode/GraphEdge 변환 (Domain 포함) ───────────────────────
+// ── Full overview → GraphNode/GraphEdge conversion (including Domain) ───────────────────────
 
 function buildOverviewGraph(
   concepts: ConceptOverview[],
@@ -25,14 +25,14 @@ function buildOverviewGraph(
   const mechToConceptMap = new Map<string, string>();
   const mechSeen = new Set<string>();
   const domainSeen = new Set<string>();
-  const FALLBACK_DOMAIN = "기타";
+  const FALLBACK_DOMAIN = "Other";
 
   for (const c of concepts) {
     const matchesConcept = !q || c.concept_name.toLowerCase().includes(q);
     const matchesMech = !q || c.mechanism_names.some((m) => m.toLowerCase().includes(q));
     if (!matchesConcept && !matchesMech) continue;
 
-    // c.domain_names 값은 "security" | "performance" 등 Domain 타입과 동일
+    // c.domain_names values are the same as the Domain type: "security" | "performance" etc.
     const conceptDomains = c.domain_names.filter(Boolean) as Domain[];
     nodes.push({
       id: c.concept_name,
@@ -44,7 +44,7 @@ function buildOverviewGraph(
       severity: c.severity ?? undefined,
     });
 
-    // Domain 노드 — 없으면 "기타" 가상 노드로 연결
+    // Domain node — if missing, connect to a virtual FALLBACK_DOMAIN node
     const targetDomains = conceptDomains.length > 0 ? conceptDomains : [FALLBACK_DOMAIN];
     for (const domainName of targetDomains) {
       if (!domainSeen.has(domainName)) {
@@ -61,7 +61,7 @@ function buildOverviewGraph(
       edges.push({ source: c.concept_name, target: domainName as string, type: "BELONGS_TO" });
     }
 
-    // Mechanism 노드
+    // Mechanism nodes
     for (const mechName of c.mechanism_names) {
       mechToConceptMap.set(mechName, c.concept_name);
       if (!mechSeen.has(mechName)) {
@@ -82,7 +82,7 @@ function buildOverviewGraph(
   return { nodes, edges, mechToConceptMap };
 }
 
-// ── 코드예제 중복 제거 — (framework, lang) 쌍 기준 ──────────────────────────
+// ── Deduplicate code examples — by (framework, lang) pair ──────────────────────────
 
 function deduplicateCodes(codes: CodeExampleMeta[]): CodeExampleMeta[] {
   const seen = new Set<string>();
@@ -101,7 +101,7 @@ const SEVERITY_COLOR: Record<string, string> = {
   LOW: "text-green-600",
 };
 
-// ── 컴포넌트 ─────────────────────────────────────────────────────────────────
+// ── Component ─────────────────────────────────────────────────────────────────
 
 type Selection = {
   concept: ConceptGraphResponse | null;
@@ -122,14 +122,14 @@ export default function YoutubeRecommendPage() {
   const [videos, setVideos] = useState<VideoResult[]>([]);
   const [hasSearched, setHasSearched] = useState(false);
 
-  // 마운트 시 전체 그래프 로드
+  // Load the full graph on mount
   useEffect(() => {
     getGraphOverview()
       .then((resp) => setOverview(resp.concepts))
       .catch((err) => setOverviewError((err as Error).message));
   }, []);
 
-  // 그래프 데이터
+  // Graph data
   const { nodes, edges, mechToConceptMap } = useMemo(
     () => buildOverviewGraph(overview, filterText),
     [overview, filterText]
@@ -145,7 +145,7 @@ export default function YoutubeRecommendPage() {
     return null;
   }, [selection, filterText, overview]);
 
-  // 그래프 노드 클릭
+  // Graph node click
   async function handleNodeClick(node: GraphNode) {
     if (node.node_type === "Domain") return;
     setIsLoadingDetail(true);
@@ -169,7 +169,7 @@ export default function YoutubeRecommendPage() {
     }
   }
 
-  // 매커니즘 클릭 (패널)
+  // Mechanism click (panel)
   function handleMechanismClick(mech: MechanismMeta) {
     setSelection((prev) => ({
       ...prev,
@@ -180,7 +180,7 @@ export default function YoutubeRecommendPage() {
     setHasSearched(false);
   }
 
-  // 코드 선택
+  // Code selection
   function selectCode(ce: CodeExampleMeta) {
     setSelection((prev) => ({
       ...prev,
@@ -190,7 +190,7 @@ export default function YoutubeRecommendPage() {
     setHasSearched(false);
   }
 
-  // YouTube 추천
+  // YouTube recommendations
   async function handleRecommend() {
     if (!selection.concept) return;
     setIsRecommending(true);
@@ -222,27 +222,27 @@ export default function YoutubeRecommendPage() {
 
   return (
     <div className="flex h-full min-h-0">
-      {/* ── 왼쪽 영역 ── */}
+      {/* ── Left area ── */}
       <div className="flex flex-col flex-1 min-w-0 min-h-0">
 
-        {/* ── 상단 필터 바 ── */}
+        {/* ── Top filter bar ── */}
         <div className="flex-shrink-0 flex items-center gap-2 px-3 py-2 border-b border-notion-border bg-white">
           <input
             type="text"
             value={filterText}
             onChange={(e) => setFilterText(e.target.value)}
-            placeholder="개념·매커니즘 필터"
+            placeholder="Filter concepts and mechanisms"
             className="w-44 px-2.5 py-1 text-xs border border-notion-border rounded bg-white focus:outline-none focus:ring-1 focus:ring-notion-text-secondary"
           />
           {isLoadingDetail && (
-            <span className="text-xs text-notion-text-secondary animate-pulse">불러오는 중…</span>
+            <span className="text-xs text-notion-text-secondary animate-pulse">Loading…</span>
           )}
         </div>
 
-        {/* ── 정보 패널 3열: [컨셉 설명] [매커니즘] [프레임워크/언어] ── */}
+        {/* ── 3-column info panel: [concept description] [mechanisms] [framework/language] ── */}
         <div className="flex-shrink-0 flex border-b border-notion-border" style={{ height: "200px" }}>
 
-          {/* 1열: 컨셉 설명 */}
+          {/* Column 1: concept description */}
           <div className="flex-1 min-w-0 p-3 overflow-y-auto border-r border-notion-border">
             {concept ? (
               <div className="flex flex-col gap-2">
@@ -283,17 +283,17 @@ export default function YoutubeRecommendPage() {
               </div>
             ) : (
               <p className="text-xs text-notion-text-secondary mt-2">
-                그래프에서 개념 노드를 클릭하세요.
+                Click a concept node in the graph.
               </p>
             )}
           </div>
 
-          {/* 2열: 매커니즘 리스트 */}
+          {/* Column 2: mechanism list */}
           <div className="w-56 flex-shrink-0 p-3 overflow-y-auto flex flex-col gap-1 border-r border-notion-border">
             {concept && concept.mechanisms.length > 0 ? (
               <>
                 <p className="text-xs font-medium text-notion-text-secondary uppercase tracking-wide mb-0.5">
-                  매커니즘
+                  Mechanisms
                 </p>
                 {concept.mechanisms.map((mech) => {
                   const isSelected = mechanism?.mechanism_name === mech.mechanism_name;
@@ -317,15 +317,15 @@ export default function YoutubeRecommendPage() {
               </>
             ) : (
               <p className="text-xs text-notion-text-secondary mt-2">
-                {concept ? "매커니즘 없음" : "컨셉을 선택하세요"}
+                {concept ? "No mechanisms" : "Select a concept"}
               </p>
             )}
           </div>
 
-          {/* 3열: 프레임워크 / 언어 선택 */}
+          {/* Column 3: framework / language selection */}
           <div className="w-56 flex-shrink-0 p-3 overflow-y-auto flex flex-col gap-1">
             <p className="text-xs font-medium text-notion-text-secondary uppercase tracking-wide mb-0.5">
-              언어 / 프레임워크
+              Language / Framework
             </p>
             {uniqueCodes.length > 0 ? (
               uniqueCodes.map((ce) => {
@@ -347,13 +347,13 @@ export default function YoutubeRecommendPage() {
               })
             ) : (
               <p className="text-xs text-notion-text-secondary mt-1">
-                {mechanism ? "코드예제 없음" : "매커니즘을 선택하세요"}
+                {mechanism ? "No code examples" : "Select a mechanism"}
               </p>
             )}
           </div>
         </div>
 
-        {/* ── 그래프 ── */}
+        {/* ── Graph ── */}
         <div className="flex-1 min-h-0 p-3">
           {overviewError ? (
             <div className="flex h-full items-center justify-center text-red-500 text-sm">
@@ -361,7 +361,7 @@ export default function YoutubeRecommendPage() {
             </div>
           ) : nodes.length === 0 ? (
             <div className="flex h-full items-center justify-center rounded-lg border border-notion-border bg-gray-50 text-notion-text-secondary text-sm animate-pulse">
-              그래프 로딩 중…
+              Loading graph…
             </div>
           ) : (
             <GraphTopologyViewer
@@ -374,9 +374,9 @@ export default function YoutubeRecommendPage() {
         </div>
       </div>
 
-      {/* ── 오른쪽: YouTube 추천 ── */}
+      {/* ── Right: YouTube recommendations ── */}
       <div className="w-[494px] flex-shrink-0 flex flex-col border-l border-notion-border">
-        {/* 추천 버튼 바 */}
+        {/* Recommendation button bar */}
         <div className="flex-shrink-0 px-3 py-2 border-b border-notion-border bg-white flex items-center gap-2">
           {concept ? (
             <div className="flex flex-wrap gap-1.5 items-center flex-1 min-w-0">
@@ -395,7 +395,7 @@ export default function YoutubeRecommendPage() {
               )}
             </div>
           ) : (
-            <p className="text-xs text-notion-text-secondary flex-1">개념을 선택하세요</p>
+            <p className="text-xs text-notion-text-secondary flex-1">Select a concept</p>
           )}
           <button
             onClick={handleRecommend}
@@ -406,11 +406,11 @@ export default function YoutubeRecommendPage() {
                 : "bg-notion-bg-secondary text-notion-text-secondary cursor-not-allowed"
             }`}
           >
-            {isRecommending ? "추천 중…" : "▶ 추천 받기"}
+            {isRecommending ? "Finding videos…" : "▶ Get recommendations"}
           </button>
         </div>
 
-        {/* 영상 목록 */}
+        {/* Video list */}
         <div className="flex-1 overflow-y-auto p-3 flex flex-col gap-3">
           {recommendError && <p className="text-sm text-red-500">{recommendError}</p>}
 
@@ -431,14 +431,14 @@ export default function YoutubeRecommendPage() {
               {hasSearched ? (
                 <>
                   <p className="text-2xl">📭</p>
-                  <p className="text-sm font-medium text-notion-text">영상을 찾지 못했습니다</p>
-                  <p className="text-xs text-center">YOUTUBE_API_KEY를 확인해 주세요.</p>
+                  <p className="text-sm font-medium text-notion-text">No videos found</p>
+                  <p className="text-xs text-center">Check YOUTUBE_API_KEY.</p>
                 </>
               ) : (
                 <>
                   <p className="text-2xl">{concept ? "🎬" : "▶️"}</p>
                   <p className="text-xs text-center leading-relaxed">
-                    {concept ? "추천 버튼을 눌러 주세요." : "왼쪽 그래프에서\n개념 노드를 클릭하세요."}
+                    {concept ? "Press the recommendation button." : "Click a concept node\nin the graph on the left."}
                   </p>
                 </>
               )}

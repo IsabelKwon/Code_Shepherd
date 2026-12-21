@@ -1,4 +1,4 @@
-"""계약 테스트 — m3 엔드포인트."""
+"""Contract tests — m3 endpoints."""
 
 from types import SimpleNamespace
 
@@ -14,11 +14,11 @@ VERIFY_PAYLOAD = {
     "pr_diff": "diff --git ...",
 }
 
-# M1 이 보내는 형태(repo 필드 채움). m1 키 == m3 읽기 키 고정용.
+# The shape M1 sends (repo fields filled). Pins m1 keys == keys read by m3.
 REPO_PAYLOAD = {
     "task_id": "t-200",
     "pr_id": "4",
-    "pr_diff": "diff --git a/src/x.py b/src/x.py\n+code",  # 본문(비-URL)
+    "pr_diff": "diff --git a/src/x.py b/src/x.py\n+code",  # Body (not a URL)
     "clone_url": "https://github.com/owner/repo.git",
     "commit_sha": "27f5c96142260206ce714da1294aefbbddb0f4f6",
     "developer": {"id": "dev-9"},
@@ -55,8 +55,8 @@ async def test_analyze_performance_contract(client):
 
 
 # ---------------------------------------------------------------------------
-# 계약 매핑 회귀 — m1 이 채워 보내는 repo 필드가 RepoInfo·Dev3Input 으로 흘러가는지
-# (m1 키 변경 시 이 테스트가 깨져 즉시 알 수 있게 함)
+# Contract mapping regression — do the repo fields filled by m1 flow into RepoInfo and Dev3Input?
+# (If an m1 key changes, this test breaks so we know right away)
 # ---------------------------------------------------------------------------
 
 def _fake_outputs():
@@ -72,9 +72,9 @@ def _fake_outputs():
 
 @pytest.mark.asyncio
 async def test_repo_fields_flow_into_repoinfo_and_dev3input(client, monkeypatch):
-    """clone_url/commit_sha → RepoInfo, pr_diff/pr_id/developer → Dev3Input 으로 정확히 전달.
+    """clone_url/commit_sha → RepoInfo, pr_diff/pr_id/developer → passed correctly to Dev3Input.
 
-    실 clone·실행은 seam(_dev3_prepare_repo·_dev3_run) monkeypatch 로 고립하고 인자를 캡처한다.
+    The real clone and run are isolated by monkeypatching the seams (_dev3_prepare_repo, _dev3_run), and the arguments are captured.
     """
     captured: dict = {}
 
@@ -89,7 +89,7 @@ async def test_repo_fields_flow_into_repoinfo_and_dev3input(client, monkeypatch)
 
     monkeypatch.setattr(appmain, "_dev3_prepare_repo", fake_prepare)
     monkeypatch.setattr(appmain, "_dev3_run", fake_run)
-    # coverage seam(도커)은 단위테스트에서 no-op 으로 고립
+    # The coverage seam (docker) is isolated as a no-op in unit tests
     monkeypatch.setattr(appmain, "_dev3_measure_coverage", lambda work_dir: None)
 
     resp = await client.post("/analyze/performance", json=REPO_PAYLOAD)
@@ -97,18 +97,18 @@ async def test_repo_fields_flow_into_repoinfo_and_dev3input(client, monkeypatch)
 
     repo = captured["repo"]
     inp = captured["inp"]
-    # RepoInfo 매핑 (m1 키 고정)
+    # RepoInfo mapping (pins the m1 keys)
     assert repo.clone_url == REPO_PAYLOAD["clone_url"]
     assert repo.commit_sha == REPO_PAYLOAD["commit_sha"]
-    # Dev3Input 매핑
+    # Dev3Input mapping
     assert inp.repo.clone_url == REPO_PAYLOAD["clone_url"]
     assert inp.repo.commit_sha == REPO_PAYLOAD["commit_sha"]
-    assert inp.pr_diff == REPO_PAYLOAD["pr_diff"]   # 본문(비-URL)은 그대로 전달
+    assert inp.pr_diff == REPO_PAYLOAD["pr_diff"]   # A body (not a URL) is passed unchanged
     assert inp.pr_id == "4"
     assert inp.developer.id == "dev-9"
     assert captured["work_dir"] == "/tmp/dev3_fake_work_dir"
 
-    # 가짜 AgentOutput → IssueItem 매핑까지 확인
+    # Also check the fake AgentOutput → IssueItem mapping
     data = resp.json()
     assert data["agent"] == "performance"
     assert [i["rule_id"] for i in data["issues"]] == ["PERF-002"]
@@ -117,7 +117,7 @@ async def test_repo_fields_flow_into_repoinfo_and_dev3input(client, monkeypatch)
 
 @pytest.mark.asyncio
 async def test_minimal_payload_backward_compat_empty_issues(client):
-    """repo 필드 없는 최소 payload(하위호환) → clone 불가 → 빈 issues + 200(가짜 없음)."""
+    """Minimal payload without repo fields (backward compatible) → cannot clone → empty issues + 200 (nothing made up)."""
     resp = await client.post("/analyze/performance", json=VERIFY_PAYLOAD)
     assert resp.status_code == 200
     data = resp.json()
@@ -126,7 +126,7 @@ async def test_minimal_payload_backward_compat_empty_issues(client):
 
 
 # ---------------------------------------------------------------------------
-# pr_diff 방어 — 값이 'http'로 시작하면 1회 fetch 해 본문으로 치환(실패 시 정직하게 빈 문자열)
+# Defensive pr_diff — if the value starts with 'http', fetch once and replace with the body (honest empty string on failure)
 # ---------------------------------------------------------------------------
 
 def test_resolve_pr_diff_passthrough_when_body():
@@ -159,5 +159,5 @@ def test_resolve_pr_diff_empty_on_fetch_failure(monkeypatch):
         raise OSError("network down")
 
     monkeypatch.setattr(appmain.urllib.request, "urlopen", _boom)
-    # 실패 → 빈 문자열(가짜 diff 만들지 않음)
+    # Failure → empty string (never makes up a diff)
     assert appmain._resolve_pr_diff("http://example.com/x.diff") == ""

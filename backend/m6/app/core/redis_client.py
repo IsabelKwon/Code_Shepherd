@@ -1,4 +1,4 @@
-"""Redis 연결 헬퍼 — 태스크 상태 조회용."""
+"""Redis connection helper — for looking up task state."""
 
 import os
 

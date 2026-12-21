@@ -1,15 +1,15 @@
 """
 Stage 1: Document Parser Agent (trc_0001)
 
-지원 형식: PDF · DOCX · PPTX · TXT · MD
-- TXT / MD: 직접 읽기
-- DOCX / PPTX / PDF (텍스트 위주): unstructured 라이브러리
-- PDF (이미지/표 복잡): Gemini Multimodal 폴백
+Supported formats: PDF · DOCX · PPTX · TXT · MD
+- TXT / MD: read directly
+- DOCX / PPTX / PDF (mostly text): unstructured library
+- PDF (complex images/tables): Gemini Multimodal fallback
 
-출력:
-    state["raw_markdown"]          변환된 Markdown 문자열
-    state["markdown_storage_path"] 저장된 Markdown 파일 경로
-    state["status"]                "processing" 유지 (검증은 Stage 2)
+Output:
+    state["raw_markdown"]          converted Markdown string
+    state["markdown_storage_path"] path of the saved Markdown file
+    state["status"]                stays "processing" (validation happens in Stage 2)
 """
 
 from __future__ import annotations
@@ -39,12 +39,12 @@ from langchain_core.messages import HumanMessage, SystemMessage
 
 from app.pipeline._gemini import call_gemini_with_retry
 
-# PDF에서 이미지 비율이 이 값 이상이면 Gemini Multimodal 폴백 사용
+# Use the Gemini Multimodal fallback when the image ratio in a PDF is at or above this value
 GEMINI_FALLBACK_IMAGE_RATIO = float(os.getenv("GEMINI_FALLBACK_IMAGE_RATIO", "0.3"))
 
 
 # ---------------------------------------------------------------------------
-# 내부 변환 로직
+# Internal conversion logic
 # ---------------------------------------------------------------------------
 
 def _read_text_file(file_path: str) -> str:
@@ -52,12 +52,12 @@ def _read_text_file(file_path: str) -> str:
 
 
 def _html_table_to_markdown(html: str) -> str:
-    """HTML <table> 문자열 → Markdown 파이프 표 변환.
+    """Convert an HTML <table> string → Markdown pipe table.
 
-    BeautifulSoup(lxml)으로 파싱하여 colspan/rowspan/멀티라인 셀을 처리한다.
-    - colspan=N: 내용 셀 + 빈 셀 (N-1)개로 패딩
-    - rowspan=N: 해당 내용을 아래 N-1개 행에 반복 (내용 손실 방지)
-    - <br> 등 인라인 태그: 공백으로 변환
+    Parses with BeautifulSoup(lxml) and handles colspan/rowspan/multi-line cells.
+    - colspan=N: pad as the content cell + (N-1) empty cells
+    - rowspan=N: repeat the content in the N-1 rows below (prevents content loss)
+    - Inline tags such as <br>: converted to spaces
     """
     from bs4 import BeautifulSoup
 
@@ -70,7 +70,7 @@ def _html_table_to_markdown(html: str) -> str:
     if not rows:
         return html
 
-    # rowspan_tracker[col] = (남은 행 수, 셀 내용)
+    # rowspan_tracker[col] = (remaining rows, cell content)
     rowspan_tracker: dict[int, tuple[int, str]] = {}
     md_rows: list[str] = []
 
@@ -81,7 +81,7 @@ def _html_table_to_markdown(html: str) -> str:
         col = 0
 
         while True:
-            # 이 열이 위 행의 rowspan에 점유돼 있으면 내용 반복
+            # If this column is occupied by a rowspan from a row above, repeat the content
             if col in rowspan_tracker and rowspan_tracker[col][0] > 0:
                 remaining, content = rowspan_tracker[col]
                 row_data.append(content)
@@ -89,12 +89,12 @@ def _html_table_to_markdown(html: str) -> str:
                 col += 1
                 continue
 
-            # 다음 실제 셀 가져오기
+            # Get the next actual cell
             cell = next(cell_iter, None)
             if cell is None:
                 break
 
-            # 셀 텍스트: <br>→공백, 나머지 태그 제거, 연속 공백 정리
+            # Cell text: <br>→space, strip other tags, collapse consecutive whitespace
             text = cell.get_text(separator=" ").strip()
             text = " ".join(text.split())
 
@@ -103,18 +103,18 @@ def _html_table_to_markdown(html: str) -> str:
 
             row_data.append(text)
 
-            # 이 셀이 rowspan > 1이면 아래 행을 위해 추적
+            # If this cell has rowspan > 1, track it for the rows below
             if rowspan > 1:
                 rowspan_tracker[col] = (rowspan - 1, text)
 
             col += 1
 
-            # colspan 패딩: 빈 셀 추가
+            # colspan padding: add empty cells
             for _ in range(colspan - 1):
                 row_data.append("")
                 col += 1
 
-        # 행 끝에 남아 있는 rowspan 슬롯 채우기
+        # Fill rowspan slots remaining at the end of the row
         while col in rowspan_tracker and rowspan_tracker[col][0] > 0:
             remaining, content = rowspan_tracker[col]
             row_data.append(content)
@@ -132,7 +132,7 @@ def _html_table_to_markdown(html: str) -> str:
 
 
 def _elements_to_markdown(elements: list) -> str:
-    """unstructured Element 목록 → Markdown 문자열 변환."""
+    """Convert a list of unstructured Elements → Markdown string."""
     lines: list[str] = []
     for el in elements:
         el_type = type(el).__name__
@@ -141,7 +141,7 @@ def _elements_to_markdown(elements: list) -> str:
             continue
 
         if el_type == "Title":
-            # category_depth: 0 → ##, 1 → ###, 2+ → #### (최대 ####)
+            # category_depth: 0 → ##, 1 → ###, 2+ → #### (max ####)
             depth = getattr(el.metadata, "category_depth", None) or 0
             level = min(int(depth) + 2, 4)
             lines.append(f"{'#' * level} {text}")
@@ -160,7 +160,7 @@ def _elements_to_markdown(elements: list) -> str:
         elif el_type == "Header":
             lines.append(f"### {text}")
         elif el_type == "Footer":
-            pass  # 푸터는 제외
+            pass  # Exclude footers
         else:
             lines.append(text)
 
@@ -174,7 +174,7 @@ _CODE_FONTS = frozenset({
 
 
 def _para_text_from_runs(para) -> str:
-    """run 단위로 텍스트를 재조립한다. runs가 없으면 para.text로 폴백."""
+    """Reassemble text run by run. Falls back to para.text if there are no runs."""
     runs = getattr(para, "runs", None)
     if runs:
         return "".join(r.text for r in runs if r.text)
@@ -182,7 +182,7 @@ def _para_text_from_runs(para) -> str:
 
 
 def _get_outline_level(para) -> int | None:
-    """단락 XML의 outlineLvl 값을 반환한다. 없으면 None."""
+    """Return the outlineLvl value from the paragraph XML, or None if absent."""
     try:
         pPr = para._element.pPr
         if pPr is not None and pPr.outlineLvl is not None:
@@ -193,7 +193,7 @@ def _get_outline_level(para) -> int | None:
 
 
 def _is_code_paragraph(para, style_name: str) -> bool:
-    """코드 블록으로 처리해야 할 단락인지 판별한다."""
+    """Determine whether the paragraph should be treated as a code block."""
     style_lower = style_name.lower()
     if "code" in style_lower or "preformat" in style_lower:
         return True
@@ -207,18 +207,18 @@ def _is_code_paragraph(para, style_name: str) -> bool:
 
 
 def _paragraph_to_markdown_line(para) -> str | None:
-    """python-docx Paragraph → Markdown 라인. 빈 단락은 None 반환."""
+    """python-docx Paragraph → Markdown line. Returns None for empty paragraphs."""
     text = _para_text_from_runs(para).strip()
     if not text:
         return None
 
     style_name: str = (para.style.name if para.style else "") or ""
 
-    # Bug 1 fix: 코드 블록 감지 (스타일명 "Code"/"Preformatted" 또는 모노스페이스 폰트)
+    # Bug 1 fix: detect code blocks (style name "Code"/"Preformatted" or monospace font)
     if _is_code_paragraph(para, style_name):
         return f"```\n{text}\n```"
 
-    # Bug 2 fix: 헤딩 감지 — 스타일명 대소문자 무관 + XML outline level 폴백
+    # Bug 2 fix: detect headings — case-insensitive style name + XML outline level fallback
     style_lower = style_name.lower()
     heading_level: int | None = None
 
@@ -247,10 +247,10 @@ def _paragraph_to_markdown_line(para) -> str | None:
 
 
 def _table_rows_to_markdown(rows_data: list[list[str]]) -> str:
-    """cell 텍스트 2D 배열 → Markdown 파이프 표 문자열.
+    """2D array of cell text → Markdown pipe table string.
 
-    - 헤더 행(index 0)은 항상 포함
-    - 이후 행 중 모든 셀이 비어있는 행은 제외 (이미지-셀로 인한 빈 행 노이즈 방지)
+    - The header row (index 0) is always included
+    - Later rows whose cells are all empty are excluded (avoids empty-row noise from image cells)
     """
     if not rows_data:
         return ""
@@ -259,7 +259,7 @@ def _table_rows_to_markdown(rows_data: list[list[str]]) -> str:
         is_header = i == 0
         all_empty = all(cell.strip() == "" for cell in row)
         if not is_header and all_empty:
-            continue  # 완전 빈 데이터 행 제외
+            continue  # Exclude completely empty data rows
         md_lines.append("| " + " | ".join(row) + " |")
         if is_header:
             md_lines.append("| " + " | ".join(["---"] * len(row)) + " |")
@@ -267,13 +267,13 @@ def _table_rows_to_markdown(rows_data: list[list[str]]) -> str:
 
 
 def _convert_docx_to_pdf_via_libreoffice(file_path: str) -> str:
-    """LibreOffice headless로 DOCX를 PDF로 변환한다.
+    """Convert DOCX to PDF with headless LibreOffice.
 
-    반환된 PDF는 임시 디렉토리에 저장된다.
-    사용 후 shutil.rmtree(os.path.dirname(pdf_path)) 로 정리해야 한다.
+    The returned PDF is saved in a temporary directory.
+    Clean up after use with shutil.rmtree(os.path.dirname(pdf_path)).
 
     Raises:
-        RuntimeError: 변환 실패, 출력 파일 없음, 또는 타임아웃 시
+        RuntimeError: on conversion failure, missing output file, or timeout
     """
     import shutil
     import subprocess
@@ -288,13 +288,13 @@ def _convert_docx_to_pdf_via_libreoffice(file_path: str) -> str:
         )
         if result.returncode != 0:
             raise RuntimeError(
-                f"LibreOffice 변환 실패 (exit={result.returncode}): "
+                f"LibreOffice conversion failed (exit={result.returncode}): "
                 f"{result.stderr.decode(errors='replace')}"
             )
         base_name = os.path.splitext(os.path.basename(file_path))[0]
         pdf_path = os.path.join(tmp_dir, f"{base_name}.pdf")
         if not os.path.exists(pdf_path):
-            raise RuntimeError(f"LibreOffice 변환 완료됐지만 PDF 파일 없음: {pdf_path}")
+            raise RuntimeError(f"LibreOffice conversion finished but there is no PDF file: {pdf_path}")
         return pdf_path
     except subprocess.TimeoutExpired:
         shutil.rmtree(tmp_dir, ignore_errors=True)
@@ -304,18 +304,18 @@ def _convert_docx_to_pdf_via_libreoffice(file_path: str) -> str:
         raise
     except Exception as e:
         shutil.rmtree(tmp_dir, ignore_errors=True)
-        raise RuntimeError(f"LibreOffice 변환 중 예외: {e}") from e
+        raise RuntimeError(f"Exception during LibreOffice conversion: {e}") from e
 
 
 def _extract_textbox_lines_from_para(para_elem) -> list[str]:
-    """w:p 요소 안에 중첩된 w:txbxContent에서 텍스트 라인을 추출한다.
+    """Extract text lines from w:txbxContent nested inside a w:p element.
 
-    텍스트 박스는 앵커 단락(`<w:p>`)에 묶여 있으므로,
-    이 함수로 추출한 내용을 해당 단락 직후에 삽입하면 문서 순서가 유지된다.
+    Text boxes are attached to an anchor paragraph (`<w:p>`), so inserting
+    the extracted content right after that paragraph preserves document order.
 
-    실제 DOCX 구조:
+    Actual DOCX structure:
       w:p > w:r > w:drawing > wp:anchor > a:graphic > ... > wps:txbx > w:txbxContent
-    iter()는 깊이 무관하게 탐색하므로 중간 경로에 무관하게 동작한다.
+    iter() searches at any depth, so this works regardless of the intermediate path.
     """
     from docx.oxml.ns import qn as _qn
     lines: list[str] = []
@@ -328,7 +328,7 @@ def _extract_textbox_lines_from_para(para_elem) -> list[str]:
 
 
 def _convert_docx_with_python_docx(file_path: str) -> str:
-    """python-docx로 DOCX를 Markdown으로 변환. 단락·텍스트박스·표를 문서 순서대로 처리한다."""
+    """Convert DOCX to Markdown with python-docx. Processes paragraphs, text boxes and tables in document order."""
     from docx import Document
     from docx.text.paragraph import Paragraph as DocxParagraph
     from docx.table import Table as DocxTable
@@ -344,7 +344,7 @@ def _convert_docx_with_python_docx(file_path: str) -> str:
             line = _paragraph_to_markdown_line(para)
             if line:
                 blocks.append(line)
-            # 텍스트 박스: 앵커 단락 직후 삽입 → 문서 순서 유지
+            # Text boxes: insert right after the anchor paragraph → preserves document order
             for tb_line in _extract_textbox_lines_from_para(child):
                 blocks.append(tb_line)
 
@@ -352,7 +352,7 @@ def _convert_docx_with_python_docx(file_path: str) -> str:
             table = DocxTable(child, doc)
             rows_data: list[list[str]] = []
             for row in table.rows:
-                # row.cells는 병합 셀을 중복 반환한다 (_tc 기준 중복 제거)
+                # row.cells returns merged cells more than once (deduplicate by _tc)
                 seen: set[int] = set()
                 unique_cells: list[str] = []
                 for cell in row.cells:
@@ -370,15 +370,15 @@ def _convert_docx_with_python_docx(file_path: str) -> str:
 
 def _convert_with_unstructured(file_path: str, file_type: str) -> tuple[str, float]:
     """
-    unstructured 라이브러리로 문서를 변환한다.
-    반환: (markdown 문자열, 이미지 element 비율)
+    Convert a document with the unstructured library.
+    Returns: (markdown string, ratio of image elements)
 
-    전략 선택 기준:
-    - "fast" (기본값): pdfminer 기반, 모델 다운로드 없음, 5초 이내 완료.
-      이미지/표 비율이 높으면 Gemini Multimodal 폴백이 자동 처리.
-    - "hi_res": YOLO 레이아웃 + OCR 기반. HuggingFace 모델 다운로드 필요 (~수십 초),
-      복잡한 PDF는 90초 하네스 타임아웃 초과 → AGENT_TIMEOUT_SECONDS 를 300초 이상으로
-      설정하고 운영환경에서만 사용할 것.
+    Strategy selection criteria:
+    - "fast" (default): based on pdfminer, no model download, finishes within 5 seconds.
+      When the image/table ratio is high, the Gemini Multimodal fallback takes over automatically.
+    - "hi_res": based on YOLO layout + OCR. Requires a HuggingFace model download (~tens of seconds);
+      complex PDFs exceed the 90-second harness timeout → set AGENT_TIMEOUT_SECONDS to 300 or more
+      and use only in production.
     """
     from unstructured.partition.auto import partition
 
@@ -401,16 +401,16 @@ def _convert_with_unstructured(file_path: str, file_type: str) -> tuple[str, flo
 
 def _convert_pdf_with_pymupdf(file_path: str) -> tuple[str, float]:
     """
-    PyMuPDF(fitz)로 PDF를 Markdown으로 변환한다.
-    반환: (markdown 문자열, 이미지 element 비율)
+    Convert PDF to Markdown with PyMuPDF (fitz).
+    Returns: (markdown string, ratio of image elements)
 
-    장점: 모델 다운로드 없음, C++ 기반으로 1-3초 이내 완료.
-    한계: 이미지 안 텍스트(스캔본) 추출 불가 → image_ratio 높으면 Gemini 폴백 처리.
+    Pros: no model download, C++ based, finishes within 1-3 seconds.
+    Limits: cannot extract text inside images (scans) → falls back to Gemini when image_ratio is high.
     """
     try:
         import fitz  # PyMuPDF
     except ImportError:
-        logger.warning("PyMuPDF 미설치 — unstructured 로 폴백합니다. pip install pymupdf")
+        logger.warning("PyMuPDF not installed — falling back to unstructured. pip install pymupdf")
         return _convert_with_unstructured(file_path, "pdf")
 
     doc = fitz.open(file_path)
@@ -419,13 +419,13 @@ def _convert_pdf_with_pymupdf(file_path: str) -> tuple[str, float]:
     image_blocks = 0
 
     for page in doc:
-        # find_tables() — PyMuPDF 1.22+ 에서 표 구조를 인식, Markdown 파이프 표로 변환
+        # find_tables() — PyMuPDF 1.22+ recognizes table structure; convert to Markdown pipe tables
         try:
             page_tables = page.find_tables()
         except AttributeError:
-            page_tables = []  # 구버전 폴백
+            page_tables = []  # Fallback for older versions
 
-        # 표 bbox → Markdown 변환 맵
+        # Table bbox → Markdown conversion map
         table_md_by_bbox: dict[tuple, str] = {}
         for tbl in page_tables:
             rows = tbl.extract()
@@ -445,12 +445,12 @@ def _convert_pdf_with_pymupdf(file_path: str) -> tuple[str, float]:
         for block in blocks:
             total_blocks += 1
             btype = block.get("type", 0)
-            if btype == 1:  # 이미지 블록
+            if btype == 1:  # Image block
                 image_blocks += 1
                 blocks_md.append("<!-- Image -->\n")
                 continue
 
-            # 텍스트 블록이 표 영역과 겹치면 표 Markdown으로 대체
+            # Replace with the table Markdown when a text block overlaps the table area
             block_rect = fitz.Rect(block["bbox"])
             table_hit = False
             for tbbox, tmd in table_md_by_bbox.items():
@@ -463,7 +463,7 @@ def _convert_pdf_with_pymupdf(file_path: str) -> tuple[str, float]:
             if table_hit:
                 continue
 
-            # 일반 텍스트 블록
+            # Regular text block
             lines: list[str] = []
             for line in block.get("lines", []):
                 line_text = "".join(span["text"] for span in line.get("spans", []))
@@ -474,7 +474,7 @@ def _convert_pdf_with_pymupdf(file_path: str) -> tuple[str, float]:
                 continue
             text = " ".join(lines)
 
-            # 폰트 크기 기반 제목 추정
+            # Estimate headings from font size
             sizes = [span["size"] for line in block.get("lines", []) for span in line.get("spans", [])]
             avg_size = sum(sizes) / len(sizes) if sizes else 12
             if avg_size >= 18:
@@ -495,8 +495,8 @@ def _convert_pdf_with_pymupdf(file_path: str) -> tuple[str, float]:
 
 async def _convert_pdf_with_gemini(file_path: str) -> str:
     """
-    Gemini Multimodal로 PDF를 Markdown으로 변환.
-    이미지·표가 많은 PDF에 대한 폴백 전략.
+    Convert PDF to Markdown with Gemini Multimodal.
+    Fallback strategy for PDFs with many images/tables.
     """
     with open(file_path, "rb") as f:
         pdf_bytes = f.read()
@@ -528,11 +528,11 @@ async def _convert_pdf_with_gemini(file_path: str) -> str:
 
 
 # ---------------------------------------------------------------------------
-# Document Parser Agent — Sprint 1 신규 함수
+# Document Parser Agent — new functions in Sprint 1
 # ---------------------------------------------------------------------------
 
 def _diagnose_pdf(file_path: str) -> dict:
-    """PyMuPDF로 PDF 복잡도를 빠르게 스캔한다."""
+    """Quickly scan PDF complexity with PyMuPDF."""
     try:
         import fitz
     except ImportError:
@@ -548,7 +548,7 @@ def _diagnose_pdf(file_path: str) -> dict:
     total_blocks = 0
     image_blocks = 0
     table_page_count = 0
-    # 테이블 감지는 최대 10페이지만 샘플링 (속도 보장)
+    # Sample at most 10 pages for table detection (keeps it fast)
     sample_limit = min(10, page_count)
     for i, page in enumerate(doc):
         blocks = page.get_text("dict", flags=0)["blocks"]
@@ -563,7 +563,7 @@ def _diagnose_pdf(file_path: str) -> dict:
             except Exception:
                 pass
     doc.close()
-    # 샘플 기반 테이블 비율을 전체 페이지로 외삽
+    # Extrapolate the sampled table ratio to all pages
     if sample_limit < page_count and sample_limit > 0:
         table_page_count = int(table_page_count * page_count / sample_limit)
 
@@ -571,7 +571,7 @@ def _diagnose_pdf(file_path: str) -> dict:
     image_ratio = image_blocks / total_blocks if total_blocks > 0 else 0.0
     table_ratio = table_page_count / page_count if page_count > 0 else 0.0
 
-    # 표가 하나라도 감지된 PDF는 구조화 콘텐츠 → Upstage 적합
+    # A PDF with even one detected table is structured content → suited to Upstage
     if image_ratio >= 0.5 or has_tables:
         complexity = "HIGH"
     elif image_ratio >= 0.3 or table_ratio >= 0.1:
@@ -589,7 +589,7 @@ def _diagnose_pdf(file_path: str) -> dict:
 
 
 def _diagnose_docx(file_path: str) -> dict:
-    """python-docx로 DOCX를 빠르게 스캔한다."""
+    """Quickly scan DOCX with python-docx."""
     try:
         from docx import Document
         doc = Document(file_path)
@@ -607,7 +607,7 @@ def _diagnose_docx(file_path: str) -> dict:
 
 def _diagnose_document(file_path: str, file_type: str) -> dict:
     """
-    문서 복잡도를 빠르게 진단한다 (caller가 3초 타임아웃 적용).
+    Quickly diagnose document complexity (the caller applies a 3-second timeout).
 
     Returns dict with keys:
         complexity: "LOW" | "MEDIUM" | "HIGH"
@@ -628,17 +628,17 @@ def _diagnose_document(file_path: str, file_type: str) -> dict:
 
 
 # ---------------------------------------------------------------------------
-# Upstage Document AI — 일일 호출 카운터 (프로세스 메모리, 날짜 기반 리셋)
+# Upstage Document AI — daily call counter (process memory, reset by date)
 # ---------------------------------------------------------------------------
 
 _upstage_daily_counter: dict = {"date": None, "count": 0}
 
 
 def _check_upstage_daily_limit() -> bool:
-    """오늘의 Upstage 호출 횟수가 UPSTAGE_DAILY_LIMIT 미만인지 확인.
+    """Check whether today's Upstage call count is below UPSTAGE_DAILY_LIMIT.
 
-    True 반환 시 카운터 1 증가. False 반환 시 카운터 변경 없음.
-    날짜가 바뀌면 카운터를 리셋한다.
+    Returning True increments the counter by 1. Returning False leaves it unchanged.
+    Resets the counter when the date changes.
     """
     today = str(date.today())
     limit = int(os.getenv("UPSTAGE_DAILY_LIMIT", "100"))
@@ -655,11 +655,11 @@ def _check_upstage_daily_limit() -> bool:
 
 
 async def _convert_with_upstage(file_path: str) -> str:
-    """Upstage Document AI로 PDF를 Markdown으로 변환.
+    """Convert PDF to Markdown with Upstage Document AI.
 
-    HIGH complexity PDF (스캔본, 공문서, 표 밀집 문서) 전용.
-    UPSTAGE_API_KEY 환경변수 필수.
-    100페이지 초과 시 분할 변환 후 결과를 이어붙임.
+    Only for HIGH complexity PDFs (scans, official documents, table-dense documents).
+    Requires the UPSTAGE_API_KEY environment variable.
+    Over 100 pages, converts in parts and joins the results.
     """
     api_key = os.getenv("UPSTAGE_API_KEY", "")
     upstage_page_limit = 100
@@ -675,7 +675,7 @@ async def _convert_with_upstage(file_path: str) -> str:
     if total_pages <= upstage_page_limit:
         return await _upstage_single_call(file_path, api_key)
 
-    # 100페이지씩 분할해서 변환 후 합침
+    # Convert in 100-page parts, then join
     import tempfile
     parts: list[str] = []
     try:
@@ -695,29 +695,29 @@ async def _convert_with_upstage(file_path: str) -> str:
                 parts.append(part_md)
         src_doc.close()
     except Exception as exc:
-        logger.error(f"Upstage 분할 변환 실패: {exc}")
+        logger.error(f"Upstage split conversion failed: {exc}")
     return "\n\n".join(parts)
 
 
 def _normalize_korean_lists(markdown: str) -> str:
-    """한국어 리스트 패턴을 '- ' 불릿으로 변환한다.
+    """Convert Korean list patterns to '- ' bullets.
 
-    처리 패턴 (줄 시작에서만):
-    - 가. 나. 다. ... 하. (가-하 한글 자음 + 마침표)
-    - (가) (나) (다) ... (하) 괄호 패턴
-    - ① ~ ⑳  원문자 숫자
-    - 1) 2) 3) ... 숫자 + 닫는 괄호
+    Patterns handled (only at the start of a line):
+    - 가. 나. 다. ... 하. (Hangul letters 가-하 + period)
+    - (가) (나) (다) ... (하) parenthesized pattern
+    - ① ~ ⑳  circled numbers
+    - 1) 2) 3) ... number + closing parenthesis
     """
-    # ① ~ ⑳ 범위 (U+2460 ~ U+2473)
+    # Range ① ~ ⑳ (U+2460 ~ U+2473)
     circled_numbers = "".join(chr(0x2460 + i) for i in range(20))
 
     lines = markdown.split("\n")
     result_lines: list[str] = []
     for line in lines:
-        # 가. ~ 하. (한글 자음 순서: 가나다라마바사아자차카타파하)
+        # 가. ~ 하. (Hangul order: 가나다라마바사아자차카타파하)
         if re.match(r"^[가나다라마바사아자차카타파하]\.\s", line):
             line = "- " + line[3:]
-        # (가) ~ (하) 괄호 패턴
+        # (가) ~ (하) parenthesized pattern
         elif re.match(r"^\([가나다라마바사아자차카타파하]\)\s", line):
             line = "- " + line[4:]
         # ① ~ ⑳
@@ -732,11 +732,11 @@ def _normalize_korean_lists(markdown: str) -> str:
 
 
 def _normalize_heading_hierarchy(markdown: str) -> str:
-    """헤딩 레벨을 정규화한다. 최소 헤딩 레벨을 h1(#)으로 시프트.
+    """Normalize heading levels. Shifts the minimum heading level to h1 (#).
 
-    Upstage가 모든 헤딩을 # h1으로 반환하는 경우, 이미 최소가 1이므로 변경 없음.
-    반대로 최소 레벨이 ##(2) 이상이면 offset만큼 빼서 최소를 h1으로 맞춘다.
-    예: ## h2, ### h3 → # h1, ## h2
+    When Upstage returns every heading as # h1, the minimum is already 1, so nothing changes.
+    Conversely, if the minimum level is ## (2) or deeper, subtract the offset so the minimum becomes h1.
+    Example: ## h2, ### h3 → # h1, ## h2
     """
     lines = markdown.split("\n")
     heading_levels: list[int] = []
@@ -750,7 +750,7 @@ def _normalize_heading_hierarchy(markdown: str) -> str:
 
     min_level = min(heading_levels)
     if min_level == 1:
-        return markdown  # 이미 h1이 최소 레벨
+        return markdown  # h1 is already the minimum level
 
     offset = min_level - 1
     result_lines: list[str] = []
@@ -766,30 +766,30 @@ def _normalize_heading_hierarchy(markdown: str) -> str:
 
 
 def _strip_html_artifacts(markdown: str) -> str:
-    """Upstage 출력에 남은 비-테이블 HTML 잔재를 제거한다.
+    """Remove non-table HTML remnants from the Upstage output.
 
-    처리 순서:
-    1. <figure>...</figure> 블록 전체 제거 (이미지 컨테이너)
-    2. <img ...> 태그 제거 (독립 이미지)
-    3. <br> / <br/> / <br /> → 개행 변환
-    4. 표준 인라인/블록 태그(<span>, <em>, <strong>, <p>, <div>) 제거 — 내용 보존
-    5. Upstage 고유 figure/표 참조 태그 제거 (<그림 N-N>, <표 N-N>, <목록 N> 등)
-    6. HTML 엔티티 디코딩 (&nbsp;, &amp;, &lt;, &gt;, &quot;)
+    Processing order:
+    1. Remove whole <figure>...</figure> blocks (image containers)
+    2. Remove <img ...> tags (standalone images)
+    3. <br> / <br/> / <br /> → convert to newlines
+    4. Remove standard inline/block tags (<span>, <em>, <strong>, <p>, <div>) — content is kept
+    5. Remove Upstage-specific figure/table reference tags (<그림 N-N>, <표 N-N>, <목록 N> etc.)
+    6. Decode HTML entities (&nbsp;, &amp;, &lt;, &gt;, &quot;)
 
-    <table>은 건드리지 않는다 — 표 변환은 별도 단계에서 처리.
+    <table> is left alone — table conversion is handled in a separate step.
     """
     import html
 
-    # 1. <figure>...</figure> 전체 제거
+    # 1. Remove whole <figure>...</figure> blocks
     markdown = re.sub(r"<figure[^>]*>.*?</figure>", "", markdown, flags=re.DOTALL | re.IGNORECASE)
 
-    # 2. <img ...> 단독 태그 제거
+    # 2. Remove standalone <img ...> tags
     markdown = re.sub(r"<img\b[^>]*/?>", "", markdown, flags=re.IGNORECASE)
 
-    # 3. <br> 변환 → 개행
+    # 3. Convert <br> → newline
     markdown = re.sub(r"<br\s*/?>", "\n", markdown, flags=re.IGNORECASE)
 
-    # 4. 표준 인라인/블록 태그 제거 — 내용은 보존 (<table/tr/td/th 제외)
+    # 4. Remove standard inline/block tags — content is kept (except <table/tr/td/th)
     markdown = re.sub(
         r"</?(?:span|em|strong|b|i|u|p|div|section|article|header|footer|aside|nav|main)[^>]*>",
         "",
@@ -797,11 +797,11 @@ def _strip_html_artifacts(markdown: str) -> str:
         flags=re.IGNORECASE,
     )
 
-    # 5. Upstage 고유 참조 태그 제거: <그림 N-N>, <표 N-N>, <목록 N> 등
-    # 한글을 포함하는 태그 패턴 — 표준 HTML에는 한글 태그가 없으므로 안전하게 제거
+    # 5. Remove Upstage-specific reference tags: <그림 N-N>, <표 N-N>, <목록 N> etc.
+    # Tag patterns containing Hangul — standard HTML has no Hangul tags, so they are safe to remove
     markdown = re.sub(r"</?[가-힣][가-힣\w\s\-]*>", "", markdown)
 
-    # 6. HTML 엔티티 디코딩 (&nbsp; → 공백, &amp; → &, 등)
+    # 6. Decode HTML entities (&nbsp; → space, &amp; → &, etc.)
     markdown = markdown.replace("&nbsp;", " ")
     markdown = html.unescape(markdown)
 
@@ -809,20 +809,20 @@ def _strip_html_artifacts(markdown: str) -> str:
 
 
 def _normalize_heading_korean_list(markdown: str) -> str:
-    """헤딩으로 잘못 표시된 한국어 목록 패턴을 불릿으로 변환한다.
+    """Convert Korean list patterns wrongly marked as headings into bullets.
 
-    Upstage가 (1), (가), 가., ① 같은 목록 패턴을 H1~H3으로 반환하는 경우
-    이를 `- ` 불릿으로 변환하여 Gemini 품질 평가의 "제목 계층 잘못 적용" 오류를 제거한다.
+    When Upstage returns list patterns such as (1), (가), 가., ① as H1~H3,
+    convert them to `- ` bullets to remove the "wrong heading hierarchy" error from Gemini's quality evaluation.
 
-    변환 대상 (헤딩 접두사 뒤에 목록 패턴이 오는 경우):
-    - `# (N) 텍스트`  — 숫자 괄호
-    - `# (가) 텍스트` — 한글 괄호
-    - `# 가. 텍스트`  — 한글 자음 + 마침표
-    - `# ① 텍스트`   — 원문자 숫자
+    Converted (when a list pattern follows the heading prefix):
+    - `# (N) text`  — parenthesized number
+    - `# (가) text` — parenthesized Hangul
+    - `# 가. text`  — Hangul letter + period
+    - `# ① text`   — circled number
 
-    보존 대상 (변환하지 않음):
-    - `# 1. 섹션명`   — 숫자+마침표 섹션 번호 (진짜 섹션 제목)
-    - `# 제목 텍스트` — 일반 제목
+    Kept (not converted):
+    - `# 1. Section name`   — number+period section number (a real section heading)
+    - `# Heading text` — ordinary heading
     """
     circled_numbers = "".join(chr(0x2460 + i) for i in range(20))
 
@@ -836,19 +836,19 @@ def _normalize_heading_korean_list(markdown: str) -> str:
 
         heading_text = m.group(2)
 
-        # (N) 숫자 괄호 또는 (가) 한글 괄호 패턴
+        # (N) parenthesized number or (가) parenthesized Hangul pattern
         if re.match(r"^\(\d+\)\s", heading_text) or re.match(
             r"^\([가나다라마바사아자차카타파하]\)\s", heading_text
         ):
             result.append("- " + heading_text)
             continue
 
-        # 가. 나. 다. 한글 자음 + 마침표 패턴
+        # 가. 나. 다. Hangul letter + period pattern
         if re.match(r"^[가나다라마바사아자차카타파하]\.\s", heading_text):
             result.append("- " + heading_text[3:])
             continue
 
-        # ① ~ ⑳ 원문자 숫자 패턴
+        # ① ~ ⑳ circled number pattern
         if heading_text and heading_text[0] in circled_numbers:
             result.append("- " + heading_text[1:].lstrip())
             continue
@@ -859,13 +859,13 @@ def _normalize_heading_korean_list(markdown: str) -> str:
 
 
 def _post_process_upstage_markdown(markdown: str) -> str:
-    """Upstage 응답 후처리 파이프라인.
+    """Post-processing pipeline for Upstage responses.
 
-    1. 헤딩 계층 정규화 (_normalize_heading_hierarchy)
-    2. 한국어 리스트 패턴 변환 (_normalize_korean_lists)
-    3. 헤딩으로 잘못 표시된 한국어 목록 패턴 변환 (_normalize_heading_korean_list)
-    4. HTML 표 → Markdown 파이프 표 변환 (_html_table_to_markdown)
-    5. 비-테이블 HTML 잔재 제거 (_strip_html_artifacts)
+    1. Normalize heading hierarchy (_normalize_heading_hierarchy)
+    2. Convert Korean list patterns (_normalize_korean_lists)
+    3. Convert Korean list patterns wrongly marked as headings (_normalize_heading_korean_list)
+    4. Convert HTML tables → Markdown pipe tables (_html_table_to_markdown)
+    5. Remove non-table HTML remnants (_strip_html_artifacts)
     """
     markdown = _normalize_heading_hierarchy(markdown)
     markdown = _normalize_korean_lists(markdown)
@@ -874,7 +874,7 @@ def _post_process_upstage_markdown(markdown: str) -> str:
     if "<table" in markdown:
         def _replace(match: re.Match) -> str:  # type: ignore[type-arg]
             converted = _html_table_to_markdown(match.group(0))
-            # 변환 실패(원본 HTML 그대로 반환)면 주석으로 대체
+            # If conversion fails (original HTML returned as-is), replace with a comment
             if "<table" in converted:
                 return "<!-- 표 변환 실패 — 원본 참조 필요 -->"
             return converted
@@ -887,7 +887,7 @@ def _post_process_upstage_markdown(markdown: str) -> str:
 
 
 async def _upstage_single_call(file_path: str, api_key: str) -> str:
-    """파일 하나를 Upstage Document Digitization API로 변환."""
+    """Convert a single file with the Upstage Document Digitization API."""
     import json as _json
     with open(file_path, "rb") as f:
         pdf_bytes = f.read()
@@ -908,17 +908,17 @@ async def _upstage_single_call(file_path: str, api_key: str) -> str:
         else:
             raw = str(content) if content else ""
 
-    # Upstage가 HTML 테이블을 반환한 경우 Markdown으로 변환
+    # Convert to Markdown when Upstage returns an HTML table
     return _post_process_upstage_markdown(raw)
 
 
 PARSER_QUALITY_THRESHOLD = int(os.getenv("PARSER_QUALITY_THRESHOLD", "60"))
 
-# PDF 파서 시도 순서 (품질 낮을 때 자동 전환)
+# PDF parser attempt order (switches automatically when quality is low)
 _PDF_PARSER_SEQUENCE = ["pymupdf", "unstructured", "gemini_ocr"]
 
-# DOCX 파서 시도 순서: LibreOffice PDF 렌더링 우선 → python_docx → unstructured 폴백
-# LibreOffice가 표/이미지/텍스트박스를 PDF로 완전 렌더링하므로 복잡한 DOCX에 최적.
+# DOCX parser attempt order: LibreOffice PDF rendering first → python_docx → unstructured fallback
+# LibreOffice fully renders tables/images/text boxes to PDF, so it is best for complex DOCX.
 _DOCX_PARSER_SEQUENCE = ["libreoffice_pdf", "python_docx", "unstructured"]
 
 
@@ -927,14 +927,14 @@ async def _parse_with_quality_loop(
     file_type: str,
 ) -> tuple[str, str, int]:
     """
-    품질 기반 파서 자율 전환 루프 (Stage 1 Agent 핵심).
+    Quality-based autonomous parser switching loop (core of the Stage 1 Agent).
 
     PDF: pymupdf → unstructured → gemini_ocr
     DOCX: python_docx → unstructured
 
-    각 결과를 _calculate_quality_score()로 관찰하고
-    PARSER_QUALITY_THRESHOLD 달성 시 즉시 반환한다.
-    전부 실패하면 ("", "hitl_required", 0)을 반환한다.
+    Observes each result with _calculate_quality_score() and
+    returns immediately once PARSER_QUALITY_THRESHOLD is reached.
+    If all fail, returns ("", "hitl_required", 0).
 
     Returns:
         (markdown, parser_used, quality_score)
@@ -944,9 +944,9 @@ async def _parse_with_quality_loop(
 
     sequence = _DOCX_PARSER_SEQUENCE if file_type == "docx" else _PDF_PARSER_SEQUENCE
     for parser_name in sequence:
-        # gemini_ocr는 API 키가 있어야 시도
+        # gemini_ocr is attempted only with an API key
         if parser_name == "gemini_ocr" and not os.getenv("GOOGLE_API_KEY", ""):
-            logger.info("GOOGLE_API_KEY 없음 — gemini_ocr 건너뜀")
+            logger.info("GOOGLE_API_KEY missing — skipping gemini_ocr")
             break
 
         try:
@@ -967,14 +967,14 @@ async def _parse_with_quality_loop(
                 md = await _convert_pdf_with_gemini(file_path)
         except Exception as e:
             logger.warning(
-                f"_parse_with_quality_loop: {parser_name} 실패 ({e}) → 다음 파서 시도",
+                f"_parse_with_quality_loop: {parser_name} failed ({e}) → trying the next parser",
                 extra={"file_path": file_path},
             )
             continue
 
         score = _calculate_quality_score(md, file_type)
         logger.info(
-            f"_parse_with_quality_loop: {parser_name} 품질={score}",
+            f"_parse_with_quality_loop: {parser_name} quality={score}",
             extra={"file_path": file_path},
         )
 
@@ -982,12 +982,12 @@ async def _parse_with_quality_loop(
             best_md, best_parser, best_score = md, parser_name, score
 
         if score >= threshold:
-            logger.info(f"_parse_with_quality_loop: {parser_name} 목표 달성 (score={score})")
+            logger.info(f"_parse_with_quality_loop: {parser_name} reached the target (score={score})")
             return md, parser_name, score
 
     if best_score > 0 and best_parser != "hitl_required":
         logger.warning(
-            f"_parse_with_quality_loop: 모든 파서 threshold({threshold}) 미달 — HITL 등록",
+            f"_parse_with_quality_loop: every parser is below threshold({threshold}) — sent to HITL",
             extra={"best_parser": best_parser, "best_score": best_score},
         )
 
@@ -996,14 +996,14 @@ async def _parse_with_quality_loop(
 
 def _select_parser(file_type: str, complexity: str) -> str:
     """
-    파일 타입과 복잡도에 따라 최적 파서를 선택한다.
+    Select the best parser for the file type and complexity.
 
     Returns:
         "direct_read" | "python_docx" | "unstructured" | "pymupdf"
         | "upstage" | "hitl_required"
 
     Raises:
-        ValueError: 지원하지 않는 파일 형식
+        ValueError: unsupported file format
     """
     if file_type in ("txt", "md"):
         return "direct_read"
@@ -1018,7 +1018,7 @@ def _select_parser(file_type: str, complexity: str) -> str:
                 return "upstage"
             return "hitl_required"
         return "pymupdf"
-    raise ValueError(f"지원하지 않는 파일 형식: {file_type}")
+    raise ValueError(f"Unsupported file type: {file_type}")
 
 
 _BROKEN_CHAR_PATTERN = re.compile(
@@ -1034,16 +1034,16 @@ def _calculate_quality_score(
     file_size_bytes: int = 0,
 ) -> int:
     """
-    규칙 기반 Markdown 품질 점수를 계산한다 (0~100점, 가산점 방식).
+    Compute a rule-based Markdown quality score (0~100, additive scoring).
 
-    채점 기준:
-        +30  길이 >= 200자
-        +10  길이 >= 500자 (보너스)
-        +20  깨진 문자 비율 < 2%
-        + 5  깨진 문자 비율 < 1% (보너스)
-        +15  헤딩 존재 (#~####, PPTX 제외)
-        +15  표 보존 (has_tables=False OR '|' in markdown)
-        + 5  이미지 참조 (has_images=False OR '<!-- Image' in markdown)
+    Scoring criteria:
+        +30  length >= 200 characters
+        +10  length >= 500 characters (bonus)
+        +20  broken character ratio < 2%
+        + 5  broken character ratio < 1% (bonus)
+        +15  headings present (#~####, except PPTX)
+        +15  tables preserved (has_tables=False OR '|' in markdown)
+        + 5  image references (has_images=False OR '<!-- Image' in markdown)
     """
     length = len(markdown)
     if length == 0:
@@ -1067,7 +1067,7 @@ def _calculate_quality_score(
         if re.search(r"^#{1,4} ", markdown, re.MULTILINE):
             score += 15
     else:
-        score += 15  # PPTX는 헤딩 없어도 패널티 없음
+        score += 15  # No penalty for PPTX without headings
 
     if not has_tables or "|" in markdown:
         score += 15
@@ -1088,8 +1088,8 @@ _FORMAT_CORRECT_SYSTEM = (
 
 async def _gemini_format_correct(markdown: str) -> str:
     """
-    Gemini를 사용해 60~79점 Markdown의 서식을 보정한다.
-    실패 또는 Mock LLM 환경에서는 원본 markdown을 반환한다.
+    Correct the formatting of Markdown scoring 60~79 with Gemini.
+    Returns the original markdown on failure or in a Mock LLM environment.
     """
     if os.getenv("USE_MOCK_LLM", "true").lower() == "true":
         return markdown
@@ -1102,7 +1102,7 @@ async def _gemini_format_correct(markdown: str) -> str:
         ])
         return response.content
     except Exception as e:
-        logger.warning(f"Gemini 서식 보정 실패, 원본 사용: {e}")
+        logger.warning(f"Gemini format correction failed, using the original: {e}")
         return markdown
 
 
@@ -1116,7 +1116,7 @@ def _make_hitl_result(
     warnings: list,
     markdown=None,
 ) -> dict:
-    """HITL 결과 dict를 일관된 형태로 생성한다."""
+    """Create the HITL result dict in a consistent shape."""
     return {
         "raw_markdown": markdown,
         "markdown_storage_path": None,
@@ -1138,7 +1138,7 @@ def _make_hitl_result(
 
 
 # ---------------------------------------------------------------------------
-# Stage 1 노드 함수 (Document Parser Agent)
+# Stage 1 node function (Document Parser Agent)
 # ---------------------------------------------------------------------------
 
 async def document_parser_agent(
@@ -1146,28 +1146,28 @@ async def document_parser_agent(
     storage: "Storage",
 ) -> dict:
     """
-    Document Parser Agent — 6단계 흐름:
-      [1] 문서 진단 (asyncio.wait_for 3초 타임아웃)
-      [2] 파서 선택 (_select_parser)
-      [3] 변환 실행 (_extract_markdown, parsing_time_ms 측정)
-      [4] 품질 점수 계산 (_calculate_quality_score, 규칙 기반)
-      [5] 점수 기반 분기 (>= 80: 통과 / 60~79: Gemini 보정 / < 40: HITL)
-      [6] GCS/로컬 저장 + state 반환
+    Document Parser Agent — 6-step flow:
+      [1] Diagnose the document (3-second timeout via asyncio.wait_for)
+      [2] Select a parser (_select_parser)
+      [3] Run the conversion (_extract_markdown, measures parsing_time_ms)
+      [4] Compute the quality score (_calculate_quality_score, rule-based)
+      [5] Branch on the score (>= 80: pass / 60~79: Gemini correction / < 40: HITL)
+      [6] Save to GCS/local + return state
     """
     file_path = state["file_path"]
     file_type = state["file_type"].lower().lstrip(".")
     doc_id = state["doc_id"]
 
-    logger.info("Stage 1 시작", extra={"doc_id": doc_id, "file_type": file_type})
+    logger.info("Stage 1 started", extra={"doc_id": doc_id, "file_type": file_type})
 
-    # [1] 문서 진단 (10초 타임아웃 — 복잡한 PDF 테이블 감지 포함)
+    # [1] Diagnose the document (10-second timeout — includes table detection in complex PDFs)
     try:
         diagnosis = await asyncio.wait_for(
             asyncio.to_thread(_diagnose_document, file_path, file_type),
             timeout=10.0,
         )
     except asyncio.TimeoutError:
-        logger.warning("문서 진단 타임아웃 — LOW 복잡도로 폴백", extra={"doc_id": doc_id})
+        logger.warning("Document diagnosis timed out — falling back to LOW complexity", extra={"doc_id": doc_id})
         diagnosis = {"complexity": "LOW", "has_tables": False, "has_images": False,
                      "page_count": None, "image_ratio": 0.0}
 
@@ -1176,11 +1176,11 @@ async def document_parser_agent(
     has_images = diagnosis["has_images"]
     page_count = diagnosis.get("page_count")
 
-    # [2] 파서 선택
+    # [2] Select a parser
     try:
         parser_name = _select_parser(file_type, complexity)
     except ValueError as e:
-        logger.error("파서 선택 실패", extra={"doc_id": doc_id, "error": str(e)})
+        logger.error("Parser selection failed", extra={"doc_id": doc_id, "error": str(e)})
         return {
             "raw_markdown": None,
             "markdown_storage_path": None,
@@ -1201,28 +1201,28 @@ async def document_parser_agent(
         }
 
     if parser_name == "hitl_required":
-        logger.warning("HIGH 복잡도 PDF — HITL 즉시", extra={"doc_id": doc_id})
+        logger.warning("HIGH complexity PDF — straight to HITL", extra={"doc_id": doc_id})
         return _make_hitl_result(
             parser_name, complexity, has_tables, has_images, page_count, 0,
             ["HIGH complexity PDF: UPSTAGE_API_KEY 미설정"],
         )
 
-    # [3] 변환 실행
+    # [3] Run the conversion
     t0 = time.monotonic()
 
-    # Upstage 경로: 일일 한도 체크 후 변환 (HIGH complexity PDF 전용)
+    # Upstage path: convert after checking the daily limit (HIGH complexity PDFs only)
     if parser_name == "upstage":
         if not _check_upstage_daily_limit():
-            logger.warning("Upstage 일일 한도 초과 — HITL", extra={"doc_id": doc_id})
+            logger.warning("Upstage daily limit exceeded — HITL", extra={"doc_id": doc_id})
             return _make_hitl_result(
                 parser_name, complexity, has_tables, has_images, page_count, 0,
                 [f"Upstage 일일 한도 초과 ({os.getenv('UPSTAGE_DAILY_LIMIT', '100')}회) — 수동 처리 필요"],
             )
         try:
             markdown = await _convert_with_upstage(file_path)
-            logger.info("Upstage 변환 완료", extra={"doc_id": doc_id})
+            logger.info("Upstage conversion done", extra={"doc_id": doc_id})
         except Exception as e:
-            logger.error("Upstage 변환 실패", extra={"doc_id": doc_id, "error": str(e)})
+            logger.error("Upstage conversion failed", extra={"doc_id": doc_id, "error": str(e)})
             return {
                 "raw_markdown": None,
                 "markdown_storage_path": None,
@@ -1243,7 +1243,7 @@ async def document_parser_agent(
             }
 
     elif parser_name == "pymupdf":
-        # PDF Agent 루프: 품질 관찰 → 미달 시 파서 자율 전환
+        # PDF Agent loop: observe quality → switch parsers autonomously if below threshold
         markdown, parser_name, quality_loop_score = await _parse_with_quality_loop(
             file_path, file_type
         )
@@ -1255,7 +1255,7 @@ async def document_parser_agent(
             )
 
     elif parser_name == "python_docx":
-        # DOCX Agent 루프: python_docx → unstructured 품질 자율 전환
+        # DOCX Agent loop: switch python_docx → unstructured autonomously by quality
         markdown, parser_name, quality_loop_score = await _parse_with_quality_loop(
             file_path, file_type
         )
@@ -1270,7 +1270,7 @@ async def document_parser_agent(
         try:
             markdown = await _extract_markdown(file_path, file_type)
         except Exception as e:
-            logger.error("Markdown 변환 실패", extra={"doc_id": doc_id, "error": str(e)})
+            logger.error("Markdown conversion failed", extra={"doc_id": doc_id, "error": str(e)})
             return {
                 "raw_markdown": None,
                 "markdown_storage_path": None,
@@ -1293,7 +1293,7 @@ async def document_parser_agent(
     parsing_time_ms = int((time.monotonic() - t0) * 1000)
     warnings: list[str] = []
 
-    # [4] 품질 점수 계산 (규칙 기반, LLM 없음)
+    # [4] Compute the quality score (rule-based, no LLM)
     try:
         file_size_bytes = os.path.getsize(file_path)
     except Exception:
@@ -1303,10 +1303,10 @@ async def document_parser_agent(
         markdown, file_type, has_tables, has_images, file_size_bytes
     )
 
-    # [5] 점수 기반 분기
+    # [5] Branch on the score
     if quality_score < 40:
         logger.warning(
-            f"품질 점수 {quality_score}/100 < 40 -> HITL",
+            f"Quality score {quality_score}/100 < 40 -> HITL",
             extra={"doc_id": doc_id},
         )
         warnings.append(f"품질 점수 미달: {quality_score}/100 (임계값 40)")
@@ -1315,17 +1315,17 @@ async def document_parser_agent(
             parsing_time_ms, warnings, markdown=markdown,
         )
     elif quality_score < 60:
-        logger.info(f"품질 점수 {quality_score}/100 — 경고 후 통과", extra={"doc_id": doc_id})
+        logger.info(f"Quality score {quality_score}/100 — passed with a warning", extra={"doc_id": doc_id})
         warnings.append(f"품질 주의: {quality_score}/100")
     elif quality_score < 80:
-        logger.info(f"품질 점수 {quality_score}/100 — Gemini 서식 보정", extra={"doc_id": doc_id})
+        logger.info(f"Quality score {quality_score}/100 — Gemini format correction", extra={"doc_id": doc_id})
         markdown = await _gemini_format_correct(markdown)
 
-    # [6] 저장
+    # [6] Save
     storage_path = f"markdown/{doc_id}/raw.md"
     await storage.save(storage_path, markdown.encode("utf-8"))
 
-    # [7] 페이지 이미지 추출 후 GCS 즉시 저장 (HITL 단계에서 원본 이미지 조회 가능하도록)
+    # [7] Extract page images and save to GCS immediately (so originals can be viewed during HITL)
     page_image_paths: list[str] = []
     if file_type == "pdf":
         try:
@@ -1335,7 +1335,7 @@ async def document_parser_agent(
                 await storage.save(path, item["image_bytes"])
                 page_image_paths.append(path)
         except Exception as e:
-            logger.warning(f"PDF 페이지 이미지 추출/저장 실패 (무시): {e}", extra={"doc_id": doc_id})
+            logger.warning(f"Failed to extract/save PDF page images (ignored): {e}", extra={"doc_id": doc_id})
     elif file_type in ("docx", "pptx"):
         try:
             page_images = await asyncio.to_thread(_extract_page_images_docx, file_path)
@@ -1345,12 +1345,12 @@ async def document_parser_agent(
                 page_image_paths.append(path)
         except Exception as e:
             logger.warning(
-                f"{file_type.upper()} 페이지 이미지 추출/저장 실패 (무시, LibreOffice 필요): {e}",
+                f"Failed to extract/save {file_type.upper()} page images (ignored, LibreOffice required): {e}",
                 extra={"doc_id": doc_id},
             )
 
     logger.info(
-        "Stage 1 완료",
+        "Stage 1 done",
         extra={"doc_id": doc_id, "parser": parser_name,
                "quality_score": quality_score, "parsing_time_ms": parsing_time_ms,
                "page_images_count": len(page_image_paths)},
@@ -1377,10 +1377,10 @@ async def document_parser_agent(
 
 
 async def _extract_markdown(file_path: str, file_type: str) -> str:
-    """파일 형식에 따라 적절한 변환 방법을 선택."""
+    """Choose the appropriate conversion method for the file format."""
 
     if file_type in ("txt", "md"):
-        # sync I/O를 스레드풀에서 실행하여 이벤트 루프 블로킹 방지
+        # Run sync I/O in a thread pool to avoid blocking the event loop
         return await asyncio.to_thread(_read_text_file, file_path)
 
     if file_type == "docx":
@@ -1393,59 +1393,59 @@ async def _extract_markdown(file_path: str, file_type: str) -> str:
         return markdown
 
     if file_type == "pdf":
-        # 1차: PyMuPDF (빠름, 모델 다운로드 없음, 텍스트 기반 PDF에 최적)
+        # 1st: PyMuPDF (fast, no model download, best for text-based PDFs)
         markdown, image_ratio = await asyncio.to_thread(_convert_pdf_with_pymupdf, file_path)
 
-        # 텍스트가 빈약하면 unstructured fast 로 재시도
+        # If there is little text, retry with unstructured fast
         _short_text = len(markdown.strip()) < 200
         if _short_text:
-            logger.info("PyMuPDF 텍스트 부족 — unstructured fast 재시도", extra={"file_path": file_path})
+            logger.info("Not enough text from PyMuPDF — retrying with unstructured fast", extra={"file_path": file_path})
             try:
                 markdown, image_ratio = await asyncio.to_thread(
                     _convert_with_unstructured, file_path, file_type
                 )
                 _short_text = len(markdown.strip()) < 200
             except Exception as e:
-                logger.warning(f"unstructured 재시도 실패: {e}", extra={"file_path": file_path})
+                logger.warning(f"unstructured retry failed: {e}", extra={"file_path": file_path})
 
-        # 이미지 비율이 높거나 여전히 텍스트가 빈약하면 Gemini Multimodal로 재변환
+        # If the image ratio is high or there is still little text, reconvert with Gemini Multimodal
         if (image_ratio >= GEMINI_FALLBACK_IMAGE_RATIO or _short_text) and os.getenv("GOOGLE_API_KEY", ""):
             logger.info(
-                f"PDF 이미지 비율 {image_ratio:.1%} — Gemini Multimodal 폴백 사용",
+                f"PDF image ratio {image_ratio:.1%} — using the Gemini Multimodal fallback",
                 extra={"file_path": file_path},
             )
             try:
                 return await _convert_pdf_with_gemini(file_path)
             except Exception as e:
                 logger.warning(
-                    f"Gemini 폴백 실패, 기존 추출 결과 사용: {e}",
+                    f"Gemini fallback failed, using the existing extraction result: {e}",
                     extra={"file_path": file_path},
                 )
 
         return markdown
 
-    raise ValueError(f"지원하지 않는 파일 형식: {file_type}")
+    raise ValueError(f"Unsupported file type: {file_type}")
 
 
 # ---------------------------------------------------------------------------
-# 페이지 이미지 추출 (멀티모달 RAG용)
+# Page image extraction (for multimodal RAG)
 # ---------------------------------------------------------------------------
 
 def _render_slide_to_png(slide) -> bytes:
-    """python-pptx Slide에서 PNG bytes를 추출한다.
+    """Extract PNG bytes from a python-pptx Slide.
 
-    슬라이드 내 이미지 shape이 있으면 첫 번째 이미지 blob을 반환하고,
-    없으면 최소 PNG 헤더를 반환하여 경로 저장 추적만 보장한다.
+    Returns the first image blob if the slide has an image shape;
+    otherwise returns a minimal PNG header, only so the storage path can be tracked.
     """
     for shape in slide.shapes:
         if shape.shape_type == 13:  # MSO_SHAPE_TYPE.PICTURE
             return shape.image.blob
-    # 이미지 없는 슬라이드 — 경로 추적용 최소 PNG 헤더
+    # Slide without images — minimal PNG header for path tracking
     return b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR" + b"\x00" * 17
 
 
 def _extract_page_images_pdf(file_path: str, dpi: int = 150) -> list[dict]:
-    """PDF 페이지를 PNG bytes 목록으로 변환한다.
+    """Convert PDF pages to a list of PNG bytes.
 
     Returns:
         [{"page_number": 1, "image_bytes": b"..."}, ...]  (1-indexed)
@@ -1465,7 +1465,7 @@ def _extract_page_images_pdf(file_path: str, dpi: int = 150) -> list[dict]:
 
 
 def _extract_page_images_pptx(file_path: str) -> list[dict]:
-    """PPTX 슬라이드를 PNG bytes 목록으로 변환한다.
+    """Convert PPTX slides to a list of PNG bytes.
 
     Returns:
         [{"page_number": 1, "image_bytes": b"..."}, ...]  (1-indexed)
@@ -1483,12 +1483,12 @@ def _extract_page_images_pptx(file_path: str) -> list[dict]:
 
 
 def _convert_to_pdf_with_libreoffice(file_path: str) -> tuple[str, str]:
-    """LibreOffice headless로 DOCX/PPTX를 PDF로 변환한다.
+    """Convert DOCX/PPTX to PDF with headless LibreOffice.
 
     Returns:
-        (pdf_path, tmp_dir) — 호출자가 tmp_dir을 shutil.rmtree로 정리해야 함.
+        (pdf_path, tmp_dir) — the caller must clean up tmp_dir with shutil.rmtree.
     Raises:
-        RuntimeError: LibreOffice 변환 실패 시
+        RuntimeError: when the LibreOffice conversion fails
     """
     tmp_dir = tempfile.mkdtemp()
     result = subprocess.run(
@@ -1498,20 +1498,20 @@ def _convert_to_pdf_with_libreoffice(file_path: str) -> tuple[str, str]:
         timeout=120,
     )
     if result.returncode != 0:
-        raise RuntimeError(f"LibreOffice 변환 실패 (code={result.returncode}): {result.stderr}")
+        raise RuntimeError(f"LibreOffice conversion failed (code={result.returncode}): {result.stderr}")
 
     pdf_name = Path(file_path).stem + ".pdf"
     pdf_path = os.path.join(tmp_dir, pdf_name)
     if not os.path.exists(pdf_path):
-        raise RuntimeError(f"LibreOffice PDF 출력 파일 없음: {pdf_path}")
+        raise RuntimeError(f"No PDF output file from LibreOffice: {pdf_path}")
 
     return pdf_path, tmp_dir
 
 
 def _extract_page_images_docx(file_path: str, dpi: int = 150) -> list[dict]:
-    """DOCX/PPTX를 LibreOffice로 PDF 변환 후 페이지 이미지를 추출한다.
+    """Convert DOCX/PPTX to PDF with LibreOffice, then extract page images.
 
-    LibreOffice가 없으면 RuntimeError가 전파됩니다.
+    RuntimeError propagates if LibreOffice is not available.
 
     Returns:
         [{"page_number": 1, "image_bytes": b"..."}, ...]  (1-indexed)

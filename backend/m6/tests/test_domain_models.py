@@ -1,8 +1,8 @@
-"""ConceptExtractionSchema 온톨로지 무결성 검증기 — Pydantic root_validator 인터락.
+"""ConceptExtractionSchema ontology integrity validator — Pydantic root_validator interlock.
 
-crawling-chunking-guide-v2.md §2 명세:
-  1. description_ko에 웹사이트 메뉴/내비게이션 노이즈가 섞이면 적재를 거부한다.
-  2. concept_type == 'concept'인데 mechanism이 비어 있으면 적재를 거부한다.
+Spec in crawling-chunking-guide-v2.md §2:
+  1. Rejects storage if website menu/navigation noise is mixed into description_ko.
+  2. Rejects storage if concept_type == 'concept' but mechanism is empty.
 """
 
 from __future__ import annotations
@@ -28,7 +28,7 @@ class TestDescriptionNoiseFilter:
             ConceptExtractionSchema(**payload)
 
     def test_rejects_description_containing_available_as_markdown_footer(self):
-        """crawling-chunking-guide-v3.md §2 — Next.js 문서 푸터 노이즈 차단."""
+        """crawling-chunking-guide-v3.md §2 — blocks Next.js document footer noise."""
         # Arrange
         payload = {
             "concept_name": "CsrfProtection",
@@ -42,7 +42,7 @@ class TestDescriptionNoiseFilter:
             ConceptExtractionSchema(**payload)
 
     def test_rejects_description_containing_was_this_helpful_footer(self):
-        """crawling-chunking-guide-v3.md §2 — 'Was this helpful?' 푸터 노이즈 차단."""
+        """crawling-chunking-guide-v3.md §2 — blocks 'Was this helpful?' footer noise."""
         # Arrange
         payload = {
             "concept_name": "CsrfProtection",
@@ -56,7 +56,7 @@ class TestDescriptionNoiseFilter:
             ConceptExtractionSchema(**payload)
 
     def test_rejects_description_containing_last_updated_footer(self):
-        """crawling-chunking-guide-v3.md §2 — 'Last updated' 푸터 노이즈 차단."""
+        """crawling-chunking-guide-v3.md §2 — blocks 'Last updated' footer noise."""
         # Arrange
         payload = {
             "concept_name": "CsrfProtection",
@@ -134,7 +134,7 @@ class TestConceptMechanismBinding:
 
 
 class TestConceptNamePattern:
-    """concept_name — crawling-chunking-guide-v3.md §2: ^[A-Z][a-zA-Z0-9]+$ PascalCase 강제."""
+    """concept_name — crawling-chunking-guide-v3.md §2: enforces PascalCase ^[A-Z][a-zA-Z0-9]+$."""
 
     def test_rejects_concept_name_with_prefix_and_hash_suffix(self):
         # Arrange
@@ -166,7 +166,7 @@ class TestConceptNamePattern:
 
 
 class TestConceptTypeEnum:
-    """concept_type — crawling-chunking-guide-v3.md §2: 허용 리터럴 집합 강제."""
+    """concept_type — crawling-chunking-guide-v3.md §2: enforces the set of allowed literals."""
 
     def test_rejects_invalid_concept_type(self):
         # Arrange
@@ -197,7 +197,7 @@ class TestConceptTypeEnum:
         assert concept.concept_type == "performance_antipattern"
 
     def test_accepts_antipattern_concept_type(self):
-        """시드 데이터(security/performance concept.json)는 concept_type을 'antipattern'으로 통일한다."""
+        """The seed data (security/performance concept.json) uses 'antipattern' for every concept_type."""
         # Arrange
         payload = {
             "concept_name": "Xss",

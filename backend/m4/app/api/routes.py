@@ -1,4 +1,4 @@
-"""T2 누락 라우트 + T4 JWT 인증 — POST /api/learn, GET /api/pr/{scan_id}, POST /api/complete (D2/D4/D11/D19)."""
+"""T2 missing routes + T4 JWT authentication — POST /api/learn, GET /api/pr/{scan_id}, POST /api/complete (D2/D4/D11/D19)."""
 
 import asyncio
 import uuid
@@ -26,13 +26,13 @@ router = APIRouter(prefix="/api", tags=["learning"])
 PR_NOT_FOUND_DETAIL = "제출된 PR이 없습니다. PR을 먼저 제출해 주세요."
 PLAN_NOT_FOUND_DETAIL = "curriculum_plan을 찾을 수 없습니다."
 
-# generate_card()의 D26 재시도 루프(최대 3회, 회차마다 curator_agent+build_card에서 최대 2회의
-# Gemini 호출 = GEMINI_TIMEOUT_SECONDS, Bug A)를 모두 감당할 수 있는 AgentHarness 타임아웃
+# AgentHarness timeout long enough for generate_card()'s D26 retry loop (up to 3 rounds, with up to 2
+# Gemini calls per round in curator_agent+build_card = GEMINI_TIMEOUT_SECONDS, Bug A)
 GENERATE_CARD_TIMEOUT_SECONDS = GEMINI_TIMEOUT_SECONDS * 2 * 3
 
-# severity는 TEXT 컬럼이라 알파벳 순으로는 critical > high > low > medium이 되어버림
-# → CASE로 숫자 우선순위를 매겨 critical, high, medium, low 순으로 정렬한다.
-# D38 — created_at DESC가 1차 정렬이라 이 랭킹은 created_at이 동일한 row끼리의 tiebreaker로만 쓰인다.
+# severity is a TEXT column, so alphabetical order would give critical > high > low > medium
+# → use CASE to assign numeric priorities and sort as critical, high, medium, low.
+# D38 — created_at DESC is the primary sort, so this ranking is only a tiebreaker for rows with the same created_at.
 _SEVERITY_RANK = case(
     (ReviewIssue.severity == "critical", 1),
     (ReviewIssue.severity == "high", 2),
@@ -50,9 +50,9 @@ def _parse_user_id(payload: dict) -> uuid.UUID:
     return uuid.UUID(payload["sub"])
 
 
-# D19 — "최신 PR"은 review_issue.created_at(m4 소유, ORM 등록) 기준으로 판단한다.
-# pull_requests.submitted_at(타 모듈 소유) 기준이면 PR은 제출됐지만 리뷰가 아직 끝나지
-# 않아 review_issue가 0건인 PR이 "최신"으로 잡혀 top3 이슈가 0개가 되는 문제가 생길 수 있다.
+# D19 — the "latest PR" is determined by review_issue.created_at (owned by m4, registered in the ORM).
+# With pull_requests.submitted_at (owned by another module), a PR that was submitted but whose review
+# is not finished, with 0 review_issue rows, could be picked as "latest", leaving 0 top3 issues.
 async def _find_latest_pr_id(session: AsyncSession, user_id: uuid.UUID) -> uuid.UUID | None:
     result = await session.execute(
         select(ReviewIssue.pull_request_id)
@@ -82,11 +82,11 @@ async def _find_existing_plans(session: AsyncSession, issue_ids: list[uuid.UUID]
 
 
 async def _create_pending_plans(session: AsyncSession, issues: list[ReviewIssue]) -> list[CurriculumPlan]:
-    """ON CONFLICT DO NOTHING으로 동시 요청 시에도 IntegrityError 없이 생성한다 (D5/T5 race condition 처리).
+    """ON CONFLICT DO NOTHING creates rows without an IntegrityError even on concurrent requests (handles the D5/T5 race condition).
 
-    RETURNING은 실제로 INSERT된 row만 돌려주고 충돌로 스킵된 row는 포함하지 않는다 —
-    그래서 빈 리스트가 반환되면 "동시 요청에 져서 내가 만든 게 하나도 없다"는 뜻이고,
-    호출부는 그 신호로 동시 요청이 만든 plan을 재조회해서 그대로 돌려주면 된다.
+    RETURNING returns only rows actually INSERTed, not rows skipped by a conflict —
+    so an empty list means "lost to a concurrent request, nothing here was created by me",
+    and the caller can use that signal to re-query and return the plans the concurrent request created.
     """
     if not issues:
         return []
@@ -104,7 +104,7 @@ async def _create_pending_plans(session: AsyncSession, issues: list[ReviewIssue]
 
 
 async def _count_user_mistakes(session: AsyncSession, *, user_id: uuid.UUID | None, keyword: str) -> int:
-    """이 개발자가 같은 keyword로 발생시킨 review_issue 누적 횟수 — depth 결정(D18)의 mistake_count."""
+    """Cumulative number of review_issue rows this developer caused with the same keyword — mistake_count for the depth decision (D18)."""
     if user_id is None:
         return 0
     result = await session.execute(
@@ -116,9 +116,9 @@ async def _count_user_mistakes(session: AsyncSession, *, user_id: uuid.UUID | No
 
 
 async def _build_developer_profile(session: AsyncSession, user_id: uuid.UUID | None) -> DeveloperProfile:
-    """이 개발자의 review_issue 이력에서 curator_agent(D22)에 전달할 프로필을 만든다.
+    """Build the profile passed to curator_agent (D22) from this developer's review_issue history.
 
-    past_mistakes: 최근 keyword 5개. weak_categories: 2회 이상 반복된 sub_category.
+    past_mistakes: the 5 most recent keywords. weak_categories: sub_category values repeated 2 or more times.
     """
     if user_id is None:
         return {"weak_categories": [], "past_mistakes": []}
@@ -140,10 +140,10 @@ async def _build_developer_profile(session: AsyncSession, user_id: uuid.UUID | N
 async def _run_card_generation(
     plan_issue_pairs: list[tuple[uuid.UUID, ReviewIssue]],
 ) -> None:
-    """BackgroundTask — pending 상태로 미리 만들어둔 plan row를 generate_card 결과로 갱신한다 (D2: "202 즉시 응답 후 비동기 생성").
+    """BackgroundTask — update the plan rows created in advance as pending with the generate_card results (D2: "respond 202 immediately, then generate asynchronously").
 
-    generate_card()는 새 CurriculumPlan 인스턴스를 반환할 뿐 기존 row를 갱신하지 않으므로
-    (이미 검증된 계약이라 변경하지 않음), 여기서 결과 필드를 pending row에 합성해 커밋한다.
+    generate_card() only returns a new CurriculumPlan instance and does not update the existing row
+    (an already verified contract, so it is left unchanged), so the result fields are merged into the pending row and committed here.
     """
     from shared.config import get_settings
     from shared.db import create_engine_from_url, create_session_factory
@@ -201,7 +201,7 @@ async def post_learn(
     payload: dict = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ):
-    """D2/D19 — 사용자의 최신 PR에서 severity 상위 3개 이슈를 골라 학습 카드 생성을 시작한다."""
+    """D2/D19 — pick the top 3 issues by severity from the user's latest PR and start generating learning cards."""
     user_id = _parse_user_id(payload)
 
     pr_id = await _find_latest_pr_id(session, user_id)
@@ -213,9 +213,9 @@ async def post_learn(
     existing_plans = await _find_existing_plans(session, issue_ids)
 
     if existing_plans:
-        # D4 — 동일 PR에 대한 재요청은 새로 만들지 않고 기존 plan을 그대로 반환.
-        # 단, status='failed'인 plan은 'pending'으로 되돌리고 review_issue를 다시 넘겨
-        # 카드 생성을 재트리거한다 — 실패 기록이 영구적으로 재시도를 막아서는 안 된다.
+        # D4 — a repeat request for the same PR returns the existing plans instead of creating new ones.
+        # However, plans with status='failed' are set back to 'pending' and their review_issue is passed again
+        # to retrigger card generation — a failure record must not block retries forever.
         failed_plans = [plan for plan in existing_plans if plan.status == "failed"]
         if failed_plans:
             issues_by_id = {issue.id: issue for issue in issues}
@@ -235,9 +235,9 @@ async def post_learn(
 
     plans = await _create_pending_plans(session, issues)
     if not plans:
-        # D5/T5 race condition — 사전 조회 후 INSERT 사이에 동시 요청이 먼저 만들어버린 경우.
-        # ON CONFLICT DO NOTHING이라 에러 없이 빈 리스트만 돌아오므로, 이긴 쪽이 만든 plan을
-        # 재조회해서 그대로 반환한다 (카드 생성도 중복 트리거하지 않음).
+        # D5/T5 race condition — a concurrent request created the rows between the lookup and the INSERT.
+        # ON CONFLICT DO NOTHING returns an empty list without an error, so re-query the plans created by
+        # the winner and return them as-is (card generation is not triggered twice).
         plans = await _find_existing_plans(session, issue_ids)
         return JSONResponse(
             status_code=status.HTTP_200_OK,
@@ -282,7 +282,7 @@ async def get_pr(
     payload: dict = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ):
-    """D2 — scan_id(=pull_requests.id) 기준으로 이슈와 학습 카드 진행 상태를 함께 반환한다 (프론트 polling 대상)."""
+    """D2 — return issues together with learning card progress by scan_id (=pull_requests.id) (polled by the frontend)."""
     rows = await _load_issues_with_plans(session, scan_id)
     return {
         "issues": [
@@ -298,7 +298,7 @@ async def get_pr(
 
 
 async def _mark_plan_completed(session: AsyncSession, plan_id: uuid.UUID) -> CurriculumPlan | None:
-    """D11 — 카드 학습 완료 시각을 기록한다. 이미 기록돼 있으면 그대로 반환(idempotent, 중복 호출 대비)."""
+    """D11 — record when the card was studied. If already recorded, return it as-is (idempotent, handles duplicate calls)."""
     plan = await session.get(CurriculumPlan, plan_id)
     if plan is None:
         return None
@@ -315,7 +315,7 @@ async def post_complete(
     payload: dict = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ):
-    """D11 — 학습 카드 페이지 진입 시 호출되는 학습 완료 기록 엔드포인트."""
+    """D11 — endpoint that records learning completion, called when the learning card page opens."""
     plan = await _mark_plan_completed(session, body.plan_id)
     if plan is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=PLAN_NOT_FOUND_DETAIL)

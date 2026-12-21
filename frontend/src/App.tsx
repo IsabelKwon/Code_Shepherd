@@ -1,5 +1,5 @@
 /**
- * 라우터 + 인증 가드
+ * Router + auth guard
  */
 
 import { useEffect, useState } from "react";
@@ -35,7 +35,7 @@ function ProtectedRoute() {
   if (isLoading) {
     return (
       <div className="flex items-center justify-center h-screen">
-        <div className="text-notion-text-secondary text-sm">로딩 중...</div>
+        <div className="text-notion-text-secondary text-sm">Loading...</div>
       </div>
     );
   }
@@ -51,7 +51,7 @@ function AppRoutes() {
   if (isLoading) {
     return (
       <div className="flex items-center justify-center h-screen">
-        <div className="text-notion-text-secondary text-sm">로딩 중...</div>
+        <div className="text-notion-text-secondary text-sm">Loading...</div>
       </div>
     );
   }
@@ -63,7 +63,7 @@ function AppRoutes() {
         element={isAuthenticated ? <Navigate to="/" replace /> : <Login />}
       />
 
-      {/* OAuth callback — 토큰을 받아 저장 후 대시보드로 */}
+      {/* OAuth callback — receive and save the token, then go to the dashboard */}
       <Route path="/auth/callback" element={<OAuthCallback />} />
 
       <Route element={<ProtectedRoute />}>
@@ -155,7 +155,7 @@ function OAuthCallback() {
         const msg =
           typeof detail === "string"
             ? detail
-            : "GitHub 로그인에 실패했습니다. 로그인부터 다시 시도해 주세요.";
+            : "GitHub login failed. Please log in again.";
         if (!cancelled) setError(msg);
       }
     }
@@ -173,7 +173,7 @@ function OAuthCallback() {
 
     const code = searchParams.get("code");
     if (!code) {
-      setError("인증 코드가 없습니다.");
+      setError("Missing authorization code.");
       return;
     }
 
@@ -188,7 +188,7 @@ function OAuthCallback() {
       <div className="flex flex-col items-center justify-center h-screen gap-4">
         <p className="text-sm text-red-600">{error}</p>
         <a href="/login" className="text-sm text-blue-600 underline">
-          로그인으로 돌아가기
+          Back to login
         </a>
       </div>
     );
@@ -196,7 +196,7 @@ function OAuthCallback() {
 
   return (
     <div className="flex items-center justify-center h-screen">
-      <p className="text-sm text-notion-text-secondary">로그인 처리 중...</p>
+      <p className="text-sm text-notion-text-secondary">Logging in...</p>
     </div>
   );
 }

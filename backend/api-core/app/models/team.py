@@ -1,4 +1,4 @@
-"""팀·멤버십 모델 — docs/ddl.md 부록(additive)."""
+"""Team and membership models — docs/ddl.md appendix (additive)."""
 
 from __future__ import annotations
 

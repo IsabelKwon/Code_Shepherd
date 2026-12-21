@@ -1,4 +1,4 @@
-"""평가용 카테고리 DB 삽입 스크립트 (컨테이너 내부에서 실행)"""
+"""Script that inserts evaluation categories into the DB (run inside the container)"""
 import asyncio
 import sys
 sys.path.insert(0, '/app/_shared')
@@ -27,4 +27,4 @@ async def insert():
                 print(f'registered: {name}')
 
 asyncio.run(insert())
-print('완료')
+print('Done')

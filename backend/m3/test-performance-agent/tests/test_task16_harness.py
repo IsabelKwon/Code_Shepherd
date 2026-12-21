@@ -1,9 +1,9 @@
-"""Task 16 — harness.py TDD 테스트.
+"""Task 16 — harness.py TDD tests.
 
-검증 핵심:
-  1. 키 없을 때: no-op → 원본 함수 그대로 반환, 기존 테스트 전부 통과
-  2. 키 있을 때 (MOCK): langsmith.traceable 정확히 1회 호출 확인
-  3. langsmith 미설치 환경에서도 import 실패 없어야 함 (lazy import)
+Key checks:
+  1. Without a key: no-op → returns the original function, all existing tests pass
+  2. With a key (MOCK): langsmith.traceable is called exactly once
+  3. Importing must not fail even where langsmith is not installed (lazy import)
 """
 import importlib
 import os
@@ -12,14 +12,14 @@ from unittest.mock import MagicMock, patch
 
 
 # ════════════════════════════════════════════
-# 1. 키 없음 — no-op 검증 (★ 이 세션의 정상 상태)
+# 1. No key — no-op check (★ the normal state in this session)
 # ════════════════════════════════════════════
 
 def test_instrument_no_key_returns_original_fn(monkeypatch):
-    """LANGCHAIN_API_KEY 없으면 데코레이터가 원본 함수 그대로 반환한다."""
+    """Without LANGCHAIN_API_KEY, the decorator returns the original function unchanged."""
     monkeypatch.delenv("LANGCHAIN_API_KEY", raising=False)
 
-    # harness를 fresh import (다른 테스트 상태 격리)
+    # Fresh import of harness (isolates state from other tests)
     import harness
     importlib.reload(harness)
 
@@ -27,11 +27,11 @@ def test_instrument_no_key_returns_original_fn(monkeypatch):
         return x * 2
 
     wrapped = harness.instrument("test_tool")(my_fn)
-    assert wrapped is my_fn, "키 없을 때 instrument()는 원본 함수를 그대로 반환해야 한다"
+    assert wrapped is my_fn, "without a key, instrument() must return the original function unchanged"
 
 
 def test_instrument_no_key_fn_executes_correctly(monkeypatch):
-    """키 없을 때 데코레이팅된 함수가 정상 동작한다."""
+    """A decorated function works normally without a key."""
     monkeypatch.delenv("LANGCHAIN_API_KEY", raising=False)
 
     import harness
@@ -45,7 +45,7 @@ def test_instrument_no_key_fn_executes_correctly(monkeypatch):
 
 
 def test_instrument_no_key_run_type_llm_noop(monkeypatch):
-    """run_type='llm'이어도 키 없으면 no-op."""
+    """No-op without a key even with run_type='llm'."""
     monkeypatch.delenv("LANGCHAIN_API_KEY", raising=False)
 
     import harness
@@ -60,31 +60,31 @@ def test_instrument_no_key_run_type_llm_noop(monkeypatch):
 
 
 def test_instrument_no_import_error_without_langsmith(monkeypatch):
-    """langsmith 패키지가 없어도 harness import가 실패하지 않는다 (lazy import)."""
+    """Importing harness does not fail without the langsmith package (lazy import)."""
     monkeypatch.delenv("LANGCHAIN_API_KEY", raising=False)
 
-    # langsmith를 sys.modules에서 제거해 미설치 시뮬레이션
+    # Remove langsmith from sys.modules to simulate it not being installed
     original = sys.modules.pop("langsmith", None)
     try:
         import harness
         importlib.reload(harness)
-        # 데코레이터도 예외 없이 동작해야 함
+        # The decorator must also work without exceptions
         @harness.instrument("safe_tool")
         def fn():
             return 42
         assert fn() == 42
     finally:
-        # 원복
+        # Restore
         if original is not None:
             sys.modules["langsmith"] = original
 
 
 # ════════════════════════════════════════════
-# 2. 키 있음 — traceable 호출 확인 (MOCK)
+# 2. With a key — check that traceable is called (MOCK)
 # ════════════════════════════════════════════
 
 def test_instrument_with_key_calls_traceable_once(monkeypatch):
-    """LANGCHAIN_API_KEY 있으면 langsmith.traceable이 정확히 1회 호출된다."""
+    """With LANGCHAIN_API_KEY, langsmith.traceable is called exactly once."""
     monkeypatch.setenv("LANGCHAIN_API_KEY", "fake-key-for-test")
 
     mock_traceable = MagicMock(side_effect=lambda **kwargs: (lambda fn: fn))
@@ -102,7 +102,7 @@ def test_instrument_with_key_calls_traceable_once(monkeypatch):
 
 
 def test_instrument_with_key_passes_run_type(monkeypatch):
-    """run_type 인수가 traceable에 그대로 전달된다."""
+    """The run_type argument is passed to traceable unchanged."""
     monkeypatch.setenv("LANGCHAIN_API_KEY", "fake-key-for-test")
 
     mock_traceable = MagicMock(side_effect=lambda **kwargs: (lambda fn: fn))
@@ -119,13 +119,13 @@ def test_instrument_with_key_passes_run_type(monkeypatch):
 
 
 def test_instrument_with_key_wraps_and_calls_original(monkeypatch):
-    """키 있을 때도 원본 함수가 실행된다."""
+    """The original function also runs when there is a key."""
     monkeypatch.setenv("LANGCHAIN_API_KEY", "fake-key-for-test")
 
     called = {"n": 0}
 
     def passthrough(**kwargs):
-        """traceable처럼 fn을 받아 그대로 반환하는 identity wrapper."""
+        """Identity wrapper that takes fn and returns it unchanged, like traceable."""
         def inner(fn):
             return fn
         return inner
@@ -146,11 +146,11 @@ def test_instrument_with_key_wraps_and_calls_original(monkeypatch):
 
 
 # ════════════════════════════════════════════
-# 3. 탐지기에 @instrument 부착 확인
+# 3. Check that @instrument is attached to the detectors
 # ════════════════════════════════════════════
 
 def test_decorated_detectors_importable(monkeypatch):
-    """@instrument 부착된 탐지기들이 키 없이도 정상 import된다."""
+    """Detectors with @instrument import normally even without a key."""
     monkeypatch.delenv("LANGCHAIN_API_KEY", raising=False)
 
     import importlib
@@ -164,5 +164,5 @@ def test_decorated_detectors_importable(monkeypatch):
         "main",
     ]:
         mod = importlib.import_module(mod_name)
-        importlib.reload(mod)  # 환경변수 변경 반영
-        assert mod is not None, f"{mod_name} import 실패"
+        importlib.reload(mod)  # Apply the environment variable change
+        assert mod is not None, f"{mod_name} import failed"

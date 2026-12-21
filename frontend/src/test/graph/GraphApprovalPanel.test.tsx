@@ -7,7 +7,7 @@ import type { DiffSummary, StagingConcept } from "@/types/graphPipeline";
 describe("GraphApprovalPanel", () => {
   const mockDiff: DiffSummary = { draft: 3, approved: 1, committed: 5 };
 
-  it("diff가 null이면 '로딩 중...' 표시", () => {
+  it("shows 'Loading...' when diff is null", () => {
     // Arrange / Act
     render(
       <GraphApprovalPanel
@@ -18,10 +18,10 @@ describe("GraphApprovalPanel", () => {
       />
     );
     // Assert
-    expect(screen.getByText("로딩 중...")).toBeInTheDocument();
+    expect(screen.getByText("Loading...")).toBeInTheDocument();
   });
 
-  it("stagingItems의 infer_action별로 신규/업데이트/병합 수치 렌더링", () => {
+  it("renders New/Updated/Merged counts by infer_action of stagingItems", () => {
     // Arrange
     const stagingItems: StagingConcept[] = [
       { id: "c1", staging_id: 1, name: "A", status: "DRAFT", domains: ["security"], state: "DRAFT", infer_action: "NEW" },
@@ -49,7 +49,7 @@ describe("GraphApprovalPanel", () => {
     expect(screen.getByText("3")).toBeInTheDocument();
   });
 
-  it("스테이징 항목 클릭 시 onSelectItem 호출", async () => {
+  it("calls onSelectItem when a staging item is clicked", async () => {
     // Arrange
     const onSelectItem = vi.fn();
     const stagingItems: StagingConcept[] = [
@@ -82,7 +82,7 @@ describe("GraphApprovalPanel", () => {
     expect(onSelectItem).toHaveBeenCalledWith(stagingItems[0]);
   });
 
-  it("전체 승인 버튼 클릭 시 onApproveAll 호출", async () => {
+  it("calls onApproveAll when the Approve all button is clicked", async () => {
     // Arrange
     const onApproveAll = vi.fn();
     render(
@@ -94,12 +94,12 @@ describe("GraphApprovalPanel", () => {
       />
     );
     // Act
-    await userEvent.click(screen.getByText("전체 승인"));
+    await userEvent.click(screen.getByText("Approve all"));
     // Assert
     expect(onApproveAll).toHaveBeenCalledOnce();
   });
 
-  it("isLoading=true일 때 버튼 비활성화 및 스피너 표시", () => {
+  it("disables the buttons and shows a spinner when isLoading=true", () => {
     // Arrange / Act
     render(
       <GraphApprovalPanel
@@ -110,14 +110,14 @@ describe("GraphApprovalPanel", () => {
       />
     );
     // Assert
-    const approveBtn = screen.getByText("전체 승인");
-    const rejectBtn  = screen.getByText("전체 거부");
+    const approveBtn = screen.getByText("Approve all");
+    const rejectBtn  = screen.getByText("Reject all");
     expect(approveBtn).toBeDisabled();
     expect(rejectBtn).toBeDisabled();
     expect(document.querySelector(".animate-spin")).toBeInTheDocument();
   });
 
-  it("stagingItems가 있으면 개념 이름과 NEW/MERGE/RELATED_TO 뱃지를 미리보기 리스트로 렌더링", () => {
+  it("renders concept names and NEW/MERGE/RELATED_TO badges as a preview list when there are stagingItems", () => {
     // Arrange
     const stagingItems: StagingConcept[] = [
       {
@@ -158,7 +158,7 @@ describe("GraphApprovalPanel", () => {
     expect(screen.getByText("MERGE → InjectionAttack")).toBeInTheDocument();
   });
 
-  it("stagingItems가 비어있으면 미리보기 리스트를 렌더링하지 않음", () => {
+  it("does not render the preview list when stagingItems is empty", () => {
     // Arrange / Act
     render(
       <GraphApprovalPanel

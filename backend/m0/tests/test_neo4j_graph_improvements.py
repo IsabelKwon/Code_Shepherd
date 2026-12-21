@@ -1,10 +1,10 @@
 """
-P1-P4 — Neo4j 그래프 DB 성능/정확도 개선 테스트
+P1-P4 — Neo4j graph DB performance/accuracy improvement tests
 
-P1: 인덱스/제약 — 앱 시작 시 Neo4j 인덱스와 유니크 제약이 생성되어야 한다
-P2: COVERS 관계 — Document가 Entity를 직접 참조해야 한다 (2-hop 제거)
-P3: SHARES_ENTITY 관계 — 같은 Entity를 가진 Document들이 연결되어야 한다
-P4: Entity 이름 정규화 — 앞뒤 공백이 제거되어야 한다
+P1: Indexes/constraints — Neo4j indexes and unique constraints must be created at app startup
+P2: COVERS relationship — a Document must reference an Entity directly (removes 2-hop)
+P3: SHARES_ENTITY relationship — Documents with the same Entity must be connected
+P4: Entity name normalization — leading/trailing whitespace must be removed
 """
 
 from __future__ import annotations
@@ -19,48 +19,48 @@ STAGE6_FILE = Path(__file__).parent.parent / "app" / "pipeline" / "stage6_store.
 MAIN_FILE = Path(__file__).parent.parent / "app" / "main.py"
 
 
-# ─── P1: 인덱스/제약 ────────────────────────────────────────────────────────
+# ─── P1: Indexes/constraints ────────────────────────────────────────────────
 
 def test_stage6_has_ensure_indexes_function():
-    """stage6_store.py 에 _ensure_neo4j_indexes 함수가 정의되어 있어야 한다."""
+    """The _ensure_neo4j_indexes function must be defined in stage6_store.py."""
     source = STAGE6_FILE.read_text(encoding="utf-8")
     assert "_ensure_neo4j_indexes" in source, (
-        "_ensure_neo4j_indexes 함수가 stage6_store.py 에 없음. "
-        "Neo4j 인덱스/제약 생성 로직 추가 필요."
+        "stage6_store.py has no _ensure_neo4j_indexes function. "
+        "Logic to create Neo4j indexes/constraints must be added."
     )
 
 
 def test_stage6_indexes_cover_required_labels():
-    """Document, Entity, Category, Chunk 모두 인덱스/제약 대상이어야 한다."""
+    """Document, Entity, Category and Chunk must all have an index/constraint."""
     source = STAGE6_FILE.read_text(encoding="utf-8")
     for label in ("Document", "Entity", "Category", "Chunk"):
         assert label in source.split("_ensure_neo4j_indexes")[1][:2000], (
-            f"_ensure_neo4j_indexes 에 {label} 레이블 인덱스/제약 없음."
+            f"_ensure_neo4j_indexes has no index/constraint for the {label} label."
         )
 
 
 def test_main_lifespan_calls_ensure_indexes():
-    """main.py lifespan 이 _ensure_neo4j_indexes 를 호출해야 한다."""
+    """The main.py lifespan must call _ensure_neo4j_indexes."""
     source = MAIN_FILE.read_text(encoding="utf-8")
     assert "_ensure_neo4j_indexes" in source or "ensure_neo4j_indexes" in source, (
-        "main.py lifespan 에서 _ensure_neo4j_indexes 호출 없음."
+        "the main.py lifespan does not call _ensure_neo4j_indexes."
     )
 
 
-# ─── P2: Document → Entity COVERS 관계 ────────────────────────────────────
+# ─── P2: Document → Entity COVERS relationship ────────────────────────────
 
 def test_stage6_has_covers_relationship():
-    """stage6_store.py 에 COVERS 관계 MERGE 쿼리가 있어야 한다."""
+    """stage6_store.py must contain a COVERS relationship MERGE query."""
     source = STAGE6_FILE.read_text(encoding="utf-8")
     assert "COVERS" in source, (
-        "COVERS 관계가 stage6_store.py 에 없음. "
-        "Document → Entity 직접 연결 추가 필요."
+        "stage6_store.py has no COVERS relationship. "
+        "A direct Document → Entity connection must be added."
     )
 
 
 @pytest.mark.asyncio
 async def test_save_to_neo4j_creates_covers_relationship():
-    """_save_to_neo4j 가 Document-COVERS-Entity 관계를 생성해야 한다."""
+    """_save_to_neo4j must create the Document-COVERS-Entity relationship."""
     from app.pipeline.stage6_store import _save_to_neo4j
 
     run_calls: list[str] = []
@@ -88,24 +88,24 @@ async def test_save_to_neo4j_creates_covers_relationship():
 
     covers_queries = [q for q in run_calls if "COVERS" in q]
     assert len(covers_queries) >= 1, (
-        f"COVERS 관계 MERGE 쿼리가 실행되지 않음. 실행된 쿼리: {run_calls}"
+        f"The COVERS relationship MERGE query was not executed. Executed queries: {run_calls}"
     )
 
 
-# ─── P3: Document 간 SHARES_ENTITY 관계 ───────────────────────────────────
+# ─── P3: SHARES_ENTITY relationship between Documents ─────────────────────
 
 def test_stage6_has_shares_entity_relationship():
-    """stage6_store.py 에 SHARES_ENTITY 관계 생성 쿼리가 있어야 한다."""
+    """stage6_store.py must contain a query that creates SHARES_ENTITY relationships."""
     source = STAGE6_FILE.read_text(encoding="utf-8")
     assert "SHARES_ENTITY" in source, (
-        "SHARES_ENTITY 관계가 stage6_store.py 에 없음. "
-        "공통 Entity 를 가진 Document 간 연결 추가 필요."
+        "stage6_store.py has no SHARES_ENTITY relationship. "
+        "A connection between Documents that share an Entity must be added."
     )
 
 
 @pytest.mark.asyncio
 async def test_save_to_neo4j_creates_shares_entity_relationship():
-    """_save_to_neo4j 가 공통 Entity 기반 Document-SHARES_ENTITY-Document 관계를 생성해야 한다."""
+    """_save_to_neo4j must create Document-SHARES_ENTITY-Document relationships from common Entities."""
     from app.pipeline.stage6_store import _save_to_neo4j
 
     run_calls: list[str] = []
@@ -131,15 +131,15 @@ async def test_save_to_neo4j_creates_shares_entity_relationship():
 
     shares_queries = [q for q in run_calls if "SHARES_ENTITY" in q]
     assert len(shares_queries) >= 1, (
-        f"SHARES_ENTITY 관계 MERGE 쿼리가 실행되지 않음. 실행된 쿼리: {run_calls}"
+        f"The SHARES_ENTITY relationship MERGE query was not executed. Executed queries: {run_calls}"
     )
 
 
-# ─── P4: Entity 이름 정규화 ──────────────────────────────────────────────
+# ─── P4: Entity name normalization ───────────────────────────────────────
 
 @pytest.mark.asyncio
 async def test_save_to_neo4j_strips_entity_name_whitespace():
-    """Entity 이름 앞뒤 공백이 제거되어야 한다."""
+    """Leading/trailing whitespace must be removed from Entity names."""
     from app.pipeline.stage6_store import _save_to_neo4j
 
     saved_names: list[str] = []
@@ -170,7 +170,7 @@ async def test_save_to_neo4j_strips_entity_name_whitespace():
     with patch("app.pipeline.stage6_store._get_neo4j_driver", return_value=mock_driver):
         await _save_to_neo4j(state)
 
-    assert "  Python  " not in saved_names, "Entity 이름 앞뒤 공백 미제거"
-    assert "FastAPI " not in saved_names, "Entity 이름 뒤 공백 미제거"
-    assert "Python" in saved_names, f"정규화된 이름이 없음. 저장된 이름: {saved_names}"
-    assert "FastAPI" in saved_names, f"정규화된 이름이 없음. 저장된 이름: {saved_names}"
+    assert "  Python  " not in saved_names, "whitespace around the Entity name was not removed"
+    assert "FastAPI " not in saved_names, "whitespace after the Entity name was not removed"
+    assert "Python" in saved_names, f"normalized name not found. Saved names: {saved_names}"
+    assert "FastAPI" in saved_names, f"normalized name not found. Saved names: {saved_names}"

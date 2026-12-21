@@ -1,4 +1,4 @@
-"""team_invitations — 팀 초대 수락/거절 (additive)
+"""team_invitations — accept/decline team invitations (additive)
 
 Revision ID: 0006
 Revises: 0005

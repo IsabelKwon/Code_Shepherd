@@ -1,4 +1,4 @@
-"""B6: main.py — aggregator → llm_refiner → github_poster 오케스트레이션."""
+"""B6: main.py — aggregator → llm_refiner → github_poster orchestration."""
 from __future__ import annotations
 
 from unittest.mock import patch, MagicMock
@@ -7,7 +7,7 @@ import pytest
 from contracts import AgentOutput, CombinedIssue, Developer, Issue, ReviewReport, SummaryCount
 
 
-# ── 헬퍼 ──────────────────────────────────────────────────────────────────────
+# ── helpers ──────────────────────────────────────────────────────────────────
 
 def _make_output(
     agent: str = "static_security",
@@ -39,13 +39,13 @@ PR_URL = "https://github.com/acme/repo/pull/1"
 DEV = Developer(name="alice", skill_level="mid")
 
 
-# ── 정상 흐름 ─────────────────────────────────────────────────────────────────
+# ── normal flow ───────────────────────────────────────────────────────────────
 
 class TestNormalFlow:
-    """aggregator → llm_refiner → github_poster 각 1회 호출, ReviewReport 반환."""
+    """aggregator → llm_refiner → github_poster each called once, returns a ReviewReport."""
 
     def test_aggregator_called_once(self):
-        """aggregate() 정확히 1회 호출됨."""
+        """aggregate() is called exactly once."""
         import main
         outputs = [_make_output()]
         agg_result = ([], "lgtm", SummaryCount())
@@ -57,7 +57,7 @@ class TestNormalFlow:
             mock_agg.assert_called_once_with(outputs)
 
     def test_refine_called_once_with_correct_args(self):
-        """refine(issues, verdict, skill_level) 1회 호출."""
+        """refine(issues, verdict, skill_level) is called once."""
         import main
         issues = [CombinedIssue(severity="Major", file="a.py", line=1, message="m", rule_id="R")]
         agg_result = (issues, "rework", SummaryCount(major=1))
@@ -69,7 +69,7 @@ class TestNormalFlow:
             mock_ref.assert_called_once_with(issues, "rework", DEV.skill_level)
 
     def test_post_comment_called_once(self):
-        """post_comment(pr_url, comment_md) 1회 호출."""
+        """post_comment(pr_url, comment_md) is called once."""
         import main
         agg_result = ([], "lgtm", SummaryCount())
 
@@ -80,7 +80,7 @@ class TestNormalFlow:
             mock_post.assert_called_once_with(PR_URL, "## review")
 
     def test_returns_review_report(self):
-        """반환값이 ReviewReport 인스턴스."""
+        """The return value is a ReviewReport instance."""
         import main
         agg_result = ([], "lgtm", SummaryCount())
 
@@ -91,7 +91,7 @@ class TestNormalFlow:
             assert isinstance(result, ReviewReport)
 
     def test_gh_response_stored_in_report(self):
-        """gh_response가 ReviewReport.gh_response에 저장됨."""
+        """gh_response is stored in ReviewReport.gh_response."""
         import main
         agg_result = ([], "lgtm", SummaryCount())
         gh_resp = {"mode": "dry_run", "path": ".dry_run_comments/PR-1.md"}
@@ -132,13 +132,13 @@ class TestEscalate:
             assert result.escalation_needed is False
 
 
-# ── LLM 실패 → 휴리스틱 폴백 ─────────────────────────────────────────────────
+# ── LLM failure → heuristic fallback ──────────────────────────────────────────
 
 class TestLLMFailureFallback:
-    """refine()이 예외를 던져도 흐름이 끊기지 않고 휴리스틱 fallback으로 계속된다."""
+    """Even if refine() raises, the flow is not broken and continues with the heuristic fallback."""
 
     def test_llm_failure_does_not_raise(self):
-        """refine() 예외 → 전체 run_review가 예외 없이 완료."""
+        """refine() exception → the whole run_review completes without an exception."""
         import main
         agg_result = ([], "lgtm", SummaryCount())
 
@@ -149,7 +149,7 @@ class TestLLMFailureFallback:
             assert isinstance(result, ReviewReport)
 
     def test_llm_failure_comment_md_not_empty(self):
-        """LLM 실패 후 휴리스틱 폴백 → comment_md가 빈 문자열이 아님."""
+        """Heuristic fallback after an LLM failure → comment_md is not an empty string."""
         import main
         issues = [CombinedIssue(severity="Major", file="a.py", line=5, message="msg", rule_id="R1")]
         agg_result = (issues, "rework", SummaryCount(major=1))
@@ -161,7 +161,7 @@ class TestLLMFailureFallback:
             assert result.comment_md != ""
 
     def test_llm_failure_post_still_called(self):
-        """LLM 실패 후에도 post_comment는 호출됨 (흐름 계속)."""
+        """post_comment is still called after an LLM failure (the flow continues)."""
         import main
         agg_result = ([], "lgtm", SummaryCount())
 
@@ -172,13 +172,13 @@ class TestLLMFailureFallback:
             mock_post.assert_called_once()
 
 
-# ── GitHub 실패 → 에러 전파 ──────────────────────────────────────────────────
+# ── GitHub failure → error propagates ─────────────────────────────────────────
 
 class TestGithubFailure:
-    """post_comment()가 GithubPosterError를 던지면 run_review도 에러를 전파한다."""
+    """If post_comment() raises GithubPosterError, run_review also propagates the error."""
 
     def test_github_error_propagates(self):
-        """post_comment() 예외 → run_review에서 동일 예외 전파."""
+        """post_comment() exception → the same exception propagates from run_review."""
         import main
         from github_poster import GithubPosterError
         agg_result = ([], "lgtm", SummaryCount())

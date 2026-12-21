@@ -1,4 +1,4 @@
-"""src/embeddings.py 단위테스트 — provider 전환·캐시·차원 검증 (네트워크 mock)."""
+"""src/embeddings.py unit tests — provider switch, cache, dimension check (network mocked)."""
 from __future__ import annotations
 
 import json
@@ -28,7 +28,7 @@ def _fake_ollama_response(dims: int, count: int):
     return _Resp()
 
 
-# ── ollama 경로 ───────────────────────────────────────────────────────────────
+# ── ollama path ───────────────────────────────────────────────────────────────
 
 def test_ollama_provider_embeds_and_caches(cache_dir, monkeypatch):
     monkeypatch.setattr(config, "EMBEDDING_PROVIDER", "ollama")
@@ -43,9 +43,9 @@ def test_ollama_provider_embeds_and_caches(cache_dir, monkeypatch):
     vecs = embeddings.embed_texts(["hello", "world"])
     assert len(vecs) == 2
     assert len(vecs[0]) == 1024
-    assert len(calls) == 1  # 배치 1회 호출
+    assert len(calls) == 1  # One batch call
 
-    # 두 번째 호출은 전부 캐시 히트 — API 미호출
+    # The second call is all cache hits — no API call
     vecs2 = embeddings.embed_texts(["hello", "world"])
     assert vecs2 == vecs
     assert len(calls) == 1
@@ -61,7 +61,7 @@ def test_ollama_dim_mismatch_raises(cache_dir, monkeypatch):
         embeddings.embed_texts(["bad dims"])
 
 
-# ── openai 폴백 경로 ──────────────────────────────────────────────────────────
+# ── openai fallback path ──────────────────────────────────────────────────────
 
 def test_openai_provider_used_when_configured(cache_dir, monkeypatch):
     monkeypatch.setattr(config, "EMBEDDING_PROVIDER", "openai")
@@ -85,10 +85,10 @@ def test_openai_provider_used_when_configured(cache_dir, monkeypatch):
     assert len(vecs[0]) == 1536
 
 
-# ── 캐시 키 분리 ──────────────────────────────────────────────────────────────
+# ── cache key separation ──────────────────────────────────────────────────────
 
 def test_cache_keys_differ_by_model(cache_dir, monkeypatch):
-    """같은 텍스트라도 provider(모델)가 다르면 캐시 파일이 분리되어야 한다."""
+    """Even for the same text, cache files must be separate if the provider (model) differs."""
     monkeypatch.setattr(config, "EMBEDDING_PROVIDER", "ollama")
     monkeypatch.setattr(
         embeddings.httpx, "post",
@@ -114,7 +114,7 @@ def test_cache_keys_differ_by_model(cache_dir, monkeypatch):
     monkeypatch.setattr(embeddings, "_get_openai", lambda: _FakeClient())
     embeddings.embed_texts(["same text"])
     files_after_both = set(cache_dir.glob("*.json"))
-    assert len(files_after_both) == 2  # 모델별 키 분리
+    assert len(files_after_both) == 2  # Keys separated per model
 
 
 def test_active_model_names():

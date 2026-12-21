@@ -1,4 +1,4 @@
-"""내부 서비스(m1) 전용 인증."""
+"""Authentication for the internal service (m1) only."""
 
 from __future__ import annotations
 

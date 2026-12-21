@@ -1,15 +1,15 @@
 """
-KMS FastAPI 라우터 — SQLAlchemy async 버전
+KMS FastAPI router — SQLAlchemy async version
 
-엔드포인트:
-    POST /kms/upload                    문서 업로드 → 파이프라인 실행
-    GET  /kms/status/{doc_id}           처리 상태 조회
-    GET  /kms/docs                      문서 목록 조회 (status 필터, 페이지네이션)
-    GET  /kms/docs/{doc_id}/markdown    파싱된 Markdown 반환
-    GET  /kms/docs/{doc_id}/metadata    Stage 5 추출 메타데이터 조회
-    GET  /kms/docs/{doc_id}/details     에이전트 트레이스 + 청크 상세
-    GET  /kms/search                    pgVector 코사인 유사도 검색
-    GET  /kms/stats                     전체 성공률 + 스테이지별 평균 처리시간
+Endpoints:
+    POST /kms/upload                    Upload a document → run the pipeline
+    GET  /kms/status/{doc_id}           Get the processing status
+    GET  /kms/docs                      List documents (status filter, pagination)
+    GET  /kms/docs/{doc_id}/markdown    Return the parsed Markdown
+    GET  /kms/docs/{doc_id}/metadata    Get metadata extracted in Stage 5
+    GET  /kms/docs/{doc_id}/details     Agent traces + chunk details
+    GET  /kms/search                    pgVector cosine similarity search
+    GET  /kms/stats                     Overall success rate + average processing time per stage
 """
 
 from __future__ import annotations
@@ -42,18 +42,18 @@ SUPPORTED_EXTENSIONS = {"pdf", "docx", "pptx", "txt", "md"}
 
 
 def _normalize_category(category: str | None) -> str | None:
-    """None, 빈 문자열, 공백 전용 문자열을 None으로 정규화."""
+    """Normalize None, empty strings and whitespace-only strings to None."""
     if not isinstance(category, str) or not category.strip():
         return None
     return category.strip()
 
 
 def _build_search_sql() -> text:
-    """category bindparam에 String 타입을 명시한 검색 SQL TextClause 반환.
+    """Return the search SQL TextClause with an explicit String type on the category bindparam.
 
-    asyncpg는 None 값을 untyped NULL(OID 0)로 전송한다. PostgreSQL은
-    ':category IS NULL' 컨텍스트만으로 타입을 추론할 수 없어 파싱 단계에서
-    AmbiguousParameterError를 발생시킨다. bindparam(type_=String)으로 해결.
+    asyncpg sends None as an untyped NULL (OID 0). PostgreSQL cannot infer
+    the type from ':category IS NULL' alone, so it raises AmbiguousParameterError
+    at the parsing stage. Solved with bindparam(type_=String).
     """
     return text("""
         SELECT
@@ -84,7 +84,7 @@ ALLOWED_DOC_STATUSES = {
 
 
 # ---------------------------------------------------------------------------
-# 응답 모델
+# Response models
 # ---------------------------------------------------------------------------
 
 class UploadResponse(BaseModel):
@@ -240,7 +240,7 @@ class DocRelatedResponse(BaseModel):
 
 
 # ---------------------------------------------------------------------------
-# 중복 감지 응답 모델
+# Duplicate detection response models
 # ---------------------------------------------------------------------------
 
 class DuplicateExistingDoc(BaseModel):
@@ -269,34 +269,34 @@ class DeleteDocumentResponse(BaseModel):
 
 
 # ---------------------------------------------------------------------------
-# 의존성 — main.py lifespan에서 주입
+# Dependencies — injected in the main.py lifespan
 # ---------------------------------------------------------------------------
 
 _db_session_factory: async_sessionmaker[AsyncSession] | None = None
 _pipeline = None   # LangGraph compiled graph
-_storage = None    # Storage 구현체
+_storage = None    # Storage implementation
 
 
 def _get_session_factory() -> async_sessionmaker[AsyncSession]:
     if _db_session_factory is None:
-        raise RuntimeError("DB session factory가 초기화되지 않았습니다. lifespan을 확인하세요.")
+        raise RuntimeError("The DB session factory is not initialized. Check the lifespan.")
     return _db_session_factory
 
 
 def _get_pipeline():
     if _pipeline is None:
-        raise RuntimeError("파이프라인이 초기화되지 않았습니다. lifespan을 확인하세요.")
+        raise RuntimeError("The pipeline is not initialized. Check the lifespan.")
     return _pipeline
 
 
 def _get_storage():
     if _storage is None:
-        raise RuntimeError("Storage가 초기화되지 않았습니다. lifespan을 확인하세요.")
+        raise RuntimeError("Storage is not initialized. Check the lifespan.")
     return _storage
 
 
 # ---------------------------------------------------------------------------
-# 엔드포인트
+# Endpoints
 # ---------------------------------------------------------------------------
 
 @router.post("/upload", response_model=UploadResponse)
@@ -310,9 +310,9 @@ async def upload_document(
     current_user: dict = Depends(get_current_kms_user),
 ) -> UploadResponse:
     """
-    문서를 업로드하고 KMS 파이프라인을 실행한다.
+    Upload a document and run the KMS pipeline.
 
-    지원 형식: PDF · DOCX · PPTX · TXT · MD
+    Supported formats: PDF · DOCX · PPTX · TXT · MD
     """
     filename = file.filename or "unknown"
     ext = Path(filename).suffix.lstrip(".").lower()
@@ -320,27 +320,27 @@ async def upload_document(
     if ext not in SUPPORTED_EXTENSIONS:
         raise HTTPException(
             status_code=422,
-            detail=f"지원하지 않는 파일 형식: .{ext}. 지원 형식: {SUPPORTED_EXTENSIONS}",
+            detail=f"Unsupported file type: .{ext}. Supported types: {SUPPORTED_EXTENSIONS}",
         )
 
     if file.size is not None and file.size > MAX_UPLOAD_BYTES:
         raise HTTPException(
             status_code=413,
-            detail=f"파일 크기 초과: {file.size // (1024 * 1024)}MB. 최대 {MAX_UPLOAD_BYTES // (1024 * 1024)}MB",
+            detail=f"File too large: {file.size // (1024 * 1024)}MB. Maximum {MAX_UPLOAD_BYTES // (1024 * 1024)}MB",
         )
 
     content = await file.read()
     if len(content) > MAX_UPLOAD_BYTES:
         raise HTTPException(
             status_code=413,
-            detail=f"파일 크기 초과: {len(content) // (1024 * 1024)}MB. 최대 {MAX_UPLOAD_BYTES // (1024 * 1024)}MB",
+            detail=f"File too large: {len(content) // (1024 * 1024)}MB. Maximum {MAX_UPLOAD_BYTES // (1024 * 1024)}MB",
         )
 
     doc_id = str(uuid4())
     session_factory = _get_session_factory()
     _get_pipeline()
 
-    # 서버 사이드 중복 체크 — file_hash가 제공된 경우 기존 문서 존재 여부 확인
+    # Server-side duplicate check — if file_hash is provided, check for an existing document
     if file_hash:
         async with session_factory() as session:
             dup = await check_duplicate(file_hash, filename, session)
@@ -350,13 +350,13 @@ async def upload_document(
                     status_code=409,
                     detail={
                         "code": "DUPLICATE_FILE",
-                        "message": "동일한 파일이 이미 존재합니다.",
+                        "message": "The same file already exists.",
                         "existing_doc_id": str(existing["doc_id"]),
                         "existing_filename": str(existing["original_filename"] or ""),
                     },
                 )
 
-    # hitl_queue가 documents(doc_id)를 FK로 참조하므로 파이프라인 전 초기 레코드 삽입
+    # hitl_queue references documents(doc_id) as an FK, so insert the initial record before the pipeline
     try:
         async with session_factory() as session:
             await session.execute(
@@ -378,10 +378,10 @@ async def upload_document(
             )
             await session.commit()
     except (ConnectionRefusedError, OSError) as e:
-        logger.error(f"DB 연결 실패: {e}")
+        logger.error(f"DB connection failed: {e}")
         raise HTTPException(
             status_code=503,
-            detail="DB 연결 실패 — 잠시 후 다시 시도하세요.",
+            detail="DB connection failed — please try again later.",
         )
 
     with tempfile.NamedTemporaryFile(
@@ -475,13 +475,13 @@ async def _run_pipeline_background(initial_state: DocPipelineState) -> None:
         final_status = result.get("status", "failed")
         await _update_document_status(doc_id, final_status, result)
     except Exception as e:
-        logger.error(f"파이프라인 실행 실패: {e}", extra={"doc_id": doc_id})
+        logger.error(f"Pipeline run failed: {e}", extra={"doc_id": doc_id})
         await _update_document_status(doc_id, "failed", error_message=str(e))
     finally:
         try:
             Path(tmp_path).unlink(missing_ok=True)
         except Exception:
-            logger.warning("임시 파일 정리 실패", extra={"doc_id": doc_id, "path": tmp_path})
+            logger.warning("Failed to clean up temporary files", extra={"doc_id": doc_id, "path": tmp_path})
 
 
 async def _update_document_status(
@@ -534,11 +534,11 @@ async def get_document_status(
     doc_id: str,
     current_user: dict = Depends(get_current_kms_user),
 ) -> StatusResponse:
-    """문서 처리 상태를 조회한다. agent_traces를 포함해 파이프라인 진행 상황을 실시간 반환."""
+    """Get the document processing status. Includes agent_traces to return pipeline progress in real time."""
     try:
         UUID(doc_id)
     except ValueError:
-        raise HTTPException(status_code=422, detail=f"유효하지 않은 doc_id 형식: {doc_id}")
+        raise HTTPException(status_code=422, detail=f"Invalid doc_id format: {doc_id}")
 
     session_factory = _get_session_factory()
     async with session_factory() as session:
@@ -548,7 +548,7 @@ async def get_document_status(
         )
         row = doc_result.mappings().fetchone()
         if row is None:
-            raise HTTPException(status_code=404, detail=f"문서를 찾을 수 없음: {doc_id}")
+            raise HTTPException(status_code=404, detail=f"Document not found: {doc_id}")
 
         trace_result = await session.execute(
             text("""
@@ -577,7 +577,7 @@ async def get_document_status(
     ]
 
     upload_status = row["upload_status"]
-    # documents.error_message 우선, 없으면 agent_traces에서 역추적
+    # documents.error_message first; otherwise trace back through agent_traces
     error_msg: str | None = row["error_message"] if row["error_message"] else None
     if upload_status == "failed" and not error_msg:
         fail_row = next(
@@ -607,14 +607,14 @@ async def search_kms(
     current_user: dict = Depends(get_current_kms_user),
 ) -> SearchResponse:
     """
-    pgVector 코사인 유사도 검색.
-    쿼리를 Ollama bge-m3로 임베딩한 뒤 가장 유사한 child chunk를 반환한다.
+    pgVector cosine similarity search.
+    Embeds the query with Ollama bge-m3, then returns the most similar child chunks.
     """
     try:
         query_embedding = await _embed_query(q)
     except Exception as e:
-        logger.error(f"쿼리 임베딩 실패: {e}")
-        raise HTTPException(status_code=503, detail=f"임베딩 서비스 오류: {e}")
+        logger.error(f"Query embedding failed: {e}")
+        raise HTTPException(status_code=503, detail=f"Embedding service error: {e}")
 
     embedding_str = f"[{','.join(str(v) for v in query_embedding)}]"
     category = _normalize_category(category)
@@ -634,7 +634,7 @@ async def search_kms(
         rows = result.mappings().fetchall()
 
     if not rows:
-        logger.info(f"KMS 검색 결과 없음: query='{q[:50]}'")
+        logger.info(f"No KMS search results: query='{q[:50]}'")
 
     results = [
         SearchResultItem(
@@ -658,15 +658,15 @@ async def list_documents(
     offset: int = 0,
     current_user: dict = Depends(get_current_kms_user),
 ) -> DocListResponse:
-    """문서 목록을 조회한다. status 필터와 페이지네이션을 지원한다."""
+    """List documents. Supports a status filter and pagination."""
     if limit <= 0 or limit > 10000:
-        raise HTTPException(status_code=422, detail=f"limit은 1~10000 사이여야 합니다: {limit}")
+        raise HTTPException(status_code=422, detail=f"limit must be between 1 and 10000: {limit}")
     if offset < 0:
-        raise HTTPException(status_code=422, detail=f"offset은 0 이상이어야 합니다: {offset}")
+        raise HTTPException(status_code=422, detail=f"offset must be 0 or greater: {offset}")
     if status is not None and status not in ALLOWED_DOC_STATUSES:
         raise HTTPException(
             status_code=422,
-            detail=f"허용되지 않는 status 값: '{status}'. 허용값: {sorted(ALLOWED_DOC_STATUSES)}",
+            detail=f"Status value not allowed: '{status}'. Allowed values: {sorted(ALLOWED_DOC_STATUSES)}",
         )
 
     session_factory = _get_session_factory()
@@ -749,13 +749,13 @@ async def get_doc_markdown(
     doc_id: str,
     current_user: dict = Depends(get_current_kms_user),
 ) -> MarkdownResponse:
-    """문서의 파싱된 Markdown 원문을 Storage에서 반환한다."""
+    """Return the parsed Markdown source of a document from Storage."""
     storage = _get_storage()
 
     try:
         UUID(doc_id)
     except ValueError:
-        raise HTTPException(status_code=422, detail=f"유효하지 않은 doc_id 형식: {doc_id}")
+        raise HTTPException(status_code=422, detail=f"Invalid doc_id format: {doc_id}")
 
     session_factory = _get_session_factory()
     async with session_factory() as session:
@@ -766,24 +766,24 @@ async def get_doc_markdown(
         row = result.mappings().fetchone()
 
     if row is None:
-        raise HTTPException(status_code=404, detail=f"문서를 찾을 수 없음: {doc_id}")
+        raise HTTPException(status_code=404, detail=f"Document not found: {doc_id}")
 
     markdown_path: str | None = row["markdown_path"]
     if not markdown_path:
         raise HTTPException(
             status_code=404,
-            detail=f"문서의 Markdown이 아직 생성되지 않았습니다: {doc_id}",
+            detail=f"The Markdown for this document has not been generated yet: {doc_id}",
         )
 
     try:
         content_bytes = await storage.load(markdown_path)
     except FileNotFoundError:
         raise HTTPException(
-            status_code=404, detail=f"Storage에 Markdown 파일 없음: {markdown_path}"
+            status_code=404, detail=f"Markdown file not found in storage: {markdown_path}"
         )
     except Exception as e:
-        logger.error(f"Storage 로드 실패: {e}", extra={"doc_id": doc_id, "path": markdown_path})
-        raise HTTPException(status_code=503, detail=f"Storage 오류: {e}")
+        logger.error(f"Failed to load from storage: {e}", extra={"doc_id": doc_id, "path": markdown_path})
+        raise HTTPException(status_code=503, detail=f"Storage error: {e}")
 
     return MarkdownResponse(
         doc_id=doc_id,
@@ -797,11 +797,11 @@ async def get_doc_metadata(
     doc_id: str,
     current_user: dict = Depends(get_current_kms_user),
 ) -> DocMetadataResponse:
-    """Stage 5에서 추출된 문서 메타데이터를 반환한다."""
+    """Return the document metadata extracted in Stage 5."""
     try:
         UUID(doc_id)
     except ValueError:
-        raise HTTPException(status_code=422, detail=f"유효하지 않은 doc_id 형식: {doc_id}")
+        raise HTTPException(status_code=422, detail=f"Invalid doc_id format: {doc_id}")
 
     session_factory = _get_session_factory()
     async with session_factory() as session:
@@ -814,7 +814,7 @@ async def get_doc_metadata(
         )
         doc_row = doc_result.mappings().fetchone()
         if doc_row is None:
-            raise HTTPException(status_code=404, detail=f"문서를 찾을 수 없음: {doc_id}")
+            raise HTTPException(status_code=404, detail=f"Document not found: {doc_id}")
 
         meta_result = await session.execute(
             text("""
@@ -852,11 +852,11 @@ async def get_doc_details(
     doc_id: str,
     current_user: dict = Depends(get_current_kms_user),
 ) -> DocDetailsResponse:
-    """에이전트 트레이스 + 청크 상세 조회."""
+    """Get agent traces + chunk details."""
     try:
         UUID(doc_id)
     except ValueError:
-        raise HTTPException(status_code=422, detail="유효하지 않은 doc_id 형식")
+        raise HTTPException(status_code=422, detail="Invalid doc_id format")
 
     session_factory = _get_session_factory()
     async with session_factory() as session:
@@ -872,7 +872,7 @@ async def get_doc_details(
         )
         doc_row = doc_result.mappings().fetchone()
         if doc_row is None:
-            raise HTTPException(status_code=404, detail=f"문서를 찾을 수 없음: {doc_id}")
+            raise HTTPException(status_code=404, detail=f"Document not found: {doc_id}")
 
         perm = doc_row["permission_level"]
         owner_user = doc_row["user_id"]
@@ -883,7 +883,7 @@ async def get_doc_details(
             or owner_user == current_user["user_id"]
         )
         if not can_access:
-            raise HTTPException(status_code=403, detail="이 문서에 접근할 권한이 없습니다.")
+            raise HTTPException(status_code=403, detail="You do not have permission to access this document.")
 
         trace_result = await session.execute(
             text("""
@@ -964,11 +964,11 @@ async def delete_document(
     doc_id: str,
     current_user: dict = Depends(get_current_kms_user),
 ) -> DeleteDocumentResponse:
-    """문서를 4개 저장소(PG/pgvector, Neo4j, GCS)에서 일괄 삭제한다."""
+    """Delete a document from the 4 stores (PG/pgvector, Neo4j, GCS) in one go."""
     try:
         UUID(doc_id)
     except ValueError:
-        raise HTTPException(status_code=422, detail="유효하지 않은 doc_id 형식")
+        raise HTTPException(status_code=422, detail="Invalid doc_id format")
 
     session_factory = _get_session_factory()
     async with session_factory() as session:
@@ -982,7 +982,7 @@ async def delete_document(
         doc_row = doc_result.mappings().fetchone()
 
     if doc_row is None:
-        raise HTTPException(status_code=404, detail=f"문서를 찾을 수 없음: {doc_id}")
+        raise HTTPException(status_code=404, detail=f"Document not found: {doc_id}")
 
     perm = doc_row["permission_level"]
     owner_user = doc_row["user_id"]
@@ -993,7 +993,7 @@ async def delete_document(
         or owner_user == current_user["user_id"]
     )
     if not can_delete:
-        raise HTTPException(status_code=403, detail="이 문서를 삭제할 권한이 없습니다.")
+        raise HTTPException(status_code=403, detail="You do not have permission to delete this document.")
 
     sync_warning: str | None = None
     try:
@@ -1005,7 +1005,7 @@ async def delete_document(
                 delete_neo4j=True,
             )
     except Exception as e:
-        logger.error(f"[delete_document] sync 실패 doc_id={doc_id}: {e}")
+        logger.error(f"[delete_document] sync failed doc_id={doc_id}: {e}")
         sync_warning = f"PG 삭제 완료. 외부 저장소(Neo4j/GCS) 동기화 실패: {e}"
 
     return DeleteDocumentResponse(
@@ -1017,7 +1017,7 @@ async def delete_document(
 
 @router.get("/stats", response_model=KmsStatsResponse)
 async def get_kms_stats() -> KmsStatsResponse:
-    """agent_traces 집계 — 전체 성공률과 스테이지별 평균 처리시간을 반환한다."""
+    """Aggregate agent_traces — return the overall success rate and average processing time per stage."""
     session_factory = _get_session_factory()
     async with session_factory() as session:
         overview_result = await session.execute(
@@ -1080,7 +1080,7 @@ async def _run_neo4j_cypher(cypher: str, params: dict | None = None) -> list[dic
     try:
         from neo4j import AsyncGraphDatabase
     except ImportError:
-        logger.warning("neo4j 패키지 미설치 — Neo4j 조회 건너뜁니다.")
+        logger.warning("neo4j package not installed — skipping the Neo4j lookup.")
         return []
 
     driver = AsyncGraphDatabase.driver(_NEO4J_URI, auth=(_NEO4J_USER, _NEO4J_PASSWORD))
@@ -1094,16 +1094,16 @@ async def _run_neo4j_cypher(cypher: str, params: dict | None = None) -> list[dic
 
 @router.get("/docs/{doc_id}/entities", response_model=DocEntitiesResponse)
 async def get_doc_entities(doc_id: str) -> DocEntitiesResponse:
-    """Stage 6에서 Neo4j에 저장된 문서 엔티티 목록을 반환한다."""
+    """Return the document's entities stored in Neo4j in Stage 6."""
     try:
         UUID(doc_id)
     except ValueError:
-        raise HTTPException(status_code=422, detail=f"유효하지 않은 doc_id 형식: {doc_id}")
+        raise HTTPException(status_code=422, detail=f"Invalid doc_id format: {doc_id}")
 
     try:
         records = await _run_neo4j_cypher(_CYPHER_DOC_ENTITIES, {"doc_id": doc_id})
     except Exception as e:
-        logger.warning(f"Neo4j 엔티티 조회 실패 doc_id={doc_id}: {e}")
+        logger.warning(f"Neo4j entity lookup failed doc_id={doc_id}: {e}")
         records = []
 
     entities = [
@@ -1133,11 +1133,11 @@ async def get_doc_stats(
     doc_id: str,
     current_user: dict = Depends(get_current_kms_user),
 ) -> DocStatsResponse:
-    """문서 RAG 활용 통계 — rag_references 기반 참조 횟수, 최근 사용 시각, 최근 7일 활용 여부."""
+    """Document RAG usage statistics — reference count from rag_references, last used time, used in the last 7 days."""
     try:
         UUID(doc_id)
     except ValueError:
-        raise HTTPException(status_code=422, detail=f"유효하지 않은 doc_id 형식: {doc_id}")
+        raise HTTPException(status_code=422, detail=f"Invalid doc_id format: {doc_id}")
 
     team_id = current_user.get("team", "")
     session_factory = _get_session_factory()
@@ -1173,16 +1173,16 @@ async def get_doc_related(
     doc_id: str,
     current_user: dict = Depends(get_current_kms_user),
 ) -> DocRelatedResponse:
-    """Neo4j 공유 엔티티 기반 연관 문서 최대 3개 반환. Neo4j 오프라인 시 빈 목록 반환."""
+    """Return up to 3 related documents based on shared Neo4j entities. Empty list when Neo4j is offline."""
     try:
         UUID(doc_id)
     except ValueError:
-        raise HTTPException(status_code=422, detail=f"유효하지 않은 doc_id 형식: {doc_id}")
+        raise HTTPException(status_code=422, detail=f"Invalid doc_id format: {doc_id}")
 
     try:
         records = await _run_neo4j_cypher(_CYPHER_RELATED_DOCS, {"doc_id": doc_id})
     except Exception as e:
-        logger.warning(f"연관 문서 Neo4j 조회 실패 doc_id={doc_id}: {e}")
+        logger.warning(f"Neo4j related document lookup failed doc_id={doc_id}: {e}")
         records = []
 
     related = [
@@ -1200,7 +1200,7 @@ async def get_doc_related(
 
 
 async def _embed_query(query_text: str) -> list[float]:
-    """쿼리 텍스트를 Ollama bge-m3로 임베딩한다."""
+    """Embed the query text with Ollama bge-m3."""
     async with httpx.AsyncClient(timeout=30.0) as client:
         response = await client.post(
             f"{_OLLAMA_BASE_URL}/api/embeddings",
@@ -1212,15 +1212,15 @@ async def _embed_query(query_text: str) -> list[float]:
 
 @router.get("/docs/{doc_id}/page-images")
 async def list_doc_page_images(doc_id: str) -> list[dict]:
-    """문서의 파싱 페이지 이미지 목록 반환.
+    """Return the list of parsed page images for a document.
 
-    Storage.list_prefix()로 images/{doc_id}/ 아래 모든 경로를 한 번에 조회한다.
-    기존 문서(page_count 없음)에도 동작하며 GCS 순차 탐색(최대 500회) 대비 1-call로 처리.
+    Queries every path under images/{doc_id}/ at once with Storage.list_prefix().
+    Works for existing documents (without page_count) and takes 1 call instead of a sequential GCS scan (up to 500 calls).
     """
     storage = _get_storage()
     prefix = f"images/{doc_id}/"
     all_paths = await storage.list_prefix(prefix)
-    # page_N.png 형식만 추출하고 페이지 번호 순서로 정렬
+    # Extract only the page_N.png format and sort by page number
     pages = []
     for path in all_paths:
         name = path.split("/")[-1]  # page_N.png
@@ -1236,7 +1236,7 @@ async def list_doc_page_images(doc_id: str) -> list[dict]:
 
 @router.get("/docs/{doc_id}/page/{page_num}")
 async def get_doc_page_image(doc_id: str, page_num: int):
-    """특정 페이지 이미지를 바이트로 반환한다."""
+    """Return the image of one page as bytes."""
     from fastapi.responses import Response as FastAPIResponse
 
     storage = _get_storage()
@@ -1245,15 +1245,15 @@ async def get_doc_page_image(doc_id: str, page_num: int):
     try:
         img_bytes = await storage.load(path)
     except FileNotFoundError:
-        raise HTTPException(status_code=404, detail=f"페이지 {page_num} 이미지 없음")
+        raise HTTPException(status_code=404, detail=f"No image for page {page_num}")
     except Exception as e:
-        raise HTTPException(status_code=503, detail=f"Storage 오류: {e}")
+        raise HTTPException(status_code=503, detail=f"Storage error: {e}")
 
     return FastAPIResponse(content=img_bytes, media_type="image/png")
 
 
 # ---------------------------------------------------------------------------
-# 중복 감지 엔드포인트
+# Duplicate detection endpoints
 # ---------------------------------------------------------------------------
 
 async def check_duplicate(
@@ -1262,12 +1262,12 @@ async def check_duplicate(
     session: AsyncSession,
 ) -> dict:
     """
-    SHA256 hash + filename 기반 중복 케이스 판별.
+    Determine the duplicate case from SHA256 hash + filename.
 
-    반환:
+    Returns:
       { "status": "identical" | "modified" | "new", "existing_doc": {...} | None }
     """
-    # 1차: 동일 hash 조회
+    # 1st: look up the same hash
     result = await session.execute(
         text("""
             SELECT doc_id, original_filename, upload_status, created_at
@@ -1291,7 +1291,7 @@ async def check_duplicate(
             },
         }
 
-    # 2차: 동일 파일명 조회 (hash 다름 → 수정본)
+    # 2nd: look up the same file name (different hash → revised version)
     result2 = await session.execute(
         text("""
             SELECT doc_id, original_filename, upload_status, created_at
@@ -1324,7 +1324,7 @@ async def check_duplicate_endpoint(
     original_filename: str = Form(...),
     current_user: dict = Depends(get_current_kms_user),
 ) -> CheckDuplicateResponse:
-    """업로드 전 SHA256 해시 기반 중복 여부를 확인한다."""
+    """Check for duplicates by SHA256 hash before upload."""
     session_factory = _get_session_factory()
     async with session_factory() as session:
         result = await check_duplicate(file_hash, original_filename, session)
@@ -1347,7 +1347,7 @@ async def replace_document(
     visibility: str = Form(default="all"),
     current_user: dict = Depends(get_current_kms_user),
 ) -> ReplaceDocumentResponse:
-    """기존 문서를 새 버전으로 교체한다. Graph Sync Agent로 이전 버전을 정리 후 새 파이프라인을 실행한다."""
+    """Replace an existing document with a new version. The Graph Sync Agent cleans up the previous version, then a new pipeline runs."""
     from app.pipeline.graph_sync import sync_old_document_version
 
     filename = file.filename or "unknown"
@@ -1356,20 +1356,20 @@ async def replace_document(
     if ext not in SUPPORTED_EXTENSIONS:
         raise HTTPException(
             status_code=422,
-            detail=f"지원하지 않는 파일 형식: .{ext}",
+            detail=f"Unsupported file type: .{ext}",
         )
 
     content = await file.read()
     if len(content) > MAX_UPLOAD_BYTES:
         raise HTTPException(
             status_code=413,
-            detail=f"파일 크기 초과: {len(content) // (1024 * 1024)}MB",
+            detail=f"File too large: {len(content) // (1024 * 1024)}MB",
         )
 
     new_doc_id = str(uuid4())
     session_factory = _get_session_factory()
 
-    # 이전 버전 정리 (PG + Neo4j + GCS)
+    # Clean up the previous version (PG + Neo4j + GCS)
     async with session_factory() as session:
         await sync_old_document_version(
             old_doc_id=old_doc_id,
@@ -1378,7 +1378,7 @@ async def replace_document(
             delete_neo4j=True,
         )
 
-    # 새 문서 초기 레코드 삽입
+    # Insert the initial record for the new document
     try:
         async with session_factory() as session:
             await session.execute(
@@ -1400,7 +1400,7 @@ async def replace_document(
             )
             await session.commit()
     except (ConnectionRefusedError, OSError) as e:
-        raise HTTPException(status_code=503, detail=f"DB 연결 실패: {e}")
+        raise HTTPException(status_code=503, detail=f"DB connection failed: {e}")
 
     with tempfile.NamedTemporaryFile(
         delete=False, suffix=f".{ext}", prefix=f"kms_{new_doc_id}_"

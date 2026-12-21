@@ -3,24 +3,24 @@ import { describe, it, expect } from "vitest";
 import { GraphLogConsole } from "@/components/GraphLogConsole";
 
 describe("GraphLogConsole", () => {
-  it("연결됨 상태에서 초록 pulse 인디케이터 표시", () => {
+  it("shows a green pulse indicator when connected", () => {
     // Arrange / Act
     render(<GraphLogConsole logs={[]} isConnected={true} />);
     // Assert
     expect(document.querySelector(".animate-pulse.bg-green-400")).toBeInTheDocument();
-    expect(screen.queryByText("연결 끊김")).not.toBeInTheDocument();
+    expect(screen.queryByText("Disconnected")).not.toBeInTheDocument();
   });
 
-  it("연결 끊김 상태에서 오류 메시지 표시", () => {
+  it("shows an error message when disconnected", () => {
     // Arrange / Act
     render(<GraphLogConsole logs={[]} isConnected={false} />);
     // Assert
-    expect(screen.getByText("연결 끊김")).toBeInTheDocument();
+    expect(screen.getByText("Disconnected")).toBeInTheDocument();
   });
 
-  it("logs 배열의 각 항목을 줄 단위로 렌더링", () => {
+  it("renders each item of the logs array on its own line", () => {
     // Arrange
-    const logs = ["[2026-06-13] [Crawler] 크롤링 시작", "[2026-06-13] [Extractor] 추출 완료"];
+    const logs = ["[2026-06-13] [Crawler] Crawling started", "[2026-06-13] [Extractor] Extraction done"];
     // Act
     render(<GraphLogConsole logs={logs} isConnected={true} />);
     // Assert
@@ -28,7 +28,7 @@ describe("GraphLogConsole", () => {
     expect(screen.getByText(logs[1])).toBeInTheDocument();
   });
 
-  it("빈 logs일 때 오류 없이 렌더링", () => {
+  it("renders without errors when logs is empty", () => {
     // Arrange / Act
     render(<GraphLogConsole logs={[]} isConnected={false} />);
     // Assert

@@ -1,4 +1,4 @@
-"""decision.py 단위 테스트 — 분석 라우팅 판단."""
+"""decision.py unit tests — analysis routing decisions."""
 
 from app.decision import decide
 
@@ -55,7 +55,7 @@ def test_docs_only_is_skip():
 
 
 def test_dependency_only_is_skip_with_security_signal():
-    # 의존성 파일만 변경 → 스캔할 소스가 없어 skip이지만 보안 신호는 기록된다.
+    # Only dependency files changed → skip because there is no source to scan, but the security signal is recorded.
     d = decide(DEP_ONLY_DIFF)
     assert d.skip is True
     assert d.security_signal is True

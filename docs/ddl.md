@@ -1,17 +1,17 @@
 -- =============================================================================
--- [조직 지식 관리 + 개발자 온보딩 멀티 에이전트 플랫폼] 통합 DDL
--- 대상: PostgreSQL 15+ / pgvector 0.5+
+-- [Organizational Knowledge Management + Developer Onboarding Multi-Agent Platform] Combined DDL
+-- Target: PostgreSQL 15+ / pgvector 0.5+
 -- =============================================================================
 
 -- -----------------------------------------------------------------------------
 -- 0. Extensions
 -- -----------------------------------------------------------------------------
-CREATE EXTENSION IF NOT EXISTS "uuid-ossp";  -- gen_random_uuid() 생성용
-CREATE EXTENSION IF NOT EXISTS vector;        -- pgVector 임베딩 검색용
+CREATE EXTENSION IF NOT EXISTS "uuid-ossp";  -- for gen_random_uuid()
+CREATE EXTENSION IF NOT EXISTS vector;        -- for pgVector embedding search
 
 
 -- =============================================================================
--- 1. users — 통합 사용자(신입/시니어) 프로파일 (기존 developers 병합)
+-- 1. users — unified user (new hire/senior) profiles (merges the former developers table)
 -- =============================================================================
 CREATE TABLE users (
     user_id              UUID         PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -34,28 +34,28 @@ CREATE TABLE users (
     updated_at           TIMESTAMPTZ  NOT NULL DEFAULT now()
 );
 
-COMMENT ON TABLE users IS '시스템에 등록된 전체 사용자(신입사원, 시니어) 통합 프로파일 및 진단 결과.';
-COMMENT ON COLUMN users.user_id              IS '사용자 고유 식별자 (PK)';
-COMMENT ON COLUMN users.github_id            IS 'GitHub 사용자명. Webhook 수신 시 식별자';
-COMMENT ON COLUMN users.name                 IS '표시 이름';
-COMMENT ON COLUMN users.email                IS '이메일 — 로그인 및 Slack 알림 발송 기준';
-COMMENT ON COLUMN users.github_url           IS 'GitHub 레포 URL — 에이전트 진단 대상';
-COMMENT ON COLUMN users.role                 IS '직무 (backend, frontend 등)';
-COMMENT ON COLUMN users.team                 IS '소속 팀명 (팀 이동 감지용)';
-COMMENT ON COLUMN users.skill_level          IS '진단/지정된 숙련도 (beginner~senior)';
-COMMENT ON COLUMN users.career_years         IS '총 경력 연수';
-COMMENT ON COLUMN users.tech_stack           IS '보유 기술스택 (JSON 배열)';
-COMMENT ON COLUMN users.diagnosis_source     IS '진단 근거 (github, form 등)';
-COMMENT ON COLUMN users.diagnosis_confidence IS '진단 신뢰도 (0.0~1.0)';
-COMMENT ON COLUMN users.current_week         IS '현재 진행 중인 온보딩 주차';
-COMMENT ON COLUMN users.joined_at            IS '입사 및 시스템 등록 일시';
+COMMENT ON TABLE users IS 'Unified profiles and diagnosis results of all users (new hires, seniors) registered in the system.';
+COMMENT ON COLUMN users.user_id              IS 'Unique user identifier (PK)';
+COMMENT ON COLUMN users.github_id            IS 'GitHub username. Identifier when receiving webhooks';
+COMMENT ON COLUMN users.name                 IS 'Display name';
+COMMENT ON COLUMN users.email                IS 'Email — used for login and Slack notifications';
+COMMENT ON COLUMN users.github_url           IS 'GitHub repo URL — what the agent diagnoses';
+COMMENT ON COLUMN users.role                 IS 'Job role (backend, frontend, etc.)';
+COMMENT ON COLUMN users.team                 IS 'Team name (for detecting team changes)';
+COMMENT ON COLUMN users.skill_level          IS 'Diagnosed/assigned skill level (beginner~senior)';
+COMMENT ON COLUMN users.career_years         IS 'Total years of experience';
+COMMENT ON COLUMN users.tech_stack           IS 'Known tech stack (JSON array)';
+COMMENT ON COLUMN users.diagnosis_source     IS 'Basis of the diagnosis (github, form, etc.)';
+COMMENT ON COLUMN users.diagnosis_confidence IS 'Diagnosis confidence (0.0~1.0)';
+COMMENT ON COLUMN users.current_week         IS 'Current onboarding week';
+COMMENT ON COLUMN users.joined_at            IS 'Date and time of joining and system registration';
 
 CREATE INDEX idx_users_skill_level ON users (skill_level);
 CREATE INDEX idx_users_team        ON users (team);
 
 
 -- =============================================================================
--- 2. user_skills — 추출된 보유 스킬
+-- 2. user_skills — extracted skills
 -- =============================================================================
 CREATE TABLE user_skills (
     id             UUID         PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -70,13 +70,13 @@ CREATE TABLE user_skills (
     created_at     TIMESTAMPTZ  NOT NULL DEFAULT now()
 );
 
-COMMENT ON TABLE user_skills IS '코드 분석 또는 입사 폼으로 추출한 사용자 보유 스킬 목록.';
-COMMENT ON COLUMN user_skills.user_id IS 'users 테이블 참조 FK';
+COMMENT ON TABLE user_skills IS 'List of user skills extracted from code analysis or the onboarding form.';
+COMMENT ON COLUMN user_skills.user_id IS 'FK referencing the users table';
 CREATE INDEX idx_user_skills_user ON user_skills (user_id);
 
 
 -- =============================================================================
--- 3. documents — 원본 문서 메타데이터
+-- 3. documents — metadata of original documents
 -- =============================================================================
 CREATE TABLE documents (
     doc_id        UUID         PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -97,14 +97,14 @@ CREATE TABLE documents (
     created_at    TIMESTAMPTZ  NOT NULL DEFAULT NOW()
 );
 
-COMMENT ON TABLE documents IS '업로드/수집된 사내 원본 문서 메타데이터.';
-COMMENT ON COLUMN documents.doc_id IS '문서 공통 식별키 (chunks 등에서 참조)';
+COMMENT ON TABLE documents IS 'Metadata of uploaded/collected original internal documents.';
+COMMENT ON COLUMN documents.doc_id IS 'Common document key (referenced by chunks, etc.)';
 
 CREATE INDEX idx_documents_category ON documents (category);
 
 
 -- =============================================================================
--- 4. chunks — 청크 메타데이터
+-- 4. chunks — chunk metadata
 -- =============================================================================
 CREATE TABLE chunks (
     chunk_id        UUID         PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -121,29 +121,29 @@ CREATE TABLE chunks (
     created_at      TIMESTAMPTZ  NOT NULL DEFAULT NOW()
 );
 
-COMMENT ON TABLE chunks IS '문서를 검색용(parent)과 정밀매칭용(child)으로 분할한 청크 데이터.';
+COMMENT ON TABLE chunks IS 'Chunk data: documents split for search (parent) and precise matching (child).';
 CREATE INDEX idx_chunks_doc_id ON chunks (doc_id);
 
 
 -- =============================================================================
--- 5. chunk_embeddings — 임베딩 벡터 저장소
+-- 5. chunk_embeddings — embedding vector store
 -- =============================================================================
 CREATE TABLE chunk_embeddings (
     chunk_id   UUID         PRIMARY KEY REFERENCES chunks (chunk_id) ON DELETE CASCADE,
-    embedding  vector(2000),  -- 🌟 팀 결정: GCP 제약으로 2000 차원 통일
+    embedding  vector(2000),  -- 🌟 team decision: 2000 dimensions everywhere because of a GCP limit
     model_name VARCHAR(100) NOT NULL,
     content    TEXT         NOT NULL,
     metadata   JSONB        NOT NULL DEFAULT '{}',
     created_at TIMESTAMPTZ  NOT NULL DEFAULT NOW()
 );
 
-COMMENT ON TABLE chunk_embeddings IS 'pgVector를 활용한 임베딩 저장소 (차원: 2000).';
+COMMENT ON TABLE chunk_embeddings IS 'Embedding store using pgVector (dimension: 2000).';
 CREATE INDEX idx_chunk_embeddings_hnsw ON chunk_embeddings USING hnsw (embedding vector_cosine_ops);
 CREATE INDEX idx_chunk_embeddings_metadata ON chunk_embeddings USING gin (metadata);
 
 
 -- =============================================================================
--- 6. kms_documents — 정제/승인된 사내 지식 (KMS)
+-- 6. kms_documents — refined/approved internal knowledge (KMS)
 -- =============================================================================
 CREATE TABLE kms_documents (
     id              UUID         PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -155,17 +155,17 @@ CREATE TABLE kms_documents (
                     CHECK (status IN ('draft', 'approved', 'deprecated')),
     objection_rate  FLOAT        NOT NULL DEFAULT 0.0
                     CHECK (objection_rate BETWEEN 0.0 AND 1.0),
-    embedding       VECTOR(2000), -- 🌟 팀 결정 차원 통일
+    embedding       VECTOR(2000), -- 🌟 team decision: unified dimension
     last_updated_at TIMESTAMPTZ  NOT NULL DEFAULT now(),
     reviewed_at     TIMESTAMPTZ,
     reviewed_by     UUID         REFERENCES users (user_id) ON DELETE SET NULL
 );
 
-COMMENT ON TABLE kms_documents IS '시니어가 검토/승인한 사내 공식 지식 저장소 문서.';
+COMMENT ON TABLE kms_documents IS 'Documents in the official internal knowledge store, reviewed/approved by seniors.';
 
 
 -- =============================================================================
--- 7. topics — 커리큘럼 토픽 마스터
+-- 7. topics — curriculum topic master
 -- =============================================================================
 CREATE TABLE topics (
     id                  UUID          PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -181,11 +181,11 @@ CREATE TABLE topics (
     created_at          TIMESTAMPTZ   NOT NULL DEFAULT now()
 );
 
-COMMENT ON TABLE topics IS '커리큘럼을 구성하는 학습 토픽 마스터 데이터.';
+COMMENT ON TABLE topics IS 'Master data of the learning topics that make up a curriculum.';
 
 
 -- =============================================================================
--- 8. curriculums — 개인별 커리큘럼 헤더
+-- 8. curriculums — header of a personal curriculum
 -- =============================================================================
 CREATE TABLE curriculums (
     id           UUID         PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -201,11 +201,11 @@ CREATE TABLE curriculums (
     CONSTRAINT uq_curriculums_active UNIQUE (user_id, status)
 );
 
-COMMENT ON TABLE curriculums IS '개발자별 활성화된 온보딩 커리큘럼 헤더 (유저당 활성 1개 제한).';
+COMMENT ON TABLE curriculums IS 'Header of each developer''s active onboarding curriculum (max 1 active per user).';
 
 
 -- =============================================================================
--- 9. curriculum_weeks — 주차별 학습 이력
+-- 9. curriculum_weeks — learning history by week
 -- =============================================================================
 CREATE TABLE curriculum_weeks (
     id                   UUID         PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -226,11 +226,11 @@ CREATE TABLE curriculum_weeks (
     CONSTRAINT uq_curriculum_weeks UNIQUE (curriculum_id, week_number)
 );
 
-COMMENT ON TABLE curriculum_weeks IS '주차별 학습 구성과 진급 판정(커버리지, 이슈 카운트) 지표.';
+COMMENT ON TABLE curriculum_weeks IS 'Weekly learning plan and metrics for the promotion decision (coverage, issue counts).';
 
 
 -- =============================================================================
--- 10. learning_materials — 학습 자료
+-- 10. learning_materials — learning material
 -- =============================================================================
 CREATE TABLE learning_materials (
     id                UUID         PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -244,16 +244,16 @@ CREATE TABLE learning_materials (
     is_verified       BOOLEAN      NOT NULL DEFAULT false,
     is_active         BOOLEAN      NOT NULL DEFAULT true,
     objection_count   INT          NOT NULL DEFAULT 0,
-    embedding         VECTOR(2000), -- 🌟 팀 결정 차원 통일
+    embedding         VECTOR(2000), -- 🌟 team decision: unified dimension
     created_at        TIMESTAMPTZ  NOT NULL DEFAULT now(),
     updated_at        TIMESTAMPTZ  NOT NULL DEFAULT now()
 );
 
-COMMENT ON TABLE learning_materials IS '커리큘럼 주차에 배정된 학습 자료 매핑 및 본문.';
+COMMENT ON TABLE learning_materials IS 'Mapping and body of learning material assigned to curriculum weeks.';
 
 
 -- =============================================================================
--- 11. pull_requests — PR 메타정보
+-- 11. pull_requests — PR metadata
 -- =============================================================================
 CREATE TABLE pull_requests (
     id               UUID         PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -268,15 +268,15 @@ CREATE TABLE pull_requests (
     submitted_at     TIMESTAMPTZ  NOT NULL DEFAULT now()
 );
 
-COMMENT ON TABLE pull_requests IS 'GitHub Webhook 기반으로 수집되는 PR 요청 메타 정보.';
+COMMENT ON TABLE pull_requests IS 'Metadata of PR requests collected from GitHub webhooks.';
 
--- api-core Alembic 0005: webhook upsert 키 (GCP에 테이블만 있고 컬럼이 없을 때 ADD COLUMN)
+-- api-core Alembic 0005: webhook upsert key (ADD COLUMN when GCP has the table but not the column)
 -- ALTER TABLE pull_requests ADD COLUMN repository_full_name VARCHAR(255) NOT NULL;
 -- CREATE UNIQUE INDEX uq_pull_requests_repo_number ON pull_requests (repository_full_name, github_pr_number);
 
 
 -- =============================================================================
--- 12. scan_executions — PR 통합 분석 스캔 실행 기록
+-- 12. scan_executions — run records of the combined PR analysis scan
 -- =============================================================================
 CREATE TABLE scan_executions (
     id           BIGINT       GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -287,12 +287,12 @@ CREATE TABLE scan_executions (
     execution_ms INT
 );
 
-COMMENT ON TABLE scan_executions IS 'PR 코드를 4대 검증(정적분석, 보안, 테스트, 성능) 엔진이 스캔한 1회 실행 기록.';
+COMMENT ON TABLE scan_executions IS 'Record of one run in which the 4 verification engines (static analysis, security, tests, performance) scanned PR code.';
 CREATE INDEX idx_scan_executions_scanned_at ON scan_executions USING brin (scanned_at);
 
 
 -- =============================================================================
--- 13. scan_issues — 개별 검증 이슈 내역
+-- 13. scan_issues — individual verification issues
 -- =============================================================================
 CREATE TABLE scan_issues (
     id             BIGINT       GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -309,12 +309,12 @@ CREATE TABLE scan_issues (
     similar_issues JSONB        NOT NULL DEFAULT '[]'
 );
 
-COMMENT ON TABLE scan_issues IS '스캔 실행 1건에서 발견된 개별 에러 및 경고 항목 기록.';
+COMMENT ON TABLE scan_issues IS 'Individual errors and warnings found in one scan run.';
 CREATE INDEX idx_scan_issues_scan_id ON scan_issues (scan_id);
 
 
 -- =============================================================================
--- 14. pr_reviews — 에이전트 종합 판정 기록
+-- 14. pr_reviews — overall verdicts by the agent
 -- =============================================================================
 CREATE TABLE pr_reviews (
     review_id      UUID         PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -330,11 +330,11 @@ CREATE TABLE pr_reviews (
     reviewed_at    TIMESTAMPTZ  NOT NULL DEFAULT NOW()
 );
 
-COMMENT ON TABLE pr_reviews IS '에이전트가 여러 스캔 결과를 종합하여 최종 LGTM/Rework 등을 판정한 이력.';
+COMMENT ON TABLE pr_reviews IS 'History of final verdicts (LGTM/Rework, etc.) the agent made by combining several scan results.';
 
 
 -- =============================================================================
--- 15. mistake_patterns — 반복 실수 감지 레지스트리
+-- 15. mistake_patterns — registry for detecting repeated mistakes
 -- =============================================================================
 CREATE TABLE mistake_patterns (
     pattern_id   UUID         PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -347,12 +347,12 @@ CREATE TABLE mistake_patterns (
     resolved_at  TIMESTAMPTZ
 );
 
-COMMENT ON TABLE mistake_patterns IS '특정 유저가 지속적으로 틀리는 문제 패턴을 누적 추적하는 테이블.';
+COMMENT ON TABLE mistake_patterns IS 'Accumulates and tracks problem patterns a given user keeps getting wrong.';
 CREATE UNIQUE INDEX idx_mistake_patterns_user_pattern ON mistake_patterns (user_id, pattern_type);
 
 
 -- =============================================================================
--- 16. agent_traces — 에이전트 실행 로그(LangSmith 보조)
+-- 16. agent_traces — agent run log (supplements LangSmith)
 -- =============================================================================
 CREATE TABLE agent_traces (
     trace_id      TEXT         NOT NULL,
@@ -368,11 +368,11 @@ CREATE TABLE agent_traces (
     CONSTRAINT pk_agent_traces PRIMARY KEY (trace_id, task_id) DEFERRABLE INITIALLY DEFERRED
 );
 
-COMMENT ON TABLE agent_traces IS 'LangGraph 에이전트들의 개별 노드/워크플로우 실행 시작-종료 트레이스 로그.';
+COMMENT ON TABLE agent_traces IS 'Start-to-end trace log of individual node/workflow runs of the LangGraph agents.';
 
 
 -- =============================================================================
--- 17. objections — 학습 자료 이의 제기
+-- 17. objections — objections to learning material
 -- =============================================================================
 CREATE TABLE objections (
     id                UUID         PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -386,11 +386,11 @@ CREATE TABLE objections (
     resolved_at       TIMESTAMPTZ
 );
 
-COMMENT ON TABLE objections IS '개발자가 학습 자료나 난이도에 대해 제기한 이의 기록.';
+COMMENT ON TABLE objections IS 'Objections raised by developers about learning material or difficulty.';
 
 
 -- =============================================================================
--- 18. senior_approvals — Human-in-the-Loop 개입 결재
+-- 18. senior_approvals — Human-in-the-Loop approvals
 -- =============================================================================
 CREATE TABLE senior_approvals (
     id            UUID         PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -406,11 +406,11 @@ CREATE TABLE senior_approvals (
     resolved_at   TIMESTAMPTZ
 );
 
-COMMENT ON TABLE senior_approvals IS '에이전트가 독자적으로 판정할 수 없는 중대 상황에 대해 시니어의 승인을 기록.';
+COMMENT ON TABLE senior_approvals IS 'Records senior approval for serious situations the agent cannot judge on its own.';
 
 
 -- =============================================================================
--- 19. slack_notifications — 알림 발송 큐
+-- 19. slack_notifications — notification queue
 -- =============================================================================
 CREATE TABLE slack_notifications (
     id           UUID         PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -423,11 +423,11 @@ CREATE TABLE slack_notifications (
     created_at   TIMESTAMPTZ  NOT NULL DEFAULT now()
 );
 
-COMMENT ON TABLE slack_notifications IS '비동기 큐잉을 위한 Slack 발송 대기 메시지 보관 테이블.';
+COMMENT ON TABLE slack_notifications IS 'Stores messages waiting to be sent to Slack, for asynchronous queuing.';
 
 
 -- =============================================================================
--- 20. 기본 트리거 및 View (예시로 updated_at 트리거 유지)
+-- 20. Basic triggers and views (updated_at trigger kept as an example)
 -- =============================================================================
 CREATE OR REPLACE FUNCTION fn_set_updated_at()
 RETURNS TRIGGER LANGUAGE plpgsql AS $$
@@ -437,9 +437,9 @@ BEGIN
 END;
 $$;
 
-COMMENT ON FUNCTION fn_set_updated_at IS 'UPDATE 발생 시 updated_at 컬럼을 현재 시간으로 동기화하는 트리거 함수';
+COMMENT ON FUNCTION fn_set_updated_at IS 'Trigger function that sets the updated_at column to the current time on UPDATE';
 
--- 트리거 적용 (대표 테이블)
+-- Apply the trigger (main tables)
 CREATE TRIGGER trg_users_updated_at
     BEFORE UPDATE ON users
     FOR EACH ROW EXECUTE FUNCTION fn_set_updated_at();
@@ -450,9 +450,9 @@ CREATE TRIGGER trg_learning_materials_updated_at
 
 
 -- =============================================================================
--- 부록 A. teams / team_members (운영 DB additive — api-core Alembic 0004)
+-- Appendix A. teams / team_members (additive in the production DB — api-core Alembic 0004)
 -- =============================================================================
--- 기존 users.team(팀명 문자열)과 동기화. 팀 역할은 team_role (users.role 직무와 분리).
+-- Synced with the existing users.team (team name string). The team role is team_role (separate from the job role in users.role).
 
 CREATE TABLE IF NOT EXISTS teams (
     team_id               UUID         PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -477,7 +477,7 @@ CREATE INDEX IF NOT EXISTS idx_team_members_user ON team_members (user_id);
 
 
 -- =============================================================================
--- 부록 B. team_invitations (운영 DB additive — api-core Alembic 0006)
+-- Appendix B. team_invitations (additive in the production DB — api-core Alembic 0006)
 -- =============================================================================
 
 CREATE TABLE IF NOT EXISTS team_invitations (

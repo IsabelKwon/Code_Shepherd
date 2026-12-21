@@ -1,4 +1,4 @@
-"""tests/test_neo4j_repo.py — Neo4jConceptRepo.get_topology 테스트."""
+"""tests/test_neo4j_repo.py — Neo4jConceptRepo.get_topology tests."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from app.domain.models import CodeExampleSchema, ConceptExtractionSchema, Mechan
 
 
 class _AsyncResult:
-    """neo4j AsyncResult의 `async for record in result` 동작을 모사."""
+    """Imitates `async for record in result` of the neo4j AsyncResult."""
 
     def __init__(self, records: list[dict]) -> None:
         self._records = records
@@ -179,7 +179,7 @@ class TestGetTopology:
 
 
 def _make_merge_driver() -> tuple[MagicMock, AsyncMock]:
-    """merge_concept() 트랜잭션 흐름을 모사하는 driver/session/tx 모킹."""
+    """Driver/session/tx mocks that imitate the merge_concept() transaction flow."""
     concept_result = AsyncMock()
     concept_result.single = AsyncMock(return_value={"name": "XSS"})
 
@@ -210,7 +210,7 @@ def _concept(mechanism: list[MechanismSchema]) -> ConceptExtractionSchema:
 
 
 class TestMergeConcept:
-    """merge_concept()/_merge_code_example() — 그래프 멱등성 + CodeExample 다형성."""
+    """merge_concept()/_merge_code_example() — graph idempotency + CodeExample polymorphism."""
 
     async def test_commits_transaction_and_returns_concept_name(self):
         # Arrange
@@ -236,14 +236,14 @@ class TestMergeConcept:
         # Act / Assert
         try:
             await repo.merge_concept(concept)
-            assert False, "RuntimeError가 발생해야 함"
+            assert False, "RuntimeError must be raised"
         except RuntimeError:
             pass
         tx.rollback.assert_awaited_once()
         tx.commit.assert_not_called()
 
     async def test_same_lang_framework_combo_reuses_unq_id_idempotently(self):
-        """동일 (lang, lang_version, framework, framework_version) 조합 재추출 → 동일 unq_id로 MERGE (멱등성)."""
+        """Re-extracting the same (lang, lang_version, framework, framework_version) combination → MERGE with the same unq_id (idempotency)."""
         # Arrange
         driver, tx = _make_merge_driver()
         repo = Neo4jConceptRepo(driver, "neo4j")
@@ -261,11 +261,11 @@ class TestMergeConcept:
             ]
         )
 
-        # Act — 동일 데이터로 두 번 merge (재추출 시나리오)
+        # Act — merge twice with the same data (re-extraction scenario)
         await repo.merge_concept(concept)
         await repo.merge_concept(concept)
 
-        # Assert — CodeExample MERGE 호출은 항상 동일한 unq_id를 사용
+        # Assert — CodeExample MERGE calls always use the same unq_id
         code_example_calls = [
             call for call in tx.run.await_args_list if call.kwargs.get("unq_id")
         ]
@@ -278,7 +278,7 @@ class TestMergeConcept:
             assert "ON MATCH SET" in call.args[0]
 
     async def test_different_lang_framework_combo_appends_new_code_example_node(self):
-        """언어/프레임워크 조합이 다르면 동일 Mechanism 아래 새로운 CodeExample 노드를 Append."""
+        """A different language/framework combination appends a new CodeExample node under the same Mechanism."""
         # Arrange
         driver, tx = _make_merge_driver()
         repo = Neo4jConceptRepo(driver, "neo4j")
@@ -310,7 +310,7 @@ class TestMergeConcept:
         # Act
         await repo.merge_concept(concept)
 
-        # Assert — 동일 Mechanism 아래 서로 다른 unq_id를 가진 두 CodeExample MERGE 호출
+        # Assert — two CodeExample MERGE calls with different unq_ids under the same Mechanism
         code_example_calls = [
             call for call in tx.run.await_args_list if call.kwargs.get("unq_id")
         ]
@@ -323,7 +323,7 @@ class TestMergeConcept:
             assert call.kwargs["mechanism_name"] == "output_encoding"
 
     async def test_code_example_on_match_refreshes_code_and_description(self):
-        """동일 조합 재추출 시 ON MATCH로 code/description을 최신 내용으로 보강(Update)."""
+        """Re-extracting the same combination updates code/description to the latest content with ON MATCH."""
         # Arrange
         driver, tx = _make_merge_driver()
         repo = Neo4jConceptRepo(driver, "neo4j")

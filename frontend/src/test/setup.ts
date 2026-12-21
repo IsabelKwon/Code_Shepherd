@@ -1,7 +1,7 @@
 import "@testing-library/jest-dom";
 import { afterAll, afterEach, beforeAll } from "vitest";
 
-// jsdom에서 File/Blob.arrayBuffer() 미지원 — Web Crypto 테스트용 폴리필
+// jsdom does not support File/Blob.arrayBuffer() — polyfill for the Web Crypto tests
 if (typeof Blob.prototype.arrayBuffer === "undefined") {
   Blob.prototype.arrayBuffer = function (): Promise<ArrayBuffer> {
     return new Promise((resolve, reject) => {
@@ -13,7 +13,7 @@ if (typeof Blob.prototype.arrayBuffer === "undefined") {
   };
 }
 
-// crypto.subtle 미지원 환경 → Node 내장 crypto로 폴리필
+// Environments without crypto.subtle → polyfill with Node's built-in crypto
 if (typeof globalThis.crypto === "undefined" || typeof globalThis.crypto.subtle === "undefined") {
   const { webcrypto } = await import("crypto");
   Object.defineProperty(globalThis, "crypto", { value: webcrypto, writable: false });
@@ -23,9 +23,9 @@ import { server } from "./msw/server";
 // jsdom does not implement scrollIntoView
 window.HTMLElement.prototype.scrollIntoView = () => {};
 
-// Node 25+ 는 실험적 전역 localStorage 스텁(clear() 없음)을 노출해 jsdom 의 것을 가린다.
-// → 테스트가 localStorage.clear is not a function 으로 깨진다.
-// jsdom 호환 in-memory Storage 를 강제 주입한다(구버전 Node 에서도 안전한 no-op 수준).
+// Node 25+ exposes an experimental global localStorage stub (without clear()) that hides the jsdom one.
+// → tests break with "localStorage.clear is not a function".
+// Force-inject a jsdom-compatible in-memory Storage (effectively a safe no-op on older Node versions).
 class MemoryStorage implements Storage {
   private store = new Map<string, string>();
   get length(): number {

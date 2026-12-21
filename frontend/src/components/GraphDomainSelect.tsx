@@ -6,7 +6,7 @@ interface GraphDomainSelectProps {
 }
 
 const OPTIONS: { value: Domain | "all"; label: string }[] = [
-  { value: "all",         label: "전체" },
+  { value: "all",         label: "All" },
   { value: "security",    label: "security" },
   { value: "performance", label: "performance" },
   { value: "both",        label: "both" },
@@ -17,7 +17,7 @@ export function GraphDomainSelect({ value, onChange }: GraphDomainSelectProps) {
     <select
       value={value}
       onChange={(e) => onChange(e.target.value as Domain | "all")}
-      aria-label="도메인 선택"
+      aria-label="Select domain"
       className="w-full rounded-lg border border-gray-300 px-2 py-1.5 text-sm
                  focus:outline-none focus:ring-2 focus:ring-blue-500"
     >

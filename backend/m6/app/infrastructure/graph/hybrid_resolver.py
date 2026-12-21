@@ -1,4 +1,4 @@
-"""하이브리드 3-Factor 유사도 Resolver — JaroWinkler + Cosine 벡터."""
+"""Hybrid 3-Factor similarity Resolver — JaroWinkler + cosine vectors."""
 
 from __future__ import annotations
 
@@ -39,7 +39,7 @@ class ResolveResult:
 
 
 class HybridResolver:
-    """3-Factor 유사도 기반 그래프 MERGE/RELATED_TO/NEW 결정기."""
+    """Decides graph MERGE/RELATED_TO/NEW based on 3-Factor similarity."""
 
     def __init__(self, dsn: Optional[str] = None) -> None:
         self._dsn = dsn or pg_dsn()
@@ -51,7 +51,7 @@ class HybridResolver:
         name_vector: list[float],
         desc_vector: Optional[list[float]],
     ) -> ResolveResult:
-        """PG concepts 테이블과 비교하여 최고 점수 결정."""
+        """Compares with the PG concepts table and decides by the highest score."""
         conn = await asyncpg.connect(self._dsn)
         try:
             candidates = await conn.fetch(
@@ -80,7 +80,7 @@ class HybridResolver:
             existing_name: str = row["concept_name"]
             existing_aliases: list[str] = list(row["aliases"] or [])
 
-            # [트랙 A - 1단계] 1:1 텍스트 완전 매칭 (정규화 후 비교)
+            # [Track A - step 1] exact 1:1 text match (compared after normalization)
             if _normalize_name(name) == _normalize_name(existing_name):
                 return ResolveResult(
                     action=ResolveAction.MERGE,
@@ -91,7 +91,7 @@ class HybridResolver:
                     score_desc_vector=1.0,
                 )
 
-            # [트랙 A - 2단계] 별칭 리스트 추적 (양방향 정규화 교집합)
+            # [Track A - step 2] alias list lookup (intersection after normalizing both sides)
             existing_names = _normalize_name_set([existing_name] + existing_aliases)
             if incoming_names & existing_names:
                 return ResolveResult(
@@ -121,12 +121,12 @@ class HybridResolver:
 
             score = jw * 0.4 + cos_name * 0.3 + cos_desc * 0.3
 
-            # [트랙 B] 완전 매칭 실패 + name_vector/desc_vector 유사도 모두 >= 0.8 → MERGE 확정
+            # [Track B] no exact match + name_vector/desc_vector similarity both >= 0.8 → MERGE confirmed
             if cos_name >= NAME_VECTOR_THRESHOLD and cos_desc >= DESC_VECTOR_THRESHOLD:
                 action = ResolveAction.MERGE
                 score = max(score, MERGE_THRESHOLD)
             else:
-                # 트랙 A/B 미충족 시 MERGE로 격상되지 않음 (RELATED_TO/NEW만 가능)
+                # If neither track A nor B is met, it is never raised to MERGE (only RELATED_TO/NEW are possible)
                 action = ResolveAction.RELATED_TO if score >= RELATED_THRESHOLD else ResolveAction.NEW
 
             if _candidate_rank(action, score) > _candidate_rank(best.action, best.score):
@@ -147,12 +147,12 @@ class HybridResolver:
         new_aliases: list[str],
         new_description_ko: Optional[str] = None,
     ) -> None:
-        """MERGE 확정 후 alias 풀 재임베딩 → PG name_vector UPDATE.
+        """After MERGE is confirmed, re-embeds the alias pool → UPDATEs PG name_vector.
 
-        new_description_ko가 주어지면 desc_vector도 함께 재인덱싱한다
-        (extract_advanced.md §4C 벡터 스토어 동기화).
+        If new_description_ko is given, desc_vector is re-indexed too
+        (extract_advanced.md §4C vector store synchronization).
 
-        Centroid Shifting: 재임베딩 실패 시 트랜잭션 롤백으로 PG/Neo4j alias 불일치 방지.
+        Centroid Shifting: if re-embedding fails, the transaction rolls back so PG/Neo4j aliases do not diverge.
         """
         conn = await asyncpg.connect(self._dsn)
         try:
@@ -167,14 +167,14 @@ class HybridResolver:
 
             name_vec = await _embed_async(corpus)
             if name_vec is None:
-                raise RuntimeError(f"Centroid Shifting 재임베딩 실패: {concept_name}")
+                raise RuntimeError(f"Centroid Shifting re-embedding failed: {concept_name}")
             name_vec_str = "[" + ",".join(f"{v:.6f}" for v in name_vec) + "]"
 
             desc_vec_str: Optional[str] = None
             if new_description_ko:
                 desc_vec = await _embed_async(new_description_ko)
                 if desc_vec is None:
-                    raise RuntimeError(f"desc_vector 재임베딩 실패: {concept_name}")
+                    raise RuntimeError(f"desc_vector re-embedding failed: {concept_name}")
                 desc_vec_str = "[" + ",".join(f"{v:.6f}" for v in desc_vec) + "]"
 
             async with conn.transaction():
@@ -208,23 +208,23 @@ class HybridResolver:
             await conn.close()
 
 
-# ── 유틸리티 ───────────────────────────────────────────────────────────────────
+# ── utilities ──────────────────────────────────────────────────────────────────
 
 _WHITESPACE_RE = re.compile(r"\s+")
 
 
 def _normalize_name(s: str) -> str:
-    """소문자 변환 + 모든 공백 제거 (1단계 완전 매칭용 정규화)."""
+    """Lowercases + removes all whitespace (normalization for the step 1 exact match)."""
     return _WHITESPACE_RE.sub("", s.lower())
 
 
 def _normalize_name_set(names: list[str]) -> set[str]:
-    """이름/별칭 목록을 정규화하여 집합으로 변환 (2단계 별칭 교집합 비교용)."""
+    """Normalizes a list of names/aliases into a set (for the step 2 alias intersection)."""
     return {_normalize_name(n) for n in names}
 
 
 def _candidate_rank(action: "ResolveAction", score: float) -> tuple[int, float]:
-    """후보 우선순위 — MERGE(Track B) > RELATED_TO > NEW, 동일 등급 내에서는 score로 비교."""
+    """Candidate priority — MERGE (Track B) > RELATED_TO > NEW; compared by score within the same level."""
     priority = {ResolveAction.MERGE: 2, ResolveAction.RELATED_TO: 1, ResolveAction.NEW: 0}
     return (priority[action], score)
 
@@ -235,7 +235,7 @@ def _jaro_winkler_max(
     existing_name: str,
     existing_aliases: list[str],
 ) -> float:
-    """JaroWinkler 최고점 — 대소문자 무시, alias 1:1 전수 비교."""
+    """Highest JaroWinkler score — case-insensitive, compares every alias 1:1."""
     pool_a = [name.lower().replace(" ", "")] + [a.lower().replace(" ", "") for a in aliases]
     pool_b = [existing_name.lower().replace(" ", "")] + [a.lower().replace(" ", "") for a in existing_aliases]
     best = 0.0
@@ -248,7 +248,7 @@ def _jaro_winkler_max(
 
 
 def _cosine(v1: list[float], v2: list[float]) -> float:
-    """L2 정규화 벡터 내적 기반 코사인 유사도."""
+    """Cosine similarity based on the dot product of L2-normalized vectors."""
     if not v1 or not v2 or len(v1) != len(v2):
         return 0.0
     dot = sum(a * b for a, b in zip(v1, v2))
@@ -260,7 +260,7 @@ def _cosine(v1: list[float], v2: list[float]) -> float:
 
 
 def _parse_pg_vector(text: Optional[str]) -> Optional[list[float]]:
-    """PG vector 텍스트 '[0.1,0.2,...]' → list[float]."""
+    """PG vector text '[0.1,0.2,...]' → list[float]."""
     if not text:
         return None
     try:
@@ -281,7 +281,7 @@ EMBEDDING_DIM = 1024
 
 
 def _mock_embed_vector(text: str) -> list[float]:
-    """USE_MOCK_LLM=true일 때 결정적 mock 벡터 반환."""
+    """Returns a deterministic mock vector when USE_MOCK_LLM=true."""
     seed = int(hashlib.sha256(text.encode("utf-8")).hexdigest(), 16) % (2**32)
     rng = random.Random(seed)
     vec = [rng.uniform(-1.0, 1.0) for _ in range(EMBEDDING_DIM)]
@@ -290,7 +290,7 @@ def _mock_embed_vector(text: str) -> list[float]:
 
 
 async def _embed_async(text: str) -> Optional[list[float]]:
-    """로컬 bge-m3로 임베딩. USE_MOCK_LLM=true이면 결정적 mock 벡터 반환."""
+    """Embeds with the local bge-m3. Returns a deterministic mock vector if USE_MOCK_LLM=true."""
     if not USE_REAL_LLM:
         return _mock_embed_vector(text)
     return get_client().embed(text)

@@ -1,12 +1,12 @@
-"""prepare/sandbox.py — Docker 격리 실행 래퍼.
+"""prepare/sandbox.py — Docker isolated execution wrapper.
 
-어제 발견한 함정 반영:
-  1. 컨테이너 종료 전 `rm -f /work/coverage.json` (root 권한 충돌 회피)
-  2. coverage JSON은 stdout 마커(@@@DEV3COVJSON@@@)로 회수 (호스트가 직접 기록)
-  3. `pytest` → `python -m pytest` 정규화 (cwd import)
-  4. 의존성 있으면 --network bridge + pip install, 없으면 --network none
+Reflects pitfalls found earlier:
+  1. `rm -f /work/coverage.json` before the container exits (avoids root permission conflicts)
+  2. Collect the coverage JSON through the stdout marker (@@@DEV3COVJSON@@@) (the host writes it directly)
+  3. Normalize `pytest` → `python -m pytest` (cwd import)
+  4. --network bridge + pip install if there are dependencies, --network none otherwise
 
-TECH_SPEC §9.2 참조.
+See TECH_SPEC §9.2.
 """
 from __future__ import annotations
 
@@ -30,13 +30,13 @@ def run_sandbox(
     image: str | None = None,
     timeout: int | None = None,
 ) -> dict[str, Any]:
-    """Docker 컨테이너 안에서 pytest를 실행하고 결과 dict를 반환한다.
+    """Runs pytest in a Docker container and returns a result dict.
 
-    반환값:
+    Returns:
         {
           "returncode": int,
           "stdout": str,
-          "coverage": dict | None,   # stdout 마커로 회수한 coverage JSON
+          "coverage": dict | None,   # coverage JSON collected through the stdout marker
         }
     """
     image = image or settings.SANDBOX_IMAGE
@@ -46,19 +46,19 @@ def run_sandbox(
     install_cmd = _detect_install_cmd(work_dir)
     has_deps = install_cmd is not None
 
-    # coverage JSON을 stdout 마커로 내보내는 sh -c 명령 조립
-    # 순서: (pip install &&)? rm -f /work/coverage.json && python -m pytest ... && coverage json -o /dev/stdout
+    # Build the sh -c command that emits the coverage JSON through a stdout marker
+    # Order: (pip install &&)? rm -f /work/coverage.json && python -m pytest ... && coverage json -o /dev/stdout
     parts: list[str] = []
     if install_cmd:
         parts.append(install_cmd)
-    # root가 쓴 coverage.json이 남아 있으면 호스트가 못 읽으므로 먼저 제거
+    # A leftover coverage.json written by root cannot be read by the host, so remove it first
     parts.append("rm -f /work/coverage.json")
     parts.append(normalized_cmd)
-    # coverage.json을 stdout 마커로 내보냄 (실패해도 계속)
+    # Emit coverage.json through a stdout marker (continue even on failure)
     parts.append(
         f"echo '{_COV_MARKER}' && coverage json -o /dev/stdout 2>/dev/null || true"
     )
-    # 컨테이너(root)가 마운트 폴더에 만든 모든 파일을 호스트가 지우고 덮어쓸 수 있게 권한 개방
+    # Open permissions so the host can delete and overwrite every file the container (root) created in the mounted folder
     parts.append("chmod -R 0777 /work 2>/dev/null || true")
     sh_cmd = " && ".join(parts)
 
@@ -79,10 +79,10 @@ def run_sandbox(
     stdout_str = result.stdout.decode(errors="replace")
     coverage_data = _extract_coverage(stdout_str)
 
-    # 호스트가 직접 coverage.json 기록 (컨테이너 root 권한 충돌 우회)
+    # The host writes coverage.json directly (works around the container's root permission conflict)
     if coverage_data is not None:
         cov_path = Path(work_dir) / "coverage.json"
-        # 컨테이너가 만든 기존 파일이 있으면 권한 충돌 → 먼저 제거 시도
+        # An existing file created by the container causes a permission conflict → try to remove it first
         if cov_path.exists():
             try:
                 import stat
@@ -93,7 +93,7 @@ def run_sandbox(
         try:
             cov_path.write_text(json.dumps(coverage_data), encoding="utf-8")
         except PermissionError:
-            # 그래도 못 쓰면 coverage_data는 메모리에 있으니 별도 경로에 기록
+            # If it still cannot be written, coverage_data is in memory, so write it to a separate path
             alt = Path(work_dir) / "_dev3_coverage.json"
             alt.write_text(json.dumps(coverage_data), encoding="utf-8")
             cov_path = alt
@@ -110,13 +110,13 @@ def run_sandbox(
 # ──────────────────────────────────────────────
 
 def _normalize_test_cmd(cmd: str) -> str:
-    """pytest → python -m pytest 정규화 + --cov-report=json 자동 보강."""
-    # 'pytest'로 시작하면 'python -m pytest'로 교체
+    """Normalizes pytest → python -m pytest + adds --cov-report=json automatically."""
+    # If it starts with 'pytest', replace it with 'python -m pytest'
     stripped = cmd.strip()
     if stripped.startswith("pytest") and not stripped.startswith("python"):
         cmd = "python -m pytest" + stripped[len("pytest"):]
 
-    # --cov-report=json 없으면 추가
+    # Add --cov-report=json if missing
     if "--cov-report=json" not in cmd:
         cmd = cmd.rstrip() + " --cov-report=json"
 
@@ -124,7 +124,7 @@ def _normalize_test_cmd(cmd: str) -> str:
 
 
 def _detect_install_cmd(work_dir: str) -> str | None:
-    """의존성 파일 유무에 따라 pip install 명령을 반환한다. 없으면 None."""
+    """Returns the pip install command depending on whether there is a dependency file. None otherwise."""
     base = Path(work_dir)
     if (base / "requirements.txt").exists():
         return "pip install -q -r requirements.txt"
@@ -138,14 +138,14 @@ def _detect_install_cmd(work_dir: str) -> str | None:
 
 
 def _extract_coverage(stdout: str) -> dict | None:
-    """stdout에서 @@@DEV3COVJSON@@@ 마커 뒤 JSON을 추출한다."""
+    """Extracts the JSON after the @@@DEV3COVJSON@@@ marker from stdout."""
     marker = _COV_MARKER
     if marker not in stdout:
         return None
     after = stdout.split(marker, 1)[1].strip()
     if not after:
         return None
-    # JSON 시작({) 이전의 불필요한 텍스트 제거
+    # Remove unneeded text before the start of the JSON ({)
     brace_idx = after.find("{")
     if brace_idx == -1:
         return None

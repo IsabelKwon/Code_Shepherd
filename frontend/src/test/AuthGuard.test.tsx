@@ -1,5 +1,5 @@
 /**
- * TDD: 인증 가드 — 미인증 시 로그인으로 리다이렉트.
+ * TDD: auth guard — redirects to login when unauthenticated.
  */
 
 import { render, screen } from "@testing-library/react";

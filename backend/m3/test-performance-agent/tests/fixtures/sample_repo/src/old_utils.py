@@ -1,6 +1,6 @@
-"""레거시 유틸 - 신입이 이번 PR에서 건드리지 않은 파일.
+"""Legacy utilities - a file the new hire did not touch in this PR.
 
-여기에도 N+1이 있지만, diff에 없으므로 교집합 필터가 걸러내야 한다(③ 검증용).
+There is an N+1 here too, but it is not in the diff, so the intersection filter must remove it (verifies ③).
 """
 
 

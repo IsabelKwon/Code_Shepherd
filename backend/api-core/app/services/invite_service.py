@@ -1,4 +1,4 @@
-"""팀 초대 — pending → accept/decline, 수락 시 team_members 생성."""
+"""Team invitations — pending → accept/decline, creates team_members on acceptance."""
 
 from __future__ import annotations
 

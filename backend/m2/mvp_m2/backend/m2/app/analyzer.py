@@ -1,13 +1,13 @@
-"""m2 정적 분석·보안 스캔 — PR diff 기반 도구 실행.
+"""m2 static analysis and security scan — runs tools on a PR diff.
 
-계약: shared.contracts.IssueItem / IssueSummary / M2AnalyzeResponse.
+Contract: shared.contracts.IssueItem / IssueSummary / M2AnalyzeResponse.
 
-m2 서비스는 오케스트레이터(m1)로부터 unified diff만 받는다(work_dir 없음).
-따라서 diff의 post-image(추가·문맥 라인)를 임시 파일로 복원한 뒤 도구를 실행한다.
+The m2 service receives only a unified diff from the orchestrator (m1) (no work_dir).
+So it restores the diff's post-image (added and context lines) to temporary files and then runs the tools.
 
-도구(pylint / radon / bandit / semgrep / eslint)가 설치돼 있지 않으면
-빈 결과로 graceful skip 한다(루트 GLOBAL_AGENT_RULE / sub2 CLAUDE.md §12 —
-도구 부재가 파이프라인을 막지 않는다).
+If a tool (pylint / radon / bandit / semgrep / eslint) is not installed,
+it is gracefully skipped with an empty result (root GLOBAL_AGENT_RULE / sub2 CLAUDE.md §12 —
+a missing tool must not block the pipeline).
 """
 
 from __future__ import annotations
@@ -27,7 +27,7 @@ from shared.contracts import IssueItem, IssueSummary
 
 Agent = Literal["static_analysis", "security_scan"]
 
-_TOOL_TIMEOUT = 30  # 초
+_TOOL_TIMEOUT = 30  # seconds
 _SUPPORTED_EXT = {".py", ".js", ".jsx", ".ts", ".tsx"}
 
 _LANG_BY_EXT = {
@@ -38,20 +38,20 @@ _LANG_BY_EXT = {
     ".tsx": "typescript",
 }
 
-# 도구 severity → 계약 severity 매핑 (dev2 도구 정의와 동일)
+# Tool severity → contract severity mapping (same as the dev2 tool definitions)
 _PYLINT_SEVERITY = {"E": "Critical", "F": "Critical", "W": "Major", "C": "Minor", "R": "Minor"}
 _BANDIT_SEVERITY = {"HIGH": "Critical", "MEDIUM": "Major", "LOW": "Minor"}
 _SEMGREP_SEVERITY = {"ERROR": "Critical", "WARNING": "Major", "INFO": "Minor"}
 _ESLINT_SEVERITY = {2: "Critical", 1: "Major", 0: "Minor"}
 
 
-# ── diff 파싱 ─────────────────────────────────────────────────────────────────
+# ── diff parsing ──────────────────────────────────────────────────────────────
 
 def _parse_diff(pr_diff: str) -> dict[str, str]:
-    """unified diff → {relpath: post-image 내용}.
+    """unified diff → {relpath: post-image content}.
 
-    post-image = 추가('+') 라인 + 문맥(' ') 라인. 삭제('-')는 제외한다.
-    삭제된 파일(`+++ /dev/null`)은 건너뛴다.
+    post-image = added ('+') lines + context (' ') lines. Deleted ('-') lines are excluded.
+    Deleted files (`+++ /dev/null`) are skipped.
     """
     files: dict[str, list[str]] = {}
     current: list[str] | None = None
@@ -74,13 +74,13 @@ def _parse_diff(pr_diff: str) -> dict[str, str]:
             current.append(line[1:])
         elif line.startswith(" "):
             current.append(line[1:])
-        # 삭제('-')·기타 메타 라인은 무시
+        # Ignore deleted ('-') and other metadata lines
 
     return {rel: "\n".join(lines) + "\n" for rel, lines in files.items() if lines}
 
 
 def _materialize(files: dict[str, str], root: str) -> list[str]:
-    """복원된 파일을 임시 디렉토리에 기록 → 기록된 상대경로 목록 반환."""
+    """Writes the restored files to a temporary directory → returns the list of written relative paths."""
     written: list[str] = []
     for rel, content in files.items():
         if Path(rel).suffix.lower() not in _SUPPORTED_EXT:
@@ -100,10 +100,10 @@ def _group_by_lang(paths: list[str]) -> dict[str, list[str]]:
     return groups
 
 
-# ── 도구 실행 ─────────────────────────────────────────────────────────────────
+# ── tool execution ────────────────────────────────────────────────────────────
 
 def _run(cmd: list[str], cwd: str) -> str | None:
-    """서브프로세스 실행 → stdout 반환. 도구 부재·타임아웃 시 None(graceful skip)."""
+    """Runs a subprocess → returns stdout. None if the tool is missing or times out (graceful skip)."""
     try:
         proc = subprocess.run(
             cmd, cwd=cwd, capture_output=True, text=True, timeout=_TOOL_TIMEOUT
@@ -126,7 +126,7 @@ def _relativize(path: str, root: str) -> str:
 
 
 def _resolve_semgrep() -> list[str] | None:
-    """실행 가능한 semgrep 커맨드. Windows 네이티브 등 미지원 환경은 None."""
+    """The runnable semgrep command. None in unsupported environments such as native Windows."""
     exe = shutil.which("semgrep")
     if exe:
         return [exe]
@@ -288,12 +288,12 @@ def _summarize(issues: list[IssueItem]) -> IssueSummary:
     return summary
 
 
-# ── 공개 진입점 ───────────────────────────────────────────────────────────────
+# ── public entry point ────────────────────────────────────────────────────────
 
 def analyze(pr_diff: str, agent: Agent) -> tuple[list[IssueItem], IssueSummary, int]:
-    """PR diff를 분석해 (이슈 목록, 요약, 실행시간 ms)를 반환한다.
+    """Analyzes a PR diff and returns (issue list, summary, execution time in ms).
 
-    diff가 비었거나 지원 파일이 없으면 빈 결과를 반환한다.
+    Returns an empty result if the diff is empty or has no supported files.
     """
     start = time.monotonic()
     files = _parse_diff(pr_diff or "")

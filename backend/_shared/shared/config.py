@@ -1,4 +1,4 @@
-"""pydantic-settings 기반 설정 로더 — 모든 서비스가 이 모듈을 통해 환경 변수 로드."""
+"""Settings loader based on pydantic-settings — every service loads environment variables through this module."""
 
 from functools import lru_cache
 
@@ -51,23 +51,23 @@ class Settings(BaseSettings):
     m4_url: str = Field(default="http://m4:8005")
     m5_url: str = Field(default="http://m5:8006")
 
-    # Neo4j (Module 5 — 로컬 compose 또는 Aura)
+    # Neo4j (Module 5 — local compose or Aura)
     neo4j_uri: str = Field(default="bolt://neo4j:7687")
     neo4j_user: str = Field(default="neo4j")
     neo4j_password: str = Field(default="codeshepherd")
 
-    # LangSmith (Harness 추적)
+    # LangSmith (Harness tracing)
     langchain_tracing_v2: bool = Field(default=False)
     langchain_api_key: str = Field(default="")
     langchain_project: str = Field(default="onboarding-platform")
 
-    # LLM — Gemini (팀 통일 모델)
+    # LLM — Gemini (team-wide standard model)
     google_api_key: str = Field(default="")
     gemini_model: str = Field(default="gemini-2.5-flash")
     use_mock_llm: bool = Field(default=True)
     openai_api_key: str = Field(default="")
 
-    # 임베딩 — Ollama bge-m3
+    # Embedding — Ollama bge-m3
     ollama_base_url: str = Field(default="http://localhost:11434")
     ollama_embedding_model: str = Field(default="bge-m3")
     ollama_vision_model: str = Field(default="gemma3")
@@ -79,10 +79,10 @@ class Settings(BaseSettings):
     gcs_bucket: str = Field(default="")
     gcs_project: str = Field(default="")
 
-    # 에이전트 실행
+    # Agent execution
     agent_timeout_seconds: int = Field(default=30)
 
-    # KMS 파이프라인 품질 임계값
+    # KMS pipeline quality thresholds
     markdown_quality_threshold: float = Field(default=0.8)
     gemini_fallback_image_ratio: float = Field(default=0.3)
     upstage_api_key: str = Field(default="")

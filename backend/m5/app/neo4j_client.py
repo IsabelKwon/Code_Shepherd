@@ -1,4 +1,4 @@
-"""Neo4j async 드라이버 래퍼 — m5 전용."""
+"""Neo4j async driver wrapper — m5 only."""
 
 import os
 

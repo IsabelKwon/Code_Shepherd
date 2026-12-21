@@ -1,4 +1,4 @@
-"""HITL 스테이징 검토 엔드포인트."""
+"""HITL staging review endpoints."""
 
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ _MERGE_PENDING_ACTIONS = {"MERGE", "RELATED_TO"}
 
 @router.get("/{session_id}")
 async def list_staging(session_id: str) -> dict[str, list[dict[str, Any]]]:
-    """세션의 DRAFT/APPROVED staging 개념 목록 - GraphNode 형태."""
+    """List of DRAFT/APPROVED staging concepts in a session - as GraphNodes."""
     conn = await asyncpg.connect(_PG_DSN)
     try:
         rows = await conn.fetch(
@@ -63,7 +63,7 @@ def _to_graph_node(row: Any) -> dict[str, Any]:
 
 @router.post("/{id}/approve", status_code=200)
 async def approve(id: str) -> dict[str, Any]:
-    """단일 항목(staging_id) DRAFT -> APPROVED 또는 세션(session_id) 전체 일괄 승인."""
+    """DRAFT -> APPROVED for a single item (staging_id), or bulk approval of a whole session (session_id)."""
     item_id = uuid.UUID(id)
     conn = await asyncpg.connect(_PG_DSN)
     try:
@@ -83,16 +83,16 @@ async def approve(id: str) -> dict[str, Any]:
 
 
 async def _approve_single(conn: Any, staging_id: str, item_id: uuid.UUID) -> dict[str, str]:
-    """단일 항목 DRAFT -> APPROVED (SELECT FOR UPDATE SKIP LOCKED - 이중 승인 방지)."""
+    """DRAFT -> APPROVED for a single item (SELECT FOR UPDATE SKIP LOCKED - prevents double approval)."""
     async with conn.transaction():
         row = await conn.fetchrow(
             "SELECT id, state FROM staging_concepts WHERE id = $1 FOR UPDATE SKIP LOCKED",
             item_id,
         )
         if row is None:
-            raise HTTPException(status_code=409, detail="이미 처리 중이거나 존재하지 않는 항목입니다")
+            raise HTTPException(status_code=409, detail="The item is already being processed or does not exist")
         if row["state"] != "DRAFT":
-            raise HTTPException(status_code=400, detail=f"현재 상태 '{row['state']}' - DRAFT만 승인 가능")
+            raise HTTPException(status_code=400, detail=f"Current state '{row['state']}' - only DRAFT can be approved")
         await conn.execute(
             "UPDATE staging_concepts SET state = 'APPROVED', reviewed_at = now() WHERE id = $1",
             item_id,
@@ -102,7 +102,7 @@ async def _approve_single(conn: Any, staging_id: str, item_id: uuid.UUID) -> dic
 
 @router.post("/{id}/reject", status_code=200)
 async def reject(id: str) -> dict[str, Any]:
-    """단일 항목(staging_id) DRAFT -> REJECTED 또는 세션(session_id) 전체 일괄 거부."""
+    """DRAFT -> REJECTED for a single item (staging_id), or bulk rejection of a whole session (session_id)."""
     item_id = uuid.UUID(id)
     conn = await asyncpg.connect(_PG_DSN)
     try:
@@ -114,7 +114,7 @@ async def reject(id: str) -> dict[str, Any]:
                 item_id,
             )
             if result == "UPDATE 0":
-                raise HTTPException(status_code=400, detail="DRAFT 상태가 아니거나 존재하지 않는 항목")
+                raise HTTPException(status_code=400, detail="The item is not in the DRAFT state or does not exist")
             return {"id": id, "state": "REJECTED"}
         rejected = await conn.fetchval(
             "WITH updated AS ("
@@ -134,14 +134,14 @@ async def reject(id: str) -> dict[str, Any]:
 
 @router.post("/{session_id}/commit", status_code=202)
 async def commit(session_id: str) -> dict[str, Any]:
-    """세션 APPROVED 항목 -> write_graph_task 트리거."""
+    """APPROVED items in the session -> triggers write_graph_task."""
     write_graph_task.apply_async(args=[session_id])
     return {"session_id": session_id, "status": "write_graph_triggered"}
 
 
 @router.get("/{session_id}/diff")
 async def diff(session_id: str) -> dict[str, int]:
-    """세션 staging 항목 상태별 집계 (DiffSummary)."""
+    """Counts the staging items of a session by state (DiffSummary)."""
     conn = await asyncpg.connect(_PG_DSN)
     try:
         rows = await conn.fetch(

@@ -36,7 +36,7 @@ function useKpiCounts(refreshKey: number): KpiCounts {
                          (partialRes.status === "fulfilled" ? partialRes.value.total  : 0);
       const failed     = (failedRes.status   === "fulfilled" ? failedRes.value.total   : 0) +
                          (rejectedRes.status === "fulfilled" ? rejectedRes.value.total : 0);
-      // 나머지(approved, reprocessing, pending 등)
+      // the rest (approved, reprocessing, pending etc.)
       const other      = Math.max(0, total - processing - hitl - stored - failed);
       setKpi({ total, processing, hitl, stored, other: failed + other, loading: false });
     });
@@ -70,14 +70,14 @@ const ACCEPTED_MIME = ACCEPTED_EXTENSIONS.join(",");
 const SESSION_KEY = "kms_upload_result";
 
 const STATUS_LABEL: Record<string, string> = {
-  processing:     "처리 중...",
-  stored:         "저장 완료",
-  stored_partial: "저장 완료 (Neo4j 부분 실패)",
-  hitl_pending:   "수동 검토 대기 중",
-  approved:       "검토 승인됨 — 재처리 준비 중",
-  reprocessing:   "재처리 중...",
-  rejected:       "거부됨",
-  failed:         "처리 실패",
+  processing:     "Processing...",
+  stored:         "Stored",
+  stored_partial: "Stored (Neo4j partially failed)",
+  hitl_pending:   "Waiting for manual review",
+  approved:       "Approved — preparing to reprocess",
+  reprocessing:   "Reprocessing...",
+  rejected:       "Rejected",
+  failed:         "Processing failed",
 };
 const STATUS_COLOR: Record<string, string> = {
   processing:     "#f59e0b",
@@ -159,7 +159,7 @@ export function DocumentUpload({ isVisible = true, onGoToStored }: { isVisible?:
     const timer = setTimeout(() => {
       getDocDetails(uploadResult.doc_id)
         .then((d) => { setDocDetails(d); })
-        .catch((e) => { setDetailsError(e instanceof Error ? e.message : "상세 조회 실패"); });
+        .catch((e) => { setDetailsError(e instanceof Error ? e.message : "Failed to load details"); });
     }, 300);
     return () => clearTimeout(timer);
   }, [isTerminal, uploadResult?.doc_id, docDetails]);
@@ -172,7 +172,7 @@ export function DocumentUpload({ isVisible = true, onGoToStored }: { isVisible?:
       setUploadResult(result);
       setKpiRefreshKey(k => k + 1);
     } catch (e) {
-      setUploadError(e instanceof Error ? e.message : "업로드 중 오류 발생");
+      setUploadError(e instanceof Error ? e.message : "Upload error");
     } finally {
       setUploading(false);
     }
@@ -186,7 +186,7 @@ export function DocumentUpload({ isVisible = true, onGoToStored }: { isVisible?:
       setUploadResult({ doc_id: result.new_doc_id, status: result.status, message: result.message, quality_score: null, hitl_required: false, chunk_count: 0 });
       setKpiRefreshKey(k => k + 1);
     } catch (e) {
-      setUploadError(e instanceof Error ? e.message : "교체 중 오류 발생");
+      setUploadError(e instanceof Error ? e.message : "Replace error");
     } finally {
       setUploading(false);
     }
@@ -195,7 +195,7 @@ export function DocumentUpload({ isVisible = true, onGoToStored }: { isVisible?:
   const handleFile = useCallback(async (file: File) => {
     const ext = "." + (file.name.split(".").pop()?.toLowerCase() ?? "");
     if (!ACCEPTED_EXTENSIONS.includes(ext)) {
-      setUploadError(`지원하지 않는 형식입니다. 지원: ${ACCEPTED_EXTENSIONS.join(", ")}`);
+      setUploadError(`Unsupported format. Supported: ${ACCEPTED_EXTENSIONS.join(", ")}`);
       return;
     }
     setUploadError(null);
@@ -208,7 +208,7 @@ export function DocumentUpload({ isVisible = true, onGoToStored }: { isVisible?:
     try {
       fileHash = await computeFileHash(file);
     } catch {
-      // hash 실패 시 체크 없이 업로드 진행
+      // If hashing fails, upload without the check
     }
 
     if (fileHash) {
@@ -224,7 +224,7 @@ export function DocumentUpload({ isVisible = true, onGoToStored }: { isVisible?:
           return;
         }
       } catch {
-        // 중복 체크 실패 시 업로드 계속 진행
+        // If the duplicate check fails, continue the upload
       }
     }
 
@@ -257,7 +257,7 @@ export function DocumentUpload({ isVisible = true, onGoToStored }: { isVisible?:
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-      {/* ── 중복 감지 모달 ─────────────────────────────────────────── */}
+      {/* ── Duplicate detection modal ─────────────────────────────────────────── */}
       {duplicateState && (
         duplicateState.type === "identical" ? (
           <DuplicateModal
@@ -293,11 +293,11 @@ export function DocumentUpload({ isVisible = true, onGoToStored }: { isVisible?:
 
       {/* ── KPI Row ─────────────────────────────────────────────────── */}
       <div style={{ display: "flex", gap: 12 }}>
-        <KpiCard label="전체 문서" value={kpi.total}      color="#6366f1" loading={kpi.loading} />
-        <KpiCard label="처리 중"   value={kpi.processing} color="#f59e0b" loading={kpi.loading} />
-        <KpiCard label="HITL 대기" value={kpi.hitl}       color="#3b82f6" loading={kpi.loading} />
-        <KpiCard label="적재 완료" value={kpi.stored}     color="#22c55e" loading={kpi.loading} />
-        <KpiCard label="실패/거부" value={kpi.other}      color="#ef4444" loading={kpi.loading} />
+        <KpiCard label="All documents" value={kpi.total}      color="#6366f1" loading={kpi.loading} />
+        <KpiCard label="Processing"   value={kpi.processing} color="#f59e0b" loading={kpi.loading} />
+        <KpiCard label="HITL pending" value={kpi.hitl}       color="#3b82f6" loading={kpi.loading} />
+        <KpiCard label="Stored" value={kpi.stored}     color="#22c55e" loading={kpi.loading} />
+        <KpiCard label="Failed/Rejected" value={kpi.other}      color="#ef4444" loading={kpi.loading} />
       </div>
 
       {/* ── Main two-column area ─────────────────────────────────────── */}
@@ -312,9 +312,9 @@ export function DocumentUpload({ isVisible = true, onGoToStored }: { isVisible?:
             boxShadow: "0 2px 12px rgba(0,0,0,0.07)",
             background: "#fff",
           }}>
-            <h2 style={{ margin: "0 0 2px", fontSize: 16, fontWeight: 700 }}>사내 문서 업로드</h2>
+            <h2 style={{ margin: "0 0 2px", fontSize: 16, fontWeight: 700 }}>Upload Internal Documents</h2>
             <p style={{ margin: "0 0 16px", fontSize: 13, color: "#6b7280" }}>
-              PDF · DOCX · PPTX · TXT · MD를 KMS 파이프라인으로 처리합니다.
+              Processes PDF · DOCX · PPTX · TXT · MD through the KMS pipeline.
             </p>
 
             <div
@@ -336,7 +336,7 @@ export function DocumentUpload({ isVisible = true, onGoToStored }: { isVisible?:
             >
               <span style={{ fontSize: 32 }}>📄</span>
               <p style={{ margin: "8px 0 4px", fontSize: 14, fontWeight: 500, color: "#374151" }}>
-                {uploading ? "업로드 중..." : "파일을 드래그하거나 클릭하여 선택"}
+                {uploading ? "Uploading..." : "Drag a file here or click to select"}
               </p>
               <p style={{ margin: 0, fontSize: 12, color: "#9ca3af" }}>
                 {ACCEPTED_EXTENSIONS.join(" · ")}
@@ -358,7 +358,7 @@ export function DocumentUpload({ isVisible = true, onGoToStored }: { isVisible?:
             )}
             {statusError && (
               <div style={{ marginTop: 12, padding: "8px 12px", borderRadius: 8, background: "#fff7ed", border: "1px solid #fdba74", color: "#9a3412", fontSize: 13 }}>
-                상태 조회 오류: {statusError}
+                Status check error: {statusError}
               </div>
             )}
           </div>
@@ -370,13 +370,13 @@ export function DocumentUpload({ isVisible = true, onGoToStored }: { isVisible?:
               border: "1px solid #e2e8f0", boxShadow: "0 1px 4px rgba(0,0,0,0.04)",
             }}>
               <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}>
-                <span style={{ fontSize: 11, color: "#64748b", minWidth: 48 }}>문서 ID</span>
+                <span style={{ fontSize: 11, color: "#64748b", minWidth: 48 }}>Document ID</span>
                 <code style={{ fontSize: 11, background: "#f1f5f9", padding: "2px 6px", borderRadius: 4, color: "#475569", wordBreak: "break-all", flex: 1 }}>
                   {uploadResult.doc_id}
                 </code>
               </div>
               <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: currentStatus === "processing" ? 10 : 0 }}>
-                <span style={{ fontSize: 11, color: "#64748b", minWidth: 48 }}>상태</span>
+                <span style={{ fontSize: 11, color: "#64748b", minWidth: 48 }}>Status</span>
                 <span style={{ fontSize: 12, fontWeight: 600, color: "#fff", background: statusColor, padding: "3px 10px", borderRadius: 20 }}>
                   {statusLabel ?? currentStatus}
                 </span>
@@ -390,14 +390,14 @@ export function DocumentUpload({ isVisible = true, onGoToStored }: { isVisible?:
 
               {isTerminal && (
                 <div style={{ marginTop: 10, fontSize: 13 }}>
-                  {currentStatus === "stored"         && <p style={{ color: "#166534",  margin: 0 }}>✅ DB에 저장 완료.</p>}
-                  {currentStatus === "stored_partial" && <p style={{ color: "#3f6212",  margin: 0 }}>✅ PostgreSQL/pgVector 완료 (Neo4j 연결 실패)</p>}
-                  {currentStatus === "hitl_pending"   && <p style={{ color: "#1e40af",  margin: 0 }}>🔵 HITL 검토 큐에서 승인 시 파이프라인이 재개됩니다.</p>}
-                  {currentStatus === "approved"       && <p style={{ color: "#6d28d9",  margin: 0 }}>✅ 검토 승인됨. 재처리 시작 중...</p>}
-                  {currentStatus === "reprocessing"   && <p style={{ color: "#92400e",  margin: 0 }}>🔄 재처리 중입니다.</p>}
-                  {currentStatus === "rejected"       && <p style={{ color: "#4b5563",  margin: 0 }}>⛔ 거부됨. 새 파일을 업로드하세요.</p>}
-                  {currentStatus === "failed"         && <p style={{ color: "#991b1b",  margin: 0 }}>❌ 처리 실패: {status?.error ?? "알 수 없는 오류"}</p>}
-                  {detailsError                       && <p style={{ color: "#92400e",  margin: "6px 0 0", fontSize: 12 }}>상세 조회 실패: {detailsError}</p>}
+                  {currentStatus === "stored"         && <p style={{ color: "#166534",  margin: 0 }}>✅ Saved to the database.</p>}
+                  {currentStatus === "stored_partial" && <p style={{ color: "#3f6212",  margin: 0 }}>✅ PostgreSQL/pgVector done (Neo4j connection failed)</p>}
+                  {currentStatus === "hitl_pending"   && <p style={{ color: "#1e40af",  margin: 0 }}>🔵 The pipeline resumes when approved in the HITL review queue.</p>}
+                  {currentStatus === "approved"       && <p style={{ color: "#6d28d9",  margin: 0 }}>✅ Approved. Starting to reprocess...</p>}
+                  {currentStatus === "reprocessing"   && <p style={{ color: "#92400e",  margin: 0 }}>🔄 Reprocessing.</p>}
+                  {currentStatus === "rejected"       && <p style={{ color: "#4b5563",  margin: 0 }}>⛔ Rejected. Upload a new file.</p>}
+                  {currentStatus === "failed"         && <p style={{ color: "#991b1b",  margin: 0 }}>❌ Processing failed: {status?.error ?? "Unknown error"}</p>}
+                  {detailsError                       && <p style={{ color: "#92400e",  margin: "6px 0 0", fontSize: 12 }}>Failed to load details: {detailsError}</p>}
 
                   {docDetails && docDetails.chunks.length > 0 && (
                     <button
@@ -409,7 +409,7 @@ export function DocumentUpload({ isVisible = true, onGoToStored }: { isVisible?:
                       }}
                       onClick={() => setShowChunks(v => !v)}
                     >
-                      {showChunks ? "▲ 청크 분석 닫기" : "▼ 청크 분석 보기"}
+                      {showChunks ? "▲ Hide chunk analysis" : "▼ Show chunk analysis"}
                     </button>
                   )}
                 </div>
@@ -427,20 +427,20 @@ export function DocumentUpload({ isVisible = true, onGoToStored }: { isVisible?:
               padding: "14px 16px", borderRadius: 12, background: "#fff",
               border: "1px solid #e2e8f0",
             }}>
-              <div style={{ fontSize: 13, fontWeight: 700, color: "#1e293b", marginBottom: 10 }}>문서 정보</div>
+              <div style={{ fontSize: 13, fontWeight: 700, color: "#1e293b", marginBottom: 10 }}>Document Info</div>
               <InfoRow label="Doc ID"   value={uploadResult.doc_id}                        mono />
               {traceId                && <InfoRow label="Trace ID"   value={traceId}        mono />}
-              {docDetails?.file_type  && <InfoRow label="형식"        value={docDetails.file_type.toUpperCase()} />}
-              {docDetails?.created_at && <InfoRow label="생성일"      value={new Date(docDetails.created_at).toLocaleString("ko-KR")} />}
+              {docDetails?.file_type  && <InfoRow label="Format"        value={docDetails.file_type.toUpperCase()} />}
+              {docDetails?.created_at && <InfoRow label="Created"      value={new Date(docDetails.created_at).toLocaleString("en-CA")} />}
               {uploadResult.chunk_count !== null && (
-                <InfoRow label="청크 수" value={String(uploadResult.chunk_count)} />
+                <InfoRow label="Chunks" value={String(uploadResult.chunk_count)} />
               )}
               {uploadResult.quality_score !== null && uploadResult.quality_score !== undefined && (
-                <InfoRow label="품질 점수" value={uploadResult.quality_score.toFixed(3)} />
+                <InfoRow label="Quality score" value={uploadResult.quality_score.toFixed(3)} />
               )}
               {uploadResult.hitl_required && currentStatus === "hitl_pending" && (
                 <div style={{ marginTop: 8, padding: "6px 10px", borderRadius: 6, background: "#eff6ff", border: "1px solid #bfdbfe", fontSize: 12, color: "#1e40af" }}>
-                  HITL 검토 큐로 이동됨 — HITL 검토 탭에서 승인하세요
+                  Moved to the HITL review queue — approve it in the HITL review tab
                 </div>
               )}
             </div>
@@ -449,7 +449,7 @@ export function DocumentUpload({ isVisible = true, onGoToStored }: { isVisible?:
               padding: "20px 16px", borderRadius: 12, background: "#fff",
               border: "1px dashed #e2e8f0", textAlign: "center", color: "#94a3b8", fontSize: 13,
             }}>
-              파일을 업로드하면 문서 정보가 여기 표시됩니다.
+              Document info appears here after you upload a file.
             </div>
           )}
 

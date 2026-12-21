@@ -1,7 +1,7 @@
-"""curriculum_plan에 completed_at 컬럼 추가 (POST /api/complete, D11)
+"""Add the completed_at column to curriculum_plan (POST /api/complete, D11)
 
-status='completed'(카드 생성 성공 여부)와는 별개로, 사용자가 카드를 실제로
-학습 완료한 시각을 기록하기 위한 컬럼.
+Separate from status='completed' (whether card generation succeeded), this column
+records when the user actually finished studying the card.
 
 Revision ID: 0002
 Revises: 0001

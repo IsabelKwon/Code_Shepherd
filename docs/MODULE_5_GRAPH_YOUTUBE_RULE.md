@@ -1,75 +1,75 @@
-# MODULE_5_GRAPH_YOUTUBE_RULE.md — 독립 GraphDB + YouTube 추천 모듈 규칙
+# MODULE_5_GRAPH_YOUTUBE_RULE.md — Rules for the Independent GraphDB + YouTube Recommendation Module
 
-**버전**: v1.0 | **작성일**: 2026-06-04  
-**이 모듈은 Module 0~4와 독립적으로 동작하나, 향후 KMS 연결을 위한 확장 포인트를 반드시 보존한다.**
+**Version**: v1.0 | **Date**: 2026-06-04  
+**This module runs independently of Modules 0~4, but must keep the extension points for a later KMS connection.**
 
 ---
 
-## 1. 모듈 개요
+## 1. Module Overview
 
 ```
-별도 웹 UI
-    │ 문서 업로드
+Separate web UI
+    │ document upload
     ▼
-Module 5 파이프라인
-    ├── 엔티티/관계 추출 (LLM)
-    ├── Neo4j Aura 저장
-    ├── 관계 그래프 시각화
-    └── YouTube 키워드 기반 추천
+Module 5 pipeline
+    ├── entity/relation extraction (LLM)
+    ├── save to Neo4j Aura
+    ├── relation graph visualization
+    └── keyword-based YouTube recommendations
 
-향후 연결 포인트:
+Later connection points:
     doc_id ──────► KMS documents.doc_id
-    file_hash ───► KMS 중복 문서 감지
-    (MVP 이후) chunk_id / embedding / pgVector 연결
+    file_hash ───► detects duplicate KMS documents
+    (after the MVP) chunk_id / embedding / pgVector connection
 ```
 
 ---
 
-## 2. 필수 저장 필드 (MVP 최소 요구사항)
+## 2. Required Fields to Store (MVP Minimum)
 
-모든 문서 처리 시 아래 필드를 반드시 저장한다. **하나라도 누락되면 저장 거부.**
+The fields below must be stored for every document processed. **If any is missing, saving is refused.**
 
 ```python
 class Module5Document(BaseModel):
-    """Neo4j 저장 전 필수 검증 모델."""
+    """Required validation model before saving to Neo4j."""
 
-    # ── KMS 연결 공통 키 (필수, MVP부터 저장) ──────────────
-    doc_id:            str          # UUID v4 — 반드시 생성, 절대 생략 금지
-    source_system:     str          # 항상 "graph_youtube" (고정값)
-    original_filename: str          # 업로드된 원본 파일명
-    file_hash:         str          # SHA-256 (권장, 미입력 시 "" 허용)
+    # ── common keys for the KMS connection (required, stored from the MVP on) ──
+    doc_id:            str          # UUID v4 — must be created, never omitted
+    source_system:     str          # always "graph_youtube" (fixed value)
+    original_filename: str          # name of the uploaded original file
+    file_hash:         str          # SHA-256 (recommended, "" allowed if not given)
 
-    # ── 추출 결과 (처리 후 저장) ──────────────────────────
-    entities:          list[dict]   # 추출된 엔티티 (빈 리스트 허용)
-    relations:         list[dict]   # 엔티티 간 관계 (빈 리스트 허용)
-    keywords:          list[str]    # 핵심 키워드
-    recommend_query:   list[str]    # YouTube 검색 쿼리
+    # ── extraction results (stored after processing) ──────
+    entities:          list[dict]   # extracted entities (empty list allowed)
+    relations:         list[dict]   # relations between entities (empty list allowed)
+    keywords:          list[str]    # key keywords
+    recommend_query:   list[str]    # YouTube search queries
 
-    # ── 상태 ──────────────────────────────────────────────
+    # ── state ─────────────────────────────────────────────
     created_at:        str          # ISO8601
     status:            str          # "stored | failed"
 ```
 
-### 2-1. doc_id 생성 규칙
+### 2-1. doc_id Creation Rule
 
 ```python
 from uuid import uuid4
 
-# ❌ 잘못된 패턴 — doc_id를 외부에서 받거나 생략
-doc_id = request.json.get("doc_id")  # 신뢰 불가
+# ❌ Wrong pattern — receiving doc_id from outside or omitting it
+doc_id = request.json.get("doc_id")  # cannot be trusted
 
-# ✅ 올바른 패턴 — 항상 서버에서 신규 생성
+# ✅ Right pattern — always created on the server
 doc_id = str(uuid4())
 ```
 
-### 2-2. source_system 고정값
+### 2-2. Fixed source_system Value
 
 ```python
-# 항상 이 값을 사용 (변경 금지)
+# always use this value (do not change)
 SOURCE_SYSTEM = "graph_youtube"
 ```
 
-### 2-3. file_hash 생성 방법
+### 2-3. How to Create file_hash
 
 ```python
 import hashlib
@@ -77,72 +77,72 @@ import hashlib
 def compute_file_hash(file_bytes: bytes) -> str:
     return hashlib.sha256(file_bytes).hexdigest()
 
-# 향후 KMS와 동일 파일 감지 시 이 hash 값으로 매칭
+# matched by this hash later, when the same file is detected in the KMS
 ```
 
 ---
 
-## 3. 엔티티 / 관계 / 키워드 저장 규칙
+## 3. Rules for Storing Entities / Relations / Keywords
 
-### 3-1. 엔티티 형식
+### 3-1. Entity Format
 
 ```python
-# Neo4j Node 형식
+# Neo4j Node format
 entity = {
-    "id":          str(uuid4()),    # 엔티티 고유 ID
-    "doc_id":      doc_id,          # 출처 문서 (추적 가능성 필수)
-    "name":        "Python",        # 엔티티 이름
-    "type":        "Technology",    # 엔티티 유형 (Technology/Person/Concept 등)
+    "id":          str(uuid4()),    # unique entity ID
+    "doc_id":      doc_id,          # source document (required for traceability)
+    "name":        "Python",        # entity name
+    "type":        "Technology",    # entity type (Technology/Person/Concept, etc.)
     "description": "...",
     "source_system": SOURCE_SYSTEM
 }
 ```
 
-### 3-2. 관계 형식
+### 3-2. Relation Format
 
 ```python
-# Neo4j Edge 형식
+# Neo4j Edge format
 relation = {
     "from_entity_id": entity_a["id"],
     "to_entity_id":   entity_b["id"],
-    "relation_type":  "USES",       # 관계 유형 (대문자 언더스코어)
-    "doc_id":         doc_id,       # 출처 문서 (추적 가능성 필수)
+    "relation_type":  "USES",       # relation type (uppercase with underscores)
+    "doc_id":         doc_id,       # source document (required for traceability)
     "source_system":  SOURCE_SYSTEM
 }
 ```
 
-**출처 추적 규칙**: 모든 엔티티와 관계에 `doc_id`와 `source_system`을 반드시 포함한다.  
-"어느 문서에서 나온 관계인지" 추적 가능해야 한다.
+**Source tracking rule**: every entity and relation must include `doc_id` and `source_system`.  
+It must be possible to trace "which document this relation came from".
 
-### 3-3. 키워드 추출 기준
+### 3-3. Keyword Extraction Criteria
 
 ```python
-# MVP: LLM 기반 키워드 추출
-# 형식: 단어 또는 짧은 구 (2~4 단어)
-keywords = ["Python 비동기", "FastAPI 라우팅", "PostgreSQL 인덱스"]
+# MVP: LLM-based keyword extraction
+# format: a word or short phrase (2~4 words)
+keywords = ["Python async", "FastAPI routing", "PostgreSQL index"]
 
-# recommend_query: YouTube 검색에 직접 사용할 쿼리 (3~5개)
+# recommend_query: queries used directly for the YouTube search (3~5)
 recommend_query = [
-    "Python async await 튜토리얼",
-    "FastAPI 입문 강의",
-    "PostgreSQL 인덱스 최적화"
+    "Python async await tutorial",
+    "FastAPI beginner course",
+    "PostgreSQL index optimization"
 ]
 ```
 
 ---
 
-## 4. Neo4j Aura 사용 규칙
+## 4. Neo4j Aura Rules
 
-### 4-1. 환경변수
+### 4-1. Environment Variables
 
 ```bash
-NEO4J_URI=neo4j+s://xxxx.databases.neo4j.io   # Aura 연결 URI
+NEO4J_URI=neo4j+s://xxxx.databases.neo4j.io   # Aura connection URI
 NEO4J_USER=neo4j
 NEO4J_PASSWORD=your-password
-NEO4J_DATABASE=neo4j                            # Aura 기본값
+NEO4J_DATABASE=neo4j                            # Aura default
 ```
 
-### 4-2. 연결 패턴
+### 4-2. Connection Pattern
 
 ```python
 from neo4j import AsyncGraphDatabase
@@ -166,31 +166,31 @@ async def store_entity(entity: dict) -> None:
         )
 ```
 
-### 4-3. 임베딩 처리 (MVP 기준)
+### 4-3. Embeddings (for the MVP)
 
-**MVP에서 임베딩은 필수가 아니다.**
+**Embeddings are not required in the MVP.**
 
 ```python
-# MVP: 임베딩 없이 키워드 기반 검색
-# 향후: pgVector 연결 시 아래 필드 추가
+# MVP: keyword-based search without embeddings
+# Later: add the fields below when connecting pgVector
 EMBEDDING_EXTENSION_POINT = {
-    # "embedding": List[float],     # 향후 추가 예정
-    # "chunk_id":  str,             # KMS chunk_id 연결 시 추가
+    # "embedding": List[float],     # to be added later
+    # "chunk_id":  str,             # add when connecting to the KMS chunk_id
 }
 ```
 
 ---
 
-## 5. YouTube 추천 규칙 (MVP: 키워드 기반)
+## 5. YouTube Recommendation Rules (MVP: Keyword-Based)
 
-### 5-1. 추천 방식
+### 5-1. How Recommendations Work
 
 ```python
-# MVP: YouTube Data API v3 키워드 검색
-# 환경변수: YOUTUBE_API_KEY=AIzaxxxx
+# MVP: YouTube Data API v3 keyword search
+# environment variable: YOUTUBE_API_KEY=AIzaxxxx
 
 async def search_youtube(query: str, max_results: int = 5) -> list[dict]:
-    """키워드로 YouTube 영상 검색. 임베딩 없이 동작."""
+    """Search YouTube videos by keyword. Works without embeddings."""
     url = "https://www.googleapis.com/youtube/v3/search"
     params = {
         "key":         os.getenv("YOUTUBE_API_KEY"),
@@ -204,70 +204,70 @@ async def search_youtube(query: str, max_results: int = 5) -> list[dict]:
     return results
 ```
 
-### 5-2. 추천 결과 형식
+### 5-2. Recommendation Result Format
 
 ```python
 youtube_result = {
     "video_id":     "dQw4w9WgXcQ",
-    "title":        "Python 비동기 프로그래밍 완벽 가이드",
-    "channel":      "코딩 채널",
+    "title":        "The Complete Guide to Python Async Programming",
+    "channel":      "Coding Channel",
     "url":          "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
     "thumbnail":    "https://img.youtube.com/vi/dQw4w9WgXcQ/default.jpg",
-    "query_used":   "Python async await 튜토리얼",   # 어떤 쿼리로 찾았는지
-    "doc_id":       doc_id,                          # 출처 문서
+    "query_used":   "Python async await tutorial",   # which query found it
+    "doc_id":       doc_id,                          # source document
 }
 ```
 
-### 5-3. YouTube API 실패 처리
+### 5-3. Handling YouTube API Failures
 
 ```python
-# YouTube API 실패는 파이프라인을 중단하지 않는다
+# A YouTube API failure does not stop the pipeline
 try:
     results = await search_youtube(query)
 except Exception as e:
-    logger.warning(f"YouTube 검색 실패 (무시): {e}")
-    results = []    # 빈 목록 반환, 계속 진행
+    logger.warning(f"YouTube search failed (ignored): {e}")
+    results = []    # return an empty list and continue
 ```
 
 ---
 
-## 6. KMS 확장 포인트 (향후 연결 계획)
+## 6. KMS Extension Points (Plan for Connecting Later)
 
-**MVP에서는 구현하지 않지만, 이 필드들을 반드시 보존하여 확장 가능하게 설계한다.**
+**Not implemented in the MVP, but these fields must be kept so that the design can be extended.**
 
-### 6-1. 데이터 구조 확장 계획
+### 6-1. Data Structure Extension Plan
 
 ```python
-# MVP 현재 저장
+# stored now, in the MVP
 {
-    "doc_id":         "uuid",           # ← KMS 연결 키 1
-    "file_hash":      "sha256hex",      # ← KMS 연결 키 2
+    "doc_id":         "uuid",           # ← KMS connection key 1
+    "file_hash":      "sha256hex",      # ← KMS connection key 2
     "source_system":  "graph_youtube",
     "original_filename": "...",
     "entities": [...],
     "relations": [...],
 }
 
-# 향후 KMS 연결 시 추가 예정 (확장 포인트)
+# to be added when connecting the KMS (extension point)
 {
-    # ... 위 필드 유지 ...
-    "kms_doc_id":   "uuid",    # KMS documents 테이블 연결
-    "chunk_ids":    ["uuid"],  # KMS chunk_embeddings 연결
-    "embedding":    [0.1, ...],# 1024차원 bge-m3 임베딩
+    # ... keep the fields above ...
+    "kms_doc_id":   "uuid",    # link to the KMS documents table
+    "chunk_ids":    ["uuid"],  # link to KMS chunk_embeddings
+    "embedding":    [0.1, ...],# 1024-dimension bge-m3 embedding
     "pgvector_id":  "uuid",   # chunk_embeddings.chunk_id
 }
 ```
 
-### 6-2. KMS 연결 매칭 전략
+### 6-2. KMS Matching Strategy
 
 ```python
-# 방법 1: doc_id 직접 매칭
-# → Module 5가 KMS에 같은 파일을 업로드한 경우 동일 doc_id 사용
+# Method 1: match doc_id directly
+# → use the same doc_id when Module 5 uploads the same file to the KMS
 
-# 방법 2: file_hash 기반 중복 감지
-# → 동일 파일이 KMS와 Module 5에 모두 존재하는 경우 file_hash로 매칭
+# Method 2: duplicate detection with file_hash
+# → match by file_hash when the same file exists in both the KMS and Module 5
 async def find_kms_doc_by_hash(file_hash: str) -> Optional[str]:
-    """KMS documents 테이블에서 file_hash로 doc_id 조회."""
+    """Find doc_id by file_hash in the KMS documents table."""
     row = await conn.fetchrow(
         "SELECT doc_id FROM documents WHERE file_hash = $1",
         file_hash,
@@ -275,75 +275,75 @@ async def find_kms_doc_by_hash(file_hash: str) -> Optional[str]:
     return str(row["doc_id"]) if row else None
 ```
 
-### 6-3. 확장 시 변경 없이 연결 가능한 이유
+### 6-3. Why It Can Be Connected Without Changes
 
 ```
-Module 5 Neo4j 노드:  {doc_id: "uuid-A", source_system: "graph_youtube"}
+Module 5 Neo4j node:  {doc_id: "uuid-A", source_system: "graph_youtube"}
 KMS PostgreSQL:       {doc_id: "uuid-A", status: "stored"}
 
-→ doc_id "uuid-A" 기준으로 JOIN 가능 (추가 마이그레이션 불필요)
+→ can be JOINed on doc_id "uuid-A" (no extra migration needed)
 ```
 
 ---
 
-## 7. API 엔드포인트 설계
+## 7. API Endpoint Design
 
 ```
-POST   /graph/upload          문서 업로드 → 처리 시작
-GET    /graph/status/{doc_id} 처리 상태 조회
-GET    /graph/docs            저장된 문서 목록
-GET    /graph/docs/{doc_id}/entities   엔티티 목록
-GET    /graph/docs/{doc_id}/relations  관계 목록
-GET    /graph/docs/{doc_id}/youtube    YouTube 추천 목록
-GET    /graph/visualize/{doc_id}       관계 그래프 데이터 (FE 시각화용)
+POST   /graph/upload          upload a document → start processing
+GET    /graph/status/{doc_id} get the processing status
+GET    /graph/docs            list of stored documents
+GET    /graph/docs/{doc_id}/entities   list of entities
+GET    /graph/docs/{doc_id}/relations  list of relations
+GET    /graph/docs/{doc_id}/youtube    list of YouTube recommendations
+GET    /graph/visualize/{doc_id}       relation graph data (for FE visualization)
 ```
 
 ---
 
-## 8. 오류 처리
+## 8. Error Handling
 
-| 오류 | 처리 |
+| Error | Handling |
 |------|------|
-| 파일 파싱 실패 | status=failed, error_message 기록, 즉시 반환 |
-| 엔티티 추출 실패 | 1회 재시도 후 빈 목록 반환, 계속 진행 |
-| Neo4j 연결 실패 | 1회 재시도 후 status=failed |
-| Neo4j 저장 실패 | 1회 재시도 후 status=failed |
-| YouTube API 실패 | 빈 목록 반환, 파이프라인 중단 없음 |
-| doc_id 누락 | 즉시 거부 (저장 자체를 막음) |
+| File parsing failure | status=failed, record error_message, return immediately |
+| Entity extraction failure | Return an empty list after 1 retry, continue |
+| Neo4j connection failure | status=failed after 1 retry |
+| Neo4j save failure | status=failed after 1 retry |
+| YouTube API failure | Return an empty list, the pipeline does not stop |
+| Missing doc_id | Refuse immediately (saving itself is blocked) |
 
 ---
 
-## 9. 단위 테스트 최소 요구사항
+## 9. Minimum Unit Test Requirements
 
 ```python
-# tests/module_5/ 폴더에 작성
+# write in the tests/module_5/ folder
 
 class TestModule5Document:
     def test_doc_id_always_generated(self):
-        """doc_id는 항상 서버에서 생성해야 한다."""
+        """doc_id must always be created on the server."""
         doc = process_upload(file=b"test", filename="test.pdf")
         assert doc["doc_id"] is not None
-        assert len(doc["doc_id"]) == 36  # UUID 형식
+        assert len(doc["doc_id"]) == 36  # UUID format
 
     def test_source_system_fixed(self):
-        """source_system은 항상 'graph_youtube'여야 한다."""
+        """source_system must always be 'graph_youtube'."""
         doc = process_upload(file=b"test", filename="test.pdf")
         assert doc["source_system"] == "graph_youtube"
 
     def test_youtube_failure_does_not_block(self, mock_youtube_fail):
-        """YouTube API 실패 시 파이프라인이 멈추면 안 된다."""
+        """The pipeline must not stop when the YouTube API fails."""
         doc = process_upload(file=b"test", filename="test.pdf")
         assert doc["status"] == "stored"
         assert doc["youtube_results"] == []
 
     def test_neo4j_entity_has_doc_id(self, mock_neo4j):
-        """모든 엔티티에 doc_id가 포함되어야 추적 가능하다."""
+        """Every entity must include doc_id to be traceable."""
         entities = extract_and_store(file=b"test", doc_id="uuid-A")
         for entity in entities:
             assert entity["doc_id"] == "uuid-A"
 
     def test_kms_extension_fields_preserved(self):
-        """향후 KMS 연결을 위한 doc_id, file_hash가 보존되어야 한다."""
+        """doc_id and file_hash must be kept for a later KMS connection."""
         doc = process_upload(file=b"test content", filename="guide.pdf")
         assert "doc_id" in doc
         assert "file_hash" in doc

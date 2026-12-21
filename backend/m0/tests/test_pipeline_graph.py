@@ -1,11 +1,11 @@
-"""TDD: build_pipeline — stage6_store kwargs 전달 검증."""
+"""TDD: build_pipeline — verify that kwargs reach stage6_store."""
 
 import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
 
 
 def _make_mock_factory():
-    """SQLAlchemy async_sessionmaker 최소 목."""
+    """Minimal mock of SQLAlchemy async_sessionmaker."""
     factory = MagicMock()
     session = AsyncMock()
     session.__aenter__ = AsyncMock(return_value=session)
@@ -21,32 +21,32 @@ def _make_mock_storage():
 
 
 # ---------------------------------------------------------------------------
-# 파이프라인 빌드 — 임포트 & 컴파일 성공
+# Pipeline build — imports & compiles successfully
 # ---------------------------------------------------------------------------
 
 def test_build_pipeline_compiles_without_error():
-    """build_pipeline()이 TypeError 없이 그래프를 반환해야 한다.
+    """build_pipeline() must return a graph without a TypeError.
 
-    오늘 수정된 버그: stage6_store 노드 등록 시 db_session_factory 누락으로
-    'missing 1 required positional argument' TypeError 발생했었음.
+    Bug fixed today: db_session_factory was missing when registering the stage6_store node,
+    which raised a 'missing 1 required positional argument' TypeError.
     """
     from app.pipeline.graph import build_pipeline
 
     factory, _ = _make_mock_factory()
     storage = _make_mock_storage()
 
-    # 컴파일 자체가 TypeError 없이 성공하면 통과
+    # Passes if compilation itself succeeds without a TypeError
     pipeline = build_pipeline(db_session_factory=factory, storage=storage)
     assert pipeline is not None
 
 
 # ---------------------------------------------------------------------------
-# stage6_store — db_session_factory 가 fn_kwargs로 전달되는지 검증
+# stage6_store — verify that db_session_factory is passed through fn_kwargs
 # ---------------------------------------------------------------------------
 
 @pytest.mark.asyncio
 async def test_stage6_store_receives_db_session_factory():
-    """_wrap_with_harness가 stage6_store에 db_session_factory를 전달해야 한다."""
+    """_wrap_with_harness must pass db_session_factory to stage6_store."""
     from app.pipeline.graph import _wrap_with_harness
     from shared.trace import DocPipelineStage
 
@@ -87,7 +87,7 @@ async def test_stage6_store_receives_db_session_factory():
         await node_fn(state)
 
     assert received["db_session_factory"] is factory, (
-        "stage6_store에 db_session_factory가 전달되지 않았습니다 — "
-        "오늘 수정된 _wrap_with_harness kwargs 버그가 재발했을 수 있습니다."
+        "db_session_factory was not passed to stage6_store — "
+        "the _wrap_with_harness kwargs bug fixed today may have come back."
     )
     assert received["storage"] is storage

@@ -1,7 +1,7 @@
-"""main.run의 RAG 연결 — RAG_ENABLED일 때만 rag.augment 호출(기본 비활성).
+"""RAG connection in main.run — calls rag.augment only when RAG_ENABLED (disabled by default).
 
-기본 off: 평소·테스트에서 BGE-M3 로드·GCP 접속이 일어나지 않게(고립).
-on(RAG_ENABLED=1): 탐지된 이슈에 사내 컨벤션을 검색해 rag_context를 채움.
+Off by default: so BGE-M3 loading and GCP access do not happen normally or in tests (isolation).
+on (RAG_ENABLED=1): searches the in-house conventions for detected issues and fills rag_context.
 """
 from unittest.mock import patch
 

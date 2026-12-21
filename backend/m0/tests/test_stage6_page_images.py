@@ -1,10 +1,10 @@
-"""TDD (RED): Stage6 — 페이지 이미지 GCS 저장 + chunk metadata 연결 검증.
+"""TDD (RED): Stage6 — checks saving page images to GCS + linking them in chunk metadata.
 
-테스트 대상:
+Under test:
     _save_page_images(doc_id, page_images, storage)
-        → images/{doc_id}/page_{n}.png 경로로 GCS 저장, 경로 목록 반환
-    _insert_embedding_rows(...) metadata에 page_image_path 포함
-    stage6_store() 반환 storage_paths["page_images"] 포함
+        → saves to GCS at images/{doc_id}/page_{n}.png and returns the list of paths
+    _insert_embedding_rows(...) metadata includes page_image_path
+    stage6_store() returns storage_paths["page_images"]
 
 User Journey:
     As a KMS pipeline Stage 6, I want to upload per-page images extracted in Stage 1
@@ -41,34 +41,34 @@ def _make_mock_storage() -> MagicMock:
 
 
 # ---------------------------------------------------------------------------
-# User Journey 1: _save_page_images — GCS 저장 경로 계약
+# User Journey 1: _save_page_images — GCS path contract
 # ---------------------------------------------------------------------------
 
 class TestSavePageImages:
-    """_save_page_images(doc_id, page_images, storage) 반환값 및 호출 계약."""
+    """Return value and call contract of _save_page_images(doc_id, page_images, storage)."""
 
     async def test_returns_list_of_paths(self):
-        """저장된 GCS 경로 목록을 반환해야 한다."""
+        """Must return the list of saved GCS paths."""
         from app.pipeline.stage6_store import _save_page_images
 
         storage = _make_mock_storage()
         paths = await _save_page_images(DOC_ID, FAKE_PAGE_IMAGES, storage)
 
-        assert isinstance(paths, list), "반환값은 list여야 합니다"
-        assert len(paths) == 3, f"3개 이미지 → 3개 경로 기대, 실제: {len(paths)}"
+        assert isinstance(paths, list), "the return value must be a list"
+        assert len(paths) == 3, f"3 images → expected 3 paths, actual: {len(paths)}"
 
     async def test_paths_follow_naming_convention(self):
-        """경로는 images/{doc_id}/page_{n}.png 패턴이어야 한다."""
+        """Paths must follow the images/{doc_id}/page_{n}.png pattern."""
         from app.pipeline.stage6_store import _save_page_images
 
         storage = _make_mock_storage()
         paths = await _save_page_images(DOC_ID, FAKE_PAGE_IMAGES[:1], storage)
 
         expected = f"images/{DOC_ID}/page_1.png"
-        assert paths[0] == expected, f"경로 패턴 불일치: 기대={expected}, 실제={paths[0]}"
+        assert paths[0] == expected, f"path pattern mismatch: expected={expected}, actual={paths[0]}"
 
     async def test_all_pages_stored_with_correct_paths(self):
-        """모든 페이지가 올바른 경로로 저장되어야 한다."""
+        """Every page must be saved to the correct path."""
         from app.pipeline.stage6_store import _save_page_images
 
         storage = _make_mock_storage()
@@ -82,18 +82,18 @@ class TestSavePageImages:
         assert paths == expected
 
     async def test_storage_save_called_for_each_image(self):
-        """storage.save가 각 이미지마다 한 번씩 호출되어야 한다."""
+        """storage.save must be called once per image."""
         from app.pipeline.stage6_store import _save_page_images
 
         storage = _make_mock_storage()
         await _save_page_images(DOC_ID, FAKE_PAGE_IMAGES, storage)
 
         assert storage.save.call_count == 3, (
-            f"storage.save 3회 기대, 실제: {storage.save.call_count}"
+            f"expected 3 storage.save calls, actual: {storage.save.call_count}"
         )
 
     async def test_storage_save_called_with_correct_bytes(self):
-        """storage.save에 올바른 경로와 bytes가 전달되어야 한다."""
+        """storage.save must receive the correct path and bytes."""
         from app.pipeline.stage6_store import _save_page_images
 
         storage = _make_mock_storage()
@@ -105,7 +105,7 @@ class TestSavePageImages:
         )
 
     async def test_empty_page_images_returns_empty_list(self):
-        """빈 page_images → 빈 경로 목록, storage.save 미호출."""
+        """Empty page_images → empty path list, storage.save not called."""
         from app.pipeline.stage6_store import _save_page_images
 
         storage = _make_mock_storage()
@@ -115,7 +115,7 @@ class TestSavePageImages:
         storage.save.assert_not_called()
 
     async def test_none_page_images_returns_empty_list(self):
-        """page_images=None → 빈 경로 목록."""
+        """page_images=None → empty path list."""
         from app.pipeline.stage6_store import _save_page_images
 
         storage = _make_mock_storage()
@@ -125,11 +125,11 @@ class TestSavePageImages:
 
 
 # ---------------------------------------------------------------------------
-# User Journey 2: _insert_embedding_rows — page_image_path metadata 연결
+# User Journey 2: _insert_embedding_rows — page_image_path metadata link
 # ---------------------------------------------------------------------------
 
 class TestInsertEmbeddingRowsPageImagePath:
-    """chunk_embeddings.metadata에 page_image_path가 포함되는지 검증."""
+    """Checks that chunk_embeddings.metadata includes page_image_path."""
 
     def _make_session(self) -> MagicMock:
         session = MagicMock()
@@ -146,7 +146,7 @@ class TestInsertEmbeddingRowsPageImagePath:
         }
 
     async def test_metadata_includes_page_image_path_when_page_number_set(self):
-        """page_number가 있는 chunk는 metadata에 page_image_path가 포함되어야 한다."""
+        """A chunk with page_number must have page_image_path in its metadata."""
         from app.pipeline.stage6_store import _insert_embedding_rows
 
         session = self._make_session()
@@ -161,21 +161,21 @@ class TestInsertEmbeddingRowsPageImagePath:
             doc_id=DOC_ID,
         )
 
-        assert session.execute.called, "session.execute가 호출되어야 합니다"
+        assert session.execute.called, "session.execute must be called"
         call_args = session.execute.call_args
-        embed_rows = call_args[0][1]  # positional 두 번째 인자
+        embed_rows = call_args[0][1]  # Second positional argument
         row_metadata = json.loads(embed_rows[0]["metadata"])
 
         assert "page_image_path" in row_metadata, (
-            "metadata에 page_image_path 키가 없습니다"
+            "no page_image_path key in metadata"
         )
         expected_path = f"images/{DOC_ID}/page_2.png"
         assert row_metadata["page_image_path"] == expected_path, (
-            f"page_image_path 불일치: 기대={expected_path}, 실제={row_metadata['page_image_path']}"
+            f"page_image_path mismatch: expected={expected_path}, actual={row_metadata['page_image_path']}"
         )
 
     async def test_metadata_page_image_path_none_when_no_page_number(self):
-        """page_number가 없는 chunk는 page_image_path가 None이어야 한다."""
+        """A chunk without page_number must have page_image_path None."""
         from app.pipeline.stage6_store import _insert_embedding_rows
 
         session = self._make_session()
@@ -199,11 +199,11 @@ class TestInsertEmbeddingRowsPageImagePath:
 
 
 # ---------------------------------------------------------------------------
-# User Journey 3: stage6_store — storage_paths["page_images"] 반환
+# User Journey 3: stage6_store — returns storage_paths["page_images"]
 # ---------------------------------------------------------------------------
 
 class TestStage6StorePageImagePaths:
-    """stage6_store()가 storage_paths에 page_images를 포함해서 반환하는지 검증."""
+    """Checks that stage6_store() returns storage_paths including page_images."""
 
     def _make_minimal_state(self, with_page_images: bool = True) -> dict:
         state = {
@@ -239,7 +239,7 @@ class TestStage6StorePageImagePaths:
         return factory, session
 
     async def test_storage_paths_contains_page_images_key(self):
-        """반환값 storage_paths에 page_images 키가 있어야 한다."""
+        """The returned storage_paths must have a page_images key."""
         from app.pipeline.stage6_store import stage6_store
 
         factory, _ = self._make_mock_factory()
@@ -261,11 +261,11 @@ class TestStage6StorePageImagePaths:
 
         assert "storage_paths" in result
         assert "page_images" in result["storage_paths"], (
-            "storage_paths에 page_images 키가 없습니다"
+            "no page_images key in storage_paths"
         )
 
     async def test_storage_paths_page_images_is_list(self):
-        """storage_paths['page_images']는 list여야 한다."""
+        """storage_paths['page_images'] must be a list."""
         from app.pipeline.stage6_store import stage6_store
 
         factory, _ = self._make_mock_factory()
@@ -290,7 +290,7 @@ class TestStage6StorePageImagePaths:
         assert page_images_paths == expected_paths
 
     async def test_no_page_images_in_state_returns_empty_list(self):
-        """state에 page_images=None이면 storage_paths['page_images']는 []이어야 한다."""
+        """If page_images=None in state, storage_paths['page_images'] must be []."""
         from app.pipeline.stage6_store import stage6_store
 
         factory, _ = self._make_mock_factory()

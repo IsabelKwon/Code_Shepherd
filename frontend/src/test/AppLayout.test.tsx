@@ -1,5 +1,5 @@
 /**
- * AppLayout — 팀 워크스페이스, 역할별 메뉴, 비활성화 규칙.
+ * AppLayout — team workspace, menus by role, disabling rules.
  */
 
 import { render, screen } from "@testing-library/react";
@@ -155,9 +155,9 @@ describe("AppLayout sidebar", () => {
     const user = userEvent.setup();
     renderAppLayout();
     expect(await screen.findByTestId("header-notifications")).toBeInTheDocument();
-    await user.click(screen.getByLabelText("팀 초대 알림"));
+    await user.click(screen.getByLabelText("Team invitation notifications"));
     expect(screen.getByTestId(`notification-item-${invId}`)).toBeInTheDocument();
     await user.click(screen.getByTestId(`accept-invite-${invId}`));
-    expect(await screen.findByText("새 초대가 없습니다")).toBeInTheDocument();
+    expect(await screen.findByText("No new invitations")).toBeInTheDocument();
   });
 });

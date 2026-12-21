@@ -1,5 +1,5 @@
 /**
- * 전역 활성 팀 컨텍스트 — 팀 선택 persist, 멤버 역할 조회.
+ * Global active team context — persists the team selection and looks up the member role.
  */
 
 import React, {

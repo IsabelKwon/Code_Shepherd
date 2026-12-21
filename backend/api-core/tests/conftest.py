@@ -1,14 +1,14 @@
-"""api-core 테스트 공통 픽스처 — 각 테스트마다 독립 인메모리 DB."""
+"""Common fixtures for api-core tests — a separate in-memory DB for each test."""
 
 from __future__ import annotations
 
 import os
 
-# 테스트 전용 토큰 — .env의 실제 시크릿이 덮어쓰기 전에 고정값으로 설정
+# Test-only tokens — set to fixed values before the real secrets in .env can override them
 os.environ["INTERNAL_SERVICE_TOKEN"] = "dev-internal-token"
 
 from shared.config import get_settings
-get_settings.cache_clear()   # lru_cache 초기화 → 위 env var 반영
+get_settings.cache_clear()   # Clear lru_cache → pick up the env vars above
 
 import pytest
 import pytest_asyncio
@@ -22,7 +22,7 @@ from app.main import app
 
 @pytest_asyncio.fixture
 async def db_session() -> AsyncSession:
-    """각 테스트마다 독립적인 aiosqlite 인메모리 DB 사용."""
+    """Use a separate aiosqlite in-memory DB for each test."""
     engine = create_async_engine(
         "sqlite+aiosqlite:///:memory:",
         connect_args={"check_same_thread": False},
@@ -40,7 +40,7 @@ async def db_session() -> AsyncSession:
 
 @pytest_asyncio.fixture
 async def client(db_session) -> AsyncClient:
-    """FastAPI 테스트 클라이언트 — DB 세션을 인메모리로 오버라이드."""
+    """FastAPI test client — overrides the DB session with the in-memory one."""
 
     async def override_get_session():
         yield db_session

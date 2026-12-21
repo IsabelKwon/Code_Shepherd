@@ -1,4 +1,4 @@
-"""계약 테스트 — m2 엔드포인트."""
+"""Contract tests — m2 endpoints."""
 
 import pytest
 from httpx import ASGITransport, AsyncClient
@@ -30,12 +30,12 @@ async def test_analyze_static_contract(client):
     resp = await client.post("/analyze/static", json=ANALYZE_PAYLOAD)
     assert resp.status_code == 200
     data = resp.json()
-    # M2AnalyzeResponse 호환 필드 (하위호환)
+    # M2AnalyzeResponse compatible fields (backward compatible)
     assert data["task_id"] == "t-001"
     assert data["agent"] == "static_analysis"
     assert "issues" in data
     assert "summary" in data
-    # MODULE_CONTRACT AgentResult 필드
+    # MODULE_CONTRACT AgentResult fields
     assert data["module_id"] == "module_2"
     assert data["agent_name"] == "StaticAnalysisAgent"
     assert data["status"] in ("success", "fail", "hitl_pending")

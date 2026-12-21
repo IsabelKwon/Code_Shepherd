@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """
-KMS 문서 직접 임베딩 스크립트 (m0 연동 전 임시)
-실행: python scripts/embed_kms_docs.py
+Script that embeds KMS documents directly (temporary, until m0 is integrated)
+Run: python scripts/embed_kms_docs.py
 
-필요 패키지 (설치 안 돼있으면):
+Required packages (if not installed):
   pip install python-docx pypdf asyncpg httpx python-dotenv
 """
 
@@ -21,7 +21,7 @@ import asyncpg
 import httpx
 from dotenv import load_dotenv
 
-# 루트 .env 로드
+# Load the root .env
 load_dotenv(Path(__file__).parent.parent.parent.parent / ".env")
 
 # --- Config ---
@@ -37,14 +37,14 @@ OLLAMA_MODEL    = os.environ.get("OLLAMA_EMBEDDING_MODEL", "bge-m3")
 KMS_DIR    = Path(__file__).parent.parent / "data" / "kms"
 CHUNK_SIZE = 500  # characters per chunk
 
-# 폴더명 → documents.category (CHECK 제약: '코딩컨벤션','아키텍처','온보딩','보안','배포','기타')
+# Folder name → documents.category (CHECK constraint: '코딩컨벤션','아키텍처','온보딩','보안','배포','기타')
 DOCUMENTS_CATEGORY = {
     "security_guide":    "보안",
     "coding_convention": "코딩컨벤션",
     "learning_resource": "기타",
 }
 
-# 폴더명 → chunk_embeddings.metadata.category (RAG 검색 필터 — learn_pipeline.py의 rag_search() category와 일치해야 함)
+# Folder name → chunk_embeddings.metadata.category (RAG search filter — must match the rag_search() category in learn_pipeline.py)
 METADATA_CATEGORY = {
     "security_guide":    "보안",
     "coding_convention": "코딩컨벤션",
@@ -95,16 +95,16 @@ async def embed(text: str) -> list[float]:
 # --- DB insertion ---
 
 async def insert_file(conn: asyncpg.Connection, file_path: Path, category: str) -> int:
-    # 이미 임베딩된 파일이면 스킵 (idempotent)
+    # Skip files that are already embedded (idempotent)
     exists = await conn.fetchval(
         "SELECT 1 FROM documents WHERE title = $1 AND source = 'upload'",
         file_path.stem,
     )
     if exists:
-        print(f"    [SKIP] 이미 임베딩됨: {file_path.name}")
+        print(f"    [SKIP] already embedded: {file_path.name}")
         return 0
 
-    # 텍스트 추출
+    # Extract text
     if file_path.suffix == ".docx":
         texts = extract_docx(file_path)
     elif file_path.suffix == ".pdf":
@@ -114,10 +114,10 @@ async def insert_file(conn: asyncpg.Connection, file_path: Path, category: str) 
 
     chunks = make_chunks(texts)
     if not chunks:
-        print(f"    [SKIP] 텍스트 없음: {file_path.name}")
+        print(f"    [SKIP] no text: {file_path.name}")
         return 0
 
-    # 1. documents 테이블에 메타데이터 삽입
+    # 1. Insert metadata into the documents table
     doc_id = str(uuid.uuid4())
     await conn.execute(
         """
@@ -130,14 +130,14 @@ async def insert_file(conn: asyncpg.Connection, file_path: Path, category: str) 
         file_path.suffix.lstrip("."),
     )
 
-    # metadata JSONB — category 값이 RAG 검색 필터 기준
+    # metadata JSONB — the category value is what the RAG search filter uses
     metadata = json.dumps({
-        "category": METADATA_CATEGORY[category],  # RAG 검색 필터: 보안 / 코딩컨벤션 / 코드성능검증
+        "category": METADATA_CATEGORY[category],  # RAG search filter: 보안 / 코딩컨벤션 / 코드성능검증
         "source":   "m4-kms-seed",
         "file":     file_path.name,
     })
 
-    # 2. 청크별 chunks + chunk_embeddings 삽입
+    # 2. Insert chunks + chunk_embeddings for each chunk
     for i, chunk_text in enumerate(chunks, 1):
         chunk_id = str(uuid.uuid4())
 
@@ -160,17 +160,17 @@ async def insert_file(conn: asyncpg.Connection, file_path: Path, category: str) 
             chunk_id, vector_str, OLLAMA_MODEL, chunk_text, metadata,
         )
 
-        print(f"    {i}/{len(chunks)} 청크 저장 중...", end="\r")
+        print(f"    Storing chunk {i}/{len(chunks)}...", end="\r")
 
-    print(f"    ✓ {len(chunks)}개 청크 완료: {file_path.name}          ")
+    print(f"    ✓ {len(chunks)} chunks done: {file_path.name}          ")
     return len(chunks)
 
 
 async def main():
-    print(f"KMS 임베딩 시작")
-    print(f"  모델 : {OLLAMA_MODEL}")
+    print(f"Starting KMS embedding")
+    print(f"  Model: {OLLAMA_MODEL}")
     print(f"  DB   : {DB_HOST}:{DB_PORT}/{DB_NAME}")
-    print(f"  경로 : {KMS_DIR}\n")
+    print(f"  Path : {KMS_DIR}\n")
 
     conn = await asyncpg.connect(
         host=DB_HOST, port=DB_PORT,
@@ -181,17 +181,17 @@ async def main():
         for category in ["security_guide", "coding_convention", "learning_resource"]:
             folder = KMS_DIR / category
             if not folder.exists():
-                print(f"[{category}] 폴더 없음 — 건너뜀")
+                print(f"[{category}] folder not found — skipping")
                 continue
 
             files = sorted(folder.glob("*.docx")) + sorted(folder.glob("*.pdf"))
-            print(f"[{category}] 파일 {len(files)}개")
+            print(f"[{category}] {len(files)} files")
             for f in files:
                 total += await insert_file(conn, f, category)
     finally:
         await conn.close()
 
-    print(f"\n완료 — 총 {total}개 청크 Cloud SQL에 저장됨")
+    print(f"\nDone — {total} chunks stored in Cloud SQL")
 
 
 if __name__ == "__main__":

@@ -24,7 +24,7 @@ function makeStagingConcept(overrides: Partial<StagingConcept>): StagingConcept 
 }
 
 describe("useGraphMerge", () => {
-  it("infer_action=NEW, state=DRAFT → DRAFT 점선 + 주황 NEW 링 노드 생성", () => {
+  it("infer_action=NEW, state=DRAFT → creates a node with a DRAFT dashed line + orange NEW ring", () => {
     // Arrange
     const { result } = renderHook(() => useGraphMerge());
     const item = makeStagingConcept({ infer_action: "NEW", state: "DRAFT" });
@@ -44,7 +44,7 @@ describe("useGraphMerge", () => {
     });
   });
 
-  it("infer_action=NEW, state=APPROVED → COMMITTED 실선 노드로 전환", () => {
+  it("infer_action=NEW, state=APPROVED → switches to a solid COMMITTED node", () => {
     // Arrange
     const { result } = renderHook(() => useGraphMerge());
     const item = makeStagingConcept({ infer_action: "NEW", state: "APPROVED" });
@@ -64,7 +64,7 @@ describe("useGraphMerge", () => {
     });
   });
 
-  it("infer_action=MERGE, state=DRAFT → 대상 노드는 MERGE_PENDING 링, 병합 후보는 DRAFT 점선으로 표시", () => {
+  it("infer_action=MERGE, state=DRAFT → shows the target node with a MERGE_PENDING ring and the merge candidate as a DRAFT dashed line", () => {
     // Arrange
     const { result } = renderHook(() => useGraphMerge());
     const item = makeStagingConcept({
@@ -99,7 +99,7 @@ describe("useGraphMerge", () => {
     });
   });
 
-  it("infer_action=MERGE, state=APPROVED → 노드 추가 없음(정상 상태로 복귀)", () => {
+  it("infer_action=MERGE, state=APPROVED → no node added (back to normal)", () => {
     // Arrange
     const { result } = renderHook(() => useGraphMerge());
     const item = makeStagingConcept({
@@ -117,7 +117,7 @@ describe("useGraphMerge", () => {
     expect(result.current.draftNodes).toHaveLength(0);
   });
 
-  it("infer_action=RELATED_TO, state=DRAFT → DRAFT 노드 + RELATED_TO 엣지 생성", () => {
+  it("infer_action=RELATED_TO, state=DRAFT → creates a DRAFT node + RELATED_TO edge", () => {
     // Arrange
     const { result } = renderHook(() => useGraphMerge());
     const item = makeStagingConcept({
@@ -147,7 +147,7 @@ describe("useGraphMerge", () => {
     });
   });
 
-  it("infer_action=RELATED_TO, state=APPROVED → COMMITTED 실선 노드로 실시간 전환", () => {
+  it("infer_action=RELATED_TO, state=APPROVED → switches to a solid COMMITTED node in real time", () => {
     // Arrange
     const { result } = renderHook(() => useGraphMerge());
     const item = makeStagingConcept({
@@ -170,7 +170,7 @@ describe("useGraphMerge", () => {
     });
   });
 
-  it("state=REJECTED인 항목은 결과에서 완전히 제외", () => {
+  it("fully excludes items with state=REJECTED from the result", () => {
     // Arrange
     const { result } = renderHook(() => useGraphMerge());
     const item = makeStagingConcept({ infer_action: "NEW", state: "REJECTED" });
@@ -185,7 +185,7 @@ describe("useGraphMerge", () => {
     expect(result.current.draftEdges).toHaveLength(0);
   });
 
-  it("clearDraft 호출 시 draftNodes/draftEdges 초기화", () => {
+  it("resets draftNodes/draftEdges when clearDraft is called", () => {
     // Arrange
     const { result } = renderHook(() => useGraphMerge());
     const item = makeStagingConcept({ infer_action: "NEW", state: "DRAFT" });

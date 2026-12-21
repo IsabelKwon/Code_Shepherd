@@ -1,4 +1,4 @@
-"""B3: aggregator.py — verdict 판정 + 중복제거 + scan_id 검증."""
+"""B3: aggregator.py — verdict + deduplication + scan_id validation."""
 import pytest
 
 from aggregator import aggregate
@@ -31,11 +31,11 @@ def _issue(severity: str, file: str, line: int, rule_id: str) -> Issue:
     return Issue(severity=severity, file=file, line=line, message="msg", rule_id=rule_id)
 
 
-# ── 기본 동작 ───────────────────────────────────────────────────────────────
+# ── basic behavior ──────────────────────────────────────────────────────────
 
 class TestAggregateBasic:
     def test_empty_input_returns_lgtm_zero_issues(self):
-        """빈 입력 → lgtm + 0 이슈 (graceful)."""
+        """Empty input → lgtm + 0 issues (graceful)."""
         combined, verdict, summary = aggregate([])
         assert verdict == "lgtm"
         assert len(combined) == 0
@@ -44,7 +44,7 @@ class TestAggregateBasic:
         assert summary.minor == 0
 
     def test_two_outputs_issues_merged(self):
-        """2개 AgentOutput 합치기 → 이슈 합계 정확."""
+        """Combining 2 AgentOutputs → correct issue total."""
         out1 = _make_output(issues=[_issue("Minor", "a.py", 1, "R1")])
         out2 = _make_output(issues=[_issue("Minor", "b.py", 2, "R2")])
         combined, verdict, summary = aggregate([out1, out2])
@@ -53,11 +53,11 @@ class TestAggregateBasic:
         assert verdict == "lgtm"
 
 
-# ── 중복 제거 ────────────────────────────────────────────────────────────────
+# ── deduplication ────────────────────────────────────────────────────────────
 
 class TestDeduplication:
     def test_same_rule_file_line_deduped_to_one(self):
-        """(rule_id, file, line) 동일 → 1개만 유지."""
+        """Same (rule_id, file, line) → only 1 is kept."""
         dup = _issue("Major", "a.py", 10, "DUP01")
         out1 = _make_output(issues=[dup])
         out2 = _make_output(issues=[dup])
@@ -66,7 +66,7 @@ class TestDeduplication:
         assert summary.major == 1
 
     def test_same_rule_different_line_not_deduped(self):
-        """같은 rule_id라도 line이 다르면 별개 이슈."""
+        """The same rule_id on a different line is a separate issue."""
         out = _make_output(issues=[
             _issue("Major", "a.py", 1, "SAME"),
             _issue("Major", "a.py", 2, "SAME"),
@@ -76,7 +76,7 @@ class TestDeduplication:
         assert summary.major == 2
 
 
-# ── verdict 판정 ─────────────────────────────────────────────────────────────
+# ── verdict ──────────────────────────────────────────────────────────────────
 
 class TestVerdictLogic:
     def test_critical_1_returns_escalate(self):
@@ -98,7 +98,7 @@ class TestVerdictLogic:
         assert summary.major == 3
 
     def test_major_2_minor_5_returns_lgtm(self):
-        """Major 2 + Minor 5 → lgtm (Major 임계값 미달)."""
+        """Major 2 + Minor 5 → lgtm (below the Major threshold)."""
         out = _make_output(issues=[
             _issue("Major", "a.py", 1, "M1"),
             _issue("Major", "a.py", 2, "M2"),
@@ -114,7 +114,7 @@ class TestVerdictLogic:
         assert summary.minor == 5
 
     def test_critical_beats_major_threshold(self):
-        """Critical 있으면 Major 개수 무관하게 escalate."""
+        """Any Critical escalates, regardless of the number of Majors."""
         out = _make_output(issues=[
             _issue("Critical", "a.py", 1, "C1"),
             _issue("Major", "a.py", 2, "M1"),
@@ -125,11 +125,11 @@ class TestVerdictLogic:
         assert verdict == "escalate"
 
 
-# ── rag_context 전달 (RAG §6 통로 B) ─────────────────────────────────────────
+# ── passing on rag_context (RAG §6 path B) ───────────────────────────────────
 
 class TestRagContextPassthrough:
     def test_rag_context_carried_to_combined_issue(self):
-        """Dev3 Issue.rag_context가 CombinedIssue로 그대로 전달된다."""
+        """Dev3 Issue.rag_context is passed to CombinedIssue unchanged."""
         iss = Issue(
             severity="Major", file="a.py", line=1, message="N+1", rule_id="PERF-002",
             rag_context="📖 사내 가이드: selectinload 표준",
@@ -139,23 +139,23 @@ class TestRagContextPassthrough:
         assert combined[0].rag_context == "📖 사내 가이드: selectinload 표준"
 
     def test_no_rag_context_stays_empty(self):
-        """rag_context 없는 이슈 → CombinedIssue.rag_context 빈 문자열 (하위호환)."""
+        """Issue without rag_context → CombinedIssue.rag_context is an empty string (backward compatible)."""
         combined, _, _ = aggregate([_make_output(issues=[_issue("Minor", "a.py", 1, "R1")])])
         assert combined[0].rag_context == ""
 
 
-# ── scan_id 일관성 검증 ───────────────────────────────────────────────────────
+# ── scan_id consistency check ─────────────────────────────────────────────────
 
 class TestScanIdValidation:
     def test_different_scan_ids_raise_value_error(self):
-        """다른 scan_id 섞이면 ValueError."""
+        """ValueError when different scan_ids are mixed."""
         out1 = _make_output(scan_id=1)
         out2 = _make_output(scan_id=2)
         with pytest.raises(ValueError, match="scan_id"):
             aggregate([out1, out2])
 
     def test_same_scan_id_accepted(self):
-        """동일 scan_id → 정상 처리."""
+        """Same scan_id → processed normally."""
         out1 = _make_output(scan_id=99)
         out2 = _make_output(scan_id=99)
         combined, verdict, _ = aggregate([out1, out2])

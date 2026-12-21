@@ -1,5 +1,5 @@
 /**
- * MSW 핸들러 — API 모킹.
+ * MSW handlers — API mocking.
  */
 
 import { http, HttpResponse } from "msw";
@@ -114,7 +114,7 @@ export const handlers = [
     });
   }),
 
-  // m3 리뷰 결과 조회 (SESSION 5) — GET /m3-api/review/{owner}/{repo}/{pr}
+  // Fetch an m3 review result (SESSION 5) — GET /m3-api/review/{owner}/{repo}/{pr}
   http.get(`${M3_BASE}/review/:owner/:repo/:pr`, ({ params }) => {
     return HttpResponse.json({
       owner: params.owner,
@@ -123,23 +123,23 @@ export const handlers = [
       found: true,
       verdict: "rework",
       comment:
-        "## 🤖 자동 리뷰 (rework)\n\n테스트 커버리지가 부족하고 N+1 쿼리가 있습니다.",
+        "## 🤖 Automated review (rework)\n\nTest coverage is low and there is an N+1 query.",
       issues: [
         {
           severity: "Major",
           file: "src/payment.py",
           line: 8,
-          message: "N+1 쿼리: 루프 안에서 DB 호출이 반복됩니다.",
+          message: "N+1 query: the DB is called repeatedly inside a loop.",
           rule_id: "PERF-002",
-          suggestion: "joinedload()/selectinload() 로 루프 밖에서 조회하세요.",
+          suggestion: "Use joinedload()/selectinload() to query outside the loop.",
         },
         {
           severity: "Minor",
           file: "src/payment.py",
           line: 21,
-          message: "O(n^2) 시간복잡도: 2중 중첩 루프.",
+          message: "O(n^2) time complexity: doubly nested loop.",
           rule_id: "PERF-001",
-          suggestion: "해시맵으로 복잡도를 낮추세요.",
+          suggestion: "Use a hash map to reduce the complexity.",
         },
       ],
     });

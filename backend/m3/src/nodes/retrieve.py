@@ -1,10 +1,10 @@
-"""② retrieve — queries → chunks (pgVector KMS 검색 또는 ChromaDB 로컬 검색)
+"""② retrieve — queries → chunks (pgVector KMS search or local ChromaDB search)
 
-USE_PGVECTOR=true  → m0 chunk_embeddings pgVector 유사도 검색
-USE_PGVECTOR=false → ChromaDB 로컬 컬렉션 검색 (기본값 / eval 안전 경로)
+USE_PGVECTOR=true  → pgVector similarity search on m0 chunk_embeddings
+USE_PGVECTOR=false → local ChromaDB collection search (default / safe path for eval)
 
-계약: contracts/README.md 표 ②
-임베딩: src/embeddings.embed_texts — 인덱스와 질의가 반드시 같은 provider/model.
+Contract: contracts/README.md table ②
+Embeddings: src/embeddings.embed_texts — the index and the query must use the same provider/model.
 """
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ from src.embeddings import embed_texts
 load_dotenv()
 log = logging.getLogger(__name__)
 
-# ── pgVector 경로 설정 ────────────────────────────────────────────────────────
+# ── pgVector path settings ────────────────────────────────────────────────────
 
 _KMS_CATEGORIES = ["보안", "코드성능검증", "코딩컨벤션"]
 
@@ -42,7 +42,7 @@ _PATH_RULE_MAP: dict[str, tuple[str, str]] = {
 _RULE_SEVERITY: dict[str, str] = {r: s for r, s in _PATH_RULE_MAP.values()}
 _RULE_ID_RE = re.compile(r"CONV-[A-Z]+-\d+")
 
-# 키워드 기반 rule_id 추론 — m0 데이터는 storage_path/rule_id 없이 내용만 있음
+# Keyword-based rule_id inference — m0 data has only content, without storage_path/rule_id
 _KMS_KEYWORD_MAP: list[tuple[list[str], str, str]] = [
     (["SQL Injection", "Parameterized Query", "sql injection", "f-string SQL", "바인딩", "인젝션", "safe_query"],
      "CONV-SQL-008", "Major"),
@@ -72,19 +72,19 @@ _KMS_KEYWORD_MAP: list[tuple[list[str], str, str]] = [
 
 
 def _infer_rule(content: str, section_header: str, storage_path: str) -> tuple[str, str]:
-    """content / section_header / storage_path 에서 rule_id 와 severity 를 추론한다."""
+    """Infers rule_id and severity from content / section_header / storage_path."""
     combined = (content or "") + " " + (section_header or "")
-    # 1) 정규식으로 직접 추출 (코퍼스 헤더 포함 청크)
+    # 1) Extract directly with a regex (chunks that include the corpus header)
     m = _RULE_ID_RE.search(combined)
     if m:
         rule_id = m.group()
         return rule_id, _RULE_SEVERITY.get(rule_id, "Minor")
-    # 2) storage_path 파일명 stem 매핑
+    # 2) Map from the file name stem of storage_path
     if storage_path:
         stem = storage_path.replace("\\", "/").split("/")[-1].replace(".md", "")
         if stem in _PATH_RULE_MAP:
             return _PATH_RULE_MAP[stem]
-    # 3) 키워드 매핑 (m0 교육 콘텐츠 형식)
+    # 3) Map by keyword (m0 training content format)
     for keywords, rule_id, severity in _KMS_KEYWORD_MAP:
         for kw in keywords:
             if kw in combined:
@@ -96,7 +96,7 @@ def _embed(text: str) -> list[float]:
     return embed_texts([text])[0]
 
 
-# ── pgVector 검색 ─────────────────────────────────────────────────────────────
+# ── pgVector search ───────────────────────────────────────────────────────────
 
 def _retrieve_pgvector(queries: list[str]) -> list[Chunk]:
     import psycopg2
@@ -116,7 +116,7 @@ def _retrieve_pgvector(queries: list[str]) -> list[Chunk]:
     else:
         url = os.getenv("POSTGRES_URL", "")
         if not url:
-            raise RuntimeError("DB_HOST 또는 POSTGRES_URL 환경변수 없음")
+            raise RuntimeError("DB_HOST or POSTGRES_URL environment variable missing")
         conn = psycopg2.connect(dsn=url, connect_timeout=10)
 
     register_vector(conn)
@@ -161,7 +161,7 @@ def _retrieve_pgvector(queries: list[str]) -> list[Chunk]:
     return chunks[:MAX_JUDGE_CHUNKS]
 
 
-# ── ChromaDB 검색 (로컬 백업 / eval 기본 경로) ────────────────────────────────
+# ── ChromaDB search (local backup / default path for eval) ────────────────────
 
 def _retrieve_chroma(queries: list[str]) -> list[Chunk]:
     import chromadb
@@ -173,7 +173,7 @@ def _retrieve_chroma(queries: list[str]) -> list[Chunk]:
     idx_model = (collection.metadata or {}).get("embedding_model")
     if idx_model and idx_model != _active_model():
         raise RuntimeError(
-            f"인덱스/질의 임베딩 불일치: 인덱스={idx_model}, 현재={_active_model()}"
+            f"Index/query embedding mismatch: index={idx_model}, current={_active_model()}"
         )
 
     seen_ids: set[str] = set()
@@ -209,7 +209,7 @@ def _retrieve_chroma(queries: list[str]) -> list[Chunk]:
     return chunks[:MAX_JUDGE_CHUNKS]
 
 
-# ── 공개 노드 함수 ────────────────────────────────────────────────────────────
+# ── public node function ──────────────────────────────────────────────────────
 
 def retrieve(state: ReviewState) -> dict:
     queries: list[str] = state.get("queries", [])
@@ -221,15 +221,15 @@ def retrieve(state: ReviewState) -> dict:
     if use_pgvector:
         try:
             chunks = _retrieve_pgvector(queries)
-            log.info("retrieve: pgVector %d chunks 반환", len(chunks))
+            log.info("retrieve: pgVector returned %d chunks", len(chunks))
             return {"chunks": chunks}
         except Exception as exc:
-            log.warning("retrieve: pgVector 실패, ChromaDB 폴백 — %s", exc)
+            log.warning("retrieve: pgVector failed, falling back to ChromaDB — %s", exc)
 
     try:
         chunks = _retrieve_chroma(queries)
-        log.info("retrieve: ChromaDB %d chunks 반환", len(chunks))
+        log.info("retrieve: ChromaDB returned %d chunks", len(chunks))
         return {"chunks": chunks}
     except Exception as exc:
-        log.error("retrieve: ChromaDB도 실패 — %s", exc)
+        log.error("retrieve: ChromaDB failed too — %s", exc)
         return {"chunks": []}

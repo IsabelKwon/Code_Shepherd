@@ -1,8 +1,8 @@
-"""Task 10 — validation/eval.py TDD 테스트.
+"""Task 10 — validation/eval.py TDD tests.
 
-- fixture 5이슈 전부 탐지 → recall=1.0 / false_alarm=0.0 / PASS
-- 출력에 이슈 추가 → false_alarm 증가
-- 출력에서 이슈 제거 → recall < 1.0
+- all 5 fixture issues detected → recall=1.0 / false_alarm=0.0 / PASS
+- an issue added to the output → false_alarm increases
+- an issue removed from the output → recall < 1.0
 """
 from pathlib import Path
 
@@ -29,7 +29,7 @@ def _make_output(agent: str, issues: list[Issue]) -> AgentOutput:
     )
 
 
-# ── 골든 5 이슈 (기대값 일치) ──────────────────────
+# ── the golden 5 issues (match the expected values) ─
 
 _TV_ISSUES = [
     Issue(severity="Major", file="(전체)", line=None, message="cov20%", rule_id="TEST-001"),
@@ -38,13 +38,13 @@ _TV_ISSUES = [
 ]
 _PERF_ISSUES = [
     Issue(severity="Major", file="src/posts.py", line=7, message="N+1", rule_id="PERF-002"),
-    # NOTE: complexity.py는 loop lineno=18 보고 (expected_output.json 에는 16 — 매칭은 rule_id+file)
+    # NOTE: complexity.py reports loop lineno=18 (expected_output.json has 16 — matching uses rule_id+file)
     Issue(severity="Minor", file="src/posts.py", line=18, message="O(n^2)", rule_id="PERF-001"),
 ]
 
 
 def test_eval_fixture_recall_1_pass():
-    """기대값 5이슈 전부 탐지 → recall=1.0, false_alarm=0.0, PASS."""
+    """All 5 expected issues detected → recall=1.0, false_alarm=0.0, PASS."""
     outputs = [
         _make_output("test_verification", _TV_ISSUES),
         _make_output("performance", _PERF_ISSUES),
@@ -56,7 +56,7 @@ def test_eval_fixture_recall_1_pass():
 
 
 def test_eval_extra_issue_increases_false_alarm():
-    """출력에 이슈 1개 추가 → false_alarm > 0."""
+    """1 issue added to the output → false_alarm > 0."""
     extra_issue = Issue(
         severity="Minor", file="src/posts.py", line=99, message="extra", rule_id="TEST-004"
     )
@@ -69,8 +69,8 @@ def test_eval_extra_issue_increases_false_alarm():
 
 
 def test_eval_missing_issue_drops_recall():
-    """기대값 이슈 하나 제거 → recall < 1.0."""
-    # TEST-004 get_posts (line=4) 제거
+    """One expected issue removed → recall < 1.0."""
+    # Remove TEST-004 get_posts (line=4)
     partial_tv = [
         Issue(severity="Major", file="(전체)", line=None, message="cov", rule_id="TEST-001"),
         Issue(severity="Minor", file="src/posts.py", line=16, message="find_dups", rule_id="TEST-004"),

@@ -1,5 +1,5 @@
 /**
- * 팀 관리 화면 — 멤버 CRUD (팀 전환·생성은 사이드바).
+ * Team management page — member CRUD (switching and creating teams is in the sidebar).
  */
 
 import { useEffect, useState } from "react";
@@ -98,14 +98,14 @@ export default function Team() {
     mutationFn: (payload: { user_id?: string; github_id?: string }) =>
       teamsApi.createInvitation(selectedTeamId!, payload),
     onSuccess: () => {
-      setInviteMessage("팀 초대를 보냈습니다");
+      setInviteMessage("Team invitation sent");
       setMemberSearch("");
       setGithubIdInput("");
       setSearchResults([]);
       setTimeout(() => setInviteMessage(null), 3000);
     },
     onError: () => {
-      setInviteMessage("초대에 실패했습니다. GitHub ID를 확인해 주세요.");
+      setInviteMessage("The invitation failed. Check the GitHub ID.");
       setTimeout(() => setInviteMessage(null), 4000);
     },
   });
@@ -145,9 +145,9 @@ export default function Team() {
   if (teams.length === 0) {
     return (
       <div className="max-w-4xl mx-auto px-6 py-8">
-        <h1 className="text-2xl font-semibold text-notion-text mb-4">팀 멤버 관리</h1>
+        <h1 className="text-2xl font-semibold text-notion-text mb-4">Team Members</h1>
         <p className="text-sm text-notion-text-secondary">
-          참여 중인 팀이 없습니다. 사이드바에서 팀을 만들어 주세요.
+          You are not in any team. Create one in the sidebar.
         </p>
       </div>
     );
@@ -155,14 +155,14 @@ export default function Team() {
 
   return (
     <div className="max-w-4xl mx-auto px-6 py-8">
-      <h1 className="text-2xl font-semibold text-notion-text mb-2">팀 멤버 관리</h1>
+      <h1 className="text-2xl font-semibold text-notion-text mb-2">Team Members</h1>
       <p className="text-sm text-notion-text-secondary mb-6">
-        팀 전환·생성은 사이드바 워크스페이스에서 할 수 있습니다.
+        Switch or create teams in the sidebar workspace.
       </p>
 
       <div className="flex flex-wrap items-center gap-2 mb-6">
         <label htmlFor="team-page-switcher" className="text-sm text-notion-text-secondary">
-          편집할 팀
+          Team to edit
         </label>
         <select
           id="team-page-switcher"
@@ -184,7 +184,7 @@ export default function Team() {
             className="text-xs px-2 py-1 rounded border border-red-200 text-red-600 hover:bg-red-50"
             data-testid={`delete-team-${selectedTeamId}`}
           >
-            팀 삭제
+            Delete team
           </button>
         )}
       </div>
@@ -192,10 +192,10 @@ export default function Team() {
       {selectedTeamId ? (
         <div className="bg-white border border-notion-border rounded-lg">
           <div className="px-4 py-3 border-b border-notion-border">
-            <h2 className="text-sm font-medium text-notion-text">멤버 관리</h2>
+            <h2 className="text-sm font-medium text-notion-text">Manage Members</h2>
             {!isLead && (
               <p className="text-xs text-notion-text-secondary mt-1">
-                멤버 추가·제거는 팀장만 가능합니다.
+                Only the team lead can add or remove members.
               </p>
             )}
           </div>
@@ -216,7 +216,7 @@ export default function Team() {
                     onKeyDown={(e) => {
                       if (e.key === "Enter") handleGithubInvite();
                     }}
-                    placeholder="GitHub ID (예: octocat)"
+                    placeholder="GitHub ID (e.g. octocat)"
                     className="flex-1 text-sm border border-notion-border rounded px-3 py-2 focus:outline-none focus:ring-1 focus:ring-notion-text"
                     data-testid="github-id-invite-input"
                   />
@@ -227,7 +227,7 @@ export default function Team() {
                     className="text-sm px-3 py-2 rounded border border-notion-border hover:bg-sidebar-hover disabled:opacity-50"
                     data-testid="github-id-invite-button"
                   >
-                    초대
+                    Invite
                   </button>
                 </div>
                 <div className="relative">
@@ -239,7 +239,7 @@ export default function Team() {
                     type="text"
                     value={memberSearch}
                     onChange={(e) => void handleSearch(e.target.value)}
-                    placeholder="사용자 검색 (GitHub ID 또는 이름)"
+                    placeholder="Search users (GitHub ID or name)"
                     className="w-full text-sm border border-notion-border rounded pl-8 pr-3 py-2 focus:outline-none focus:ring-1 focus:ring-notion-text"
                     data-testid="user-search-input"
                   />
@@ -271,7 +271,7 @@ export default function Team() {
                           onClick={() => inviteMember.mutate({ user_id: u.id })}
                           className="p-1 rounded hover:bg-sidebar-active text-notion-text-secondary"
                           data-testid={`invite-member-${u.id}`}
-                          aria-label={`${u.login} 초대`}
+                          aria-label={`Invite ${u.login}`}
                         >
                           <UserPlus size={14} />
                         </button>
@@ -310,7 +310,7 @@ export default function Team() {
                         }`}
                         data-testid={`member-role-${m.user_id}`}
                       >
-                        {m.role === "lead" ? "팀장" : "팀원"}
+                        {m.role === "lead" ? "Team Lead" : "Member"}
                       </span>
                     </div>
                   </div>
@@ -328,14 +328,14 @@ export default function Team() {
                         className="text-xs px-2 py-1 rounded border border-notion-border hover:bg-sidebar-hover text-notion-text-secondary"
                         data-testid={`toggle-role-${m.user_id}`}
                       >
-                        {m.role === "lead" ? "팀원으로" : "팀장으로"}
+                        {m.role === "lead" ? "Make member" : "Make lead"}
                       </button>
                       <button
                         type="button"
                         onClick={() => removeMember.mutate(m.user_id)}
                         className="p-1.5 rounded hover:bg-red-100 text-notion-text-secondary hover:text-red-500"
                         data-testid={`remove-member-${m.user_id}`}
-                        aria-label="멤버 제거"
+                        aria-label="Remove member"
                       >
                         <UserMinus size={14} />
                       </button>
@@ -346,14 +346,14 @@ export default function Team() {
 
               {members.length === 0 && (
                 <p className="text-sm text-notion-text-secondary text-center py-4">
-                  멤버가 없습니다
+                  No members
                 </p>
               )}
             </div>
           </div>
         </div>
       ) : (
-        <p className="text-sm text-notion-text-secondary">팀을 선택해 주세요.</p>
+        <p className="text-sm text-notion-text-secondary">Select a team.</p>
       )}
     </div>
   );

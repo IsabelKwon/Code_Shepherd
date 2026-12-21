@@ -1,5 +1,5 @@
 /**
- * m4 서비스(포트 8005) 전용 API 클라이언트 — apiClient(api-core 전용, 사용 금지)와 분리됨 (FRONTEND_SPEC Section 0).
+ * API client for the m4 service (port 8005) only — separate from apiClient (api-core only, do not use here) (FRONTEND_SPEC Section 0).
  */
 
 import axios from "axios";

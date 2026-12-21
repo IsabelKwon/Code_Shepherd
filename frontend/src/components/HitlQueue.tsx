@@ -16,9 +16,9 @@ const STATUS_COLOR: Record<string, string> = {
   reprocessing: "#6366f1",
 };
 const STAGE_LABEL: Record<string, string> = {
-  stage2_validate:           "Markdown 검증",
-  stage4_chunk_validate:     "청크 검증",
-  stage5b_metadata_validate: "KB 카테고리 검증",
+  stage2_validate:           "Markdown validation",
+  stage4_chunk_validate:     "Chunk validation",
+  stage5b_metadata_validate: "KB category validation",
 };
 const PAGE_SIZE = 20;
 
@@ -69,7 +69,7 @@ export function HitlQueue() {
       setTotal(data.total);
       setOffset(pageOffset);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "조회 실패");
+      setError(e instanceof Error ? e.message : "Failed to load");
     } finally {
       setLoading(false);
     }
@@ -112,7 +112,7 @@ export function HitlQueue() {
     try {
       setKbSuggestion(await suggestCategory(item.queue_id));
     } catch (e) {
-      setActionMsg(e instanceof Error ? e.message : "제안 조회 실패");
+      setActionMsg(e instanceof Error ? e.message : "Failed to load the suggestion");
     } finally {
       setKbLoading(false);
     }
@@ -120,7 +120,7 @@ export function HitlQueue() {
 
   const handleKbApply = async (item: HitlQueueItem) => {
     const category = kbInput.trim() || kbSelected;
-    if (!category) { setActionMsg("카테고리를 선택하거나 입력하세요."); return; }
+    if (!category) { setActionMsg("Select or enter a category."); return; }
     setBusy(true);
     try {
       const res = await applyCategory(item.queue_id, category, "");
@@ -131,7 +131,7 @@ export function HitlQueue() {
       await load(offset);
       setSelected(null);
     } catch (e) {
-      setActionMsg(e instanceof Error ? e.message : "적용 실패");
+      setActionMsg(e instanceof Error ? e.message : "Failed to apply");
     } finally {
       setBusy(false);
     }
@@ -146,12 +146,12 @@ export function HitlQueue() {
       await load(offset);
       setSelected(null);
     } catch (e) {
-      setActionMsg(e instanceof Error ? e.message : "오류 발생");
+      setActionMsg(e instanceof Error ? e.message : "An error occurred");
     } finally { setBusy(false); }
   };
 
   const handleReject = async (item: HitlQueueItem, note: string) => {
-    if (!note.trim()) { setActionMsg("거부 사유를 입력하세요."); return; }
+    if (!note.trim()) { setActionMsg("Enter a reason for rejection."); return; }
     setBusy(true); setActionMsg(null);
     try {
       const res = await rejectHitl(item.queue_id, { reviewer_id: reviewerId, review_note: note });
@@ -159,7 +159,7 @@ export function HitlQueue() {
       await load(offset);
       setSelected(null);
     } catch (e) {
-      setActionMsg(e instanceof Error ? e.message : "오류 발생");
+      setActionMsg(e instanceof Error ? e.message : "An error occurred");
     } finally { setBusy(false); }
   };
 
@@ -171,7 +171,7 @@ export function HitlQueue() {
       await load(offset);
       setSelected(null);
     } catch (e) {
-      setActionMsg(e instanceof Error ? e.message : "오류 발생");
+      setActionMsg(e instanceof Error ? e.message : "An error occurred");
     } finally { setBusy(false); }
   };
 
@@ -188,9 +188,9 @@ export function HitlQueue() {
     <div style={{ fontFamily: "system-ui, sans-serif" }}>
       {/* Header */}
       <div style={{ marginBottom: 16 }}>
-        <h2 style={{ margin: "0 0 4px", fontSize: 18, fontWeight: 700 }}>HITL 검토 큐</h2>
+        <h2 style={{ margin: "0 0 4px", fontSize: 18, fontWeight: 700 }}>HITL Review Queue</h2>
         <p style={{ margin: 0, fontSize: 13, color: "#6b7280" }}>
-          수동 검토가 필요한 문서를 확인하고 승인·거부·재처리합니다.
+          Review documents that need manual checks, then approve, reject or reprocess them.
         </p>
       </div>
 
@@ -211,7 +211,7 @@ export function HitlQueue() {
             onClick={() => setTab(s)}
           >
             <span style={{ width: 8, height: 8, borderRadius: "50%", background: tab === s ? "rgba(255,255,255,0.6)" : STATUS_COLOR[s], display: "inline-block" }} />
-            {{ pending: "대기 중", reprocessing: "재처리 중", approved: "승인됨", rejected: "거부됨" }[s]}
+            {{ pending: "Pending", reprocessing: "Reprocessing", approved: "Approved", rejected: "Rejected" }[s]}
           </button>
         ))}
         <button
@@ -232,7 +232,7 @@ export function HitlQueue() {
           {/* Pagination */}
           {total > 0 && (
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "4px 2px" }}>
-              <span style={{ fontSize: 12, color: "#64748b" }}>총 {total}건{canDelete && hiddenCount > 0 ? ` (${hiddenCount}건 숨김)` : ""}</span>
+              <span style={{ fontSize: 12, color: "#64748b" }}>{total} total{canDelete && hiddenCount > 0 ? ` (${hiddenCount} hidden)` : ""}</span>
               <div style={{ display: "flex", gap: 4 }}>
                 <button style={{ padding: "3px 10px", borderRadius: 6, border: "1px solid #e2e8f0", background: "#f8fafc", fontSize: 14, cursor: "pointer", color: "#475569" }} disabled={offset === 0 || loading} onClick={() => void load(Math.max(0, offset - PAGE_SIZE))}>‹</button>
                 <span style={{ fontSize: 12, color: "#64748b", lineHeight: "28px" }}>{Math.floor(offset / PAGE_SIZE) + 1} / {Math.ceil(total / PAGE_SIZE)}</span>
@@ -241,10 +241,10 @@ export function HitlQueue() {
             </div>
           )}
 
-          {loading && <p style={{ fontSize: 13, color: "#9ca3af", textAlign: "center", padding: 24 }}>로딩 중...</p>}
+          {loading && <p style={{ fontSize: 13, color: "#9ca3af", textAlign: "center", padding: 24 }}>Loading...</p>}
           {!loading && visibleItems.length === 0 && (
             <p style={{ fontSize: 13, color: "#9ca3af", textAlign: "center", padding: 24 }}>
-              {canDelete && hiddenCount > 0 ? `${hiddenCount}건이 숨김 처리됨` : "항목이 없습니다."}
+              {canDelete && hiddenCount > 0 ? `${hiddenCount} hidden` : "No items."}
             </p>
           )}
 
@@ -277,7 +277,7 @@ export function HitlQueue() {
                 {item.reason}
               </div>
               {item.quality_score !== null && (
-                <div style={{ fontSize: 12, color: "#6b7280" }}>품질 점수: <strong>{item.quality_score!.toFixed(2)}</strong></div>
+                <div style={{ fontSize: 12, color: "#6b7280" }}>Quality score: <strong>{item.quality_score!.toFixed(2)}</strong></div>
               )}
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 6 }}>
                 <span style={{ fontSize: 11, color: "#9ca3af" }}>{item.created_at.slice(0, 19).replace("T", " ")}</span>
@@ -289,7 +289,7 @@ export function HitlQueue() {
                       border: "1px solid #e2e8f0", background: "#f8fafc",
                       color: "#94a3b8", cursor: "pointer",
                     }}
-                  >삭제</button>
+                  >Delete</button>
                 )}
               </div>
             </div>
@@ -302,13 +302,13 @@ export function HitlQueue() {
                 onClick={() => setShowHidden(v => !v)}
                 style={{ fontSize: 12, color: "#6366f1", background: "none", border: "none", cursor: "pointer" }}
               >
-                {showHidden ? "▲ 숨김 목록 접기" : `▼ 숨긴 항목 ${hiddenCount}건 보기`}
+                {showHidden ? "▲ Collapse hidden items" : `▼ Show ${hiddenCount} hidden items`}
               </button>
               <span style={{ color: "#e2e8f0" }}>|</span>
               <button
                 onClick={restoreAll}
                 style={{ fontSize: 12, color: "#94a3b8", background: "none", border: "none", cursor: "pointer" }}
-              >전체 복원</button>
+              >Restore all</button>
             </div>
           )}
         </div>
@@ -343,7 +343,7 @@ export function HitlQueue() {
             minHeight: 240, borderRadius: 12, border: "1px dashed #e2e8f0",
             background: "#fafafa", color: "#94a3b8", fontSize: 13,
           }}>
-            ← 항목을 선택하면 상세 정보가 표시됩니다
+            ← Select an item to see its details
           </div>
         )}
       </div>
@@ -387,12 +387,12 @@ function ItemDetail({
       const mdRes = await onLoadMarkdown(item.queue_id);
       md = mdRes.markdown;
     } catch (e) {
-      md = `Markdown 로드 실패: ${e instanceof Error ? e.message : "알 수 없는 오류"}`;
+      md = `Failed to load Markdown: ${e instanceof Error ? e.message : "Unknown error"}`;
     }
     try {
       images = await onGetPageImages(item.queue_id);
     } catch {
-      // 이미지 로드 실패는 무시 — 마크다운은 표시
+      // Ignore image load failures — still show the markdown
     }
     setSplitData({ markdown: md, pageImages: images });
     setSplitLoading(false);
@@ -418,29 +418,29 @@ function ItemDetail({
           background: { pending: "#f59e0b", approved: "#22c55e", rejected: "#ef4444", reprocessing: "#6366f1" }[item.status] ?? "#94a3b8",
           padding: "3px 10px", borderRadius: 12,
         }}>
-          {{ pending: "대기 중", approved: "승인됨", rejected: "거부됨", reprocessing: "재처리 중" }[item.status]}
+          {{ pending: "Pending", approved: "Approved", rejected: "Rejected", reprocessing: "Reprocessing" }[item.status]}
         </span>
-        <span style={{ fontSize: 13, fontWeight: 700, color: "#1e293b" }}>항목 상세</span>
+        <span style={{ fontSize: 13, fontWeight: 700, color: "#1e293b" }}>Item Details</span>
       </div>
 
       {/* Info rows */}
       <Row label="Queue ID"   value={item.queue_id}                       mono />
       <Row label="Doc ID"     value={item.doc_id}                         mono />
-      <Row label="단계"        value={STAGE_LABEL[item.stage] ?? item.stage} />
-      <Row label="사유"        value={item.reason} />
-      {item.original_filename && <Row label="원본 파일"  value={item.original_filename} />}
-      {item.file_type         && <Row label="파일 유형"  value={item.file_type.toUpperCase()} />}
-      {item.parser_used       && <Row label="파서"       value={item.parser_used} />}
+      <Row label="Stage"        value={STAGE_LABEL[item.stage] ?? item.stage} />
+      <Row label="Reason"        value={item.reason} />
+      {item.original_filename && <Row label="Original file"  value={item.original_filename} />}
+      {item.file_type         && <Row label="File type"  value={item.file_type.toUpperCase()} />}
+      {item.parser_used       && <Row label="Parser"       value={item.parser_used} />}
       {item.quality_score !== null && item.quality_score !== undefined && (
-        <Row label="품질 점수" value={item.quality_score.toFixed(3)} />
+        <Row label="Quality score" value={item.quality_score.toFixed(3)} />
       )}
-      {item.reviewer_id  && <Row label="검토자"    value={item.reviewer_id} />}
-      {item.review_note  && <Row label="검토 메모" value={item.review_note} />}
+      {item.reviewer_id  && <Row label="Reviewer"    value={item.reviewer_id} />}
+      {item.review_note  && <Row label="Review note" value={item.review_note} />}
 
       {/* Issue list */}
       {qualityIssues.length > 0 && (
         <div style={{ marginTop: 12, padding: "10px 12px", background: "#fffbeb", borderRadius: 8, border: "1px solid #fde68a" }}>
-          <span style={{ fontSize: 12, fontWeight: 600, color: "#92400e", display: "block", marginBottom: 6 }}>이슈 목록</span>
+          <span style={{ fontSize: 12, fontWeight: 600, color: "#92400e", display: "block", marginBottom: 6 }}>Issues</span>
           <ul style={{ margin: 0, padding: "0 0 0 16px" }}>
             {qualityIssues.map((issue, i) => (
               <li key={i} style={{ fontSize: 13, color: "#b45309", marginBottom: 3 }}>{issue}</li>
@@ -456,7 +456,7 @@ function ItemDetail({
           disabled={splitLoading}
           onClick={() => void handleLoadSplitView()}
         >
-          {splitLoading ? "로딩 중..." : "📄 Markdown 미리보기"}
+          {splitLoading ? "Loading..." : "📄 Preview Markdown"}
         </button>
         {splitData !== null && (
           <div style={{ marginTop: 8, height: "calc(100vh - 320px)", minHeight: 540, borderRadius: 8, overflow: "hidden", border: "1px solid #e2e8f0" }}>
@@ -469,13 +469,13 @@ function ItemDetail({
       {isKbEvolution && isPending && (
         <div style={{ marginTop: 16, padding: "14px 16px", borderRadius: 10, background: "#eef2ff", border: "1px solid #c7d2fe" }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
-            <span style={{ fontSize: 13, fontWeight: 700, color: "#4338ca" }}>AI 카테고리 제안</span>
+            <span style={{ fontSize: 13, fontWeight: 700, color: "#4338ca" }}>AI Category Suggestion</span>
             <button
               style={{ padding: "5px 12px", borderRadius: 8, border: "none", background: "#6366f1", color: "#fff", fontWeight: 600, fontSize: 12, cursor: "pointer" }}
               disabled={kbLoading || busy}
               onClick={onKbSuggest}
             >
-              {kbLoading ? "조회 중..." : "AI 제안 받기"}
+              {kbLoading ? "Loading..." : "Get AI suggestion"}
             </button>
           </div>
           {kbSuggestion && (
@@ -496,14 +496,14 @@ function ItemDetail({
                 ))}
               </div>
               {kbSuggestion.alternatives.length > 0 && (
-                <p style={{ fontSize: 11, color: "#6b7280", margin: "0 0 8px" }}>차선책: {kbSuggestion.alternatives.join(", ")}</p>
+                <p style={{ fontSize: 11, color: "#6b7280", margin: "0 0 8px" }}>Alternatives: {kbSuggestion.alternatives.join(", ")}</p>
               )}
             </>
           )}
           <div style={{ display: "flex", gap: 8, marginTop: 4 }}>
             <input
               style={{ flex: 1, padding: "7px 12px", borderRadius: 8, border: "1px solid #cbd5e1", fontSize: 13, outline: "none" }}
-              placeholder="직접 입력 (새 카테고리명)"
+              placeholder="Enter manually (new category name)"
               value={kbInput}
               onChange={(e) => { onKbInputChange(e.target.value); onKbSelect(""); }}
               disabled={busy}
@@ -512,7 +512,7 @@ function ItemDetail({
               style={{ padding: "8px 16px", borderRadius: 8, border: "none", background: "#22c55e", color: "#fff", fontWeight: 600, fontSize: 13, cursor: "pointer" }}
               disabled={busy || !kbReady}
               onClick={onKbApply}
-            >확정 적용</button>
+            >Apply</button>
           </div>
         </div>
       )}
@@ -524,20 +524,20 @@ function ItemDetail({
             style={{ padding: "10px 16px", borderRadius: 8, border: "none", background: "#22c55e", color: "#fff", fontWeight: 600, fontSize: 14, cursor: "pointer" }}
             disabled={busy}
             onClick={() => onApprove(item, true)}
-          >✅ 승인 (현재 Markdown으로 청킹 진행)</button>
-          <p style={{ margin: "0 0 4px", fontSize: 11, color: "#6b7280" }}>현재 변환된 Markdown을 그대로 승인하고 다음 단계(청킹)를 시작합니다.</p>
+          >✅ Approve (chunk the current Markdown)</button>
+          <p style={{ margin: "0 0 4px", fontSize: 11, color: "#6b7280" }}>Approves the converted Markdown as-is and starts the next stage (chunking).</p>
 
           <button
             style={{ padding: "8px 16px", borderRadius: 8, border: "none", background: "#f59e0b", color: "#fff", fontWeight: 600, fontSize: 13, cursor: "pointer", marginTop: 4 }}
             disabled={busy}
             onClick={() => onReprocess(item, true)}
-          >⚡ 강제 진행 (품질 기준 무시)</button>
-          <p style={{ margin: "0 0 4px", fontSize: 11, color: "#6b7280" }}>품질 점수 기준을 무시하고 현재 상태로 강제 청킹합니다.</p>
+          >⚡ Force continue (ignore quality threshold)</button>
+          <p style={{ margin: "0 0 4px", fontSize: 11, color: "#6b7280" }}>Ignores the quality score threshold and chunks the document in its current state.</p>
 
           <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
             <input
               style={{ flex: 1, padding: "7px 12px", borderRadius: 8, border: "1px solid #cbd5e1", fontSize: 13, outline: "none" }}
-              placeholder="거부 사유 입력..."
+              placeholder="Reason for rejection..."
               value={rejectNote}
               onChange={(e) => setRejectNote(e.target.value)}
               disabled={busy}
@@ -546,7 +546,7 @@ function ItemDetail({
               style={{ padding: "8px 16px", borderRadius: 8, border: "none", background: "#ef4444", color: "#fff", fontWeight: 600, fontSize: 13, cursor: "pointer" }}
               disabled={busy || !rejectNote.trim()}
               onClick={() => onReject(item, rejectNote)}
-            >거부</button>
+            >Reject</button>
           </div>
         </div>
       )}

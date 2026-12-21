@@ -1,4 +1,4 @@
-"""Neo4j 읽기 전용 쿼리 — 유튜브 추천용 메타데이터 조회."""
+"""Read-only Neo4j queries — metadata lookup for YouTube recommendations."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from pydantic import BaseModel
 from app.neo4j_client import get_driver, get_database
 
 
-# ── Response 스키마 ──────────────────────────────────────────────────────────
+# ── response schemas ─────────────────────────────────────────────────────────
 
 class ConceptOverview(BaseModel):
     concept_name: str
@@ -108,7 +108,7 @@ LIMIT 1
 """
 
 
-# ── 쿼리 함수 ────────────────────────────────────────────────────────────────
+# ── query functions ──────────────────────────────────────────────────────────
 
 async def fetch_overview() -> GraphOverviewResponse:
     driver = get_driver()
@@ -142,7 +142,7 @@ async def fetch_concept(keyword: str) -> ConceptGraphResponse | None:
     if record is None:
         return None
 
-    # (mechanism_name → [CodeExampleMeta]) 재구성
+    # Rebuild (mechanism_name → [CodeExampleMeta])
     mech_map: dict[str, list[CodeExampleMeta]] = {}
     for pair in record["mech_ce_pairs"]:
         mech_name = pair.get("mechanism_name")

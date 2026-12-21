@@ -1,6 +1,6 @@
-"""webhook.py 테스트 — 서명검증·action 필터·diff fetch·오케스트레이션 연결.
+"""webhook.py tests — signature verification, action filter, diff fetch, orchestration link.
 
-실제 GitHub/도구/네트워크 없이 통과해야 한다(fetch_diff·analyze를 Mock).
+Must pass without real GitHub/tools/network (fetch_diff and analyze are mocked).
 """
 
 import hashlib
@@ -52,7 +52,7 @@ def _sign(secret: str, body: bytes) -> str:
     return "sha256=" + hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
 
 
-# ── 서명 검증 단위 ──
+# ── signature verification unit ──
 
 def test_verify_signature_skips_when_no_secret():
     assert verify_signature(None, b"body", None) is True
@@ -72,7 +72,7 @@ def test_verify_signature_rejects_missing_header():
     assert verify_signature("s3cr3t", b"hello", None) is False
 
 
-# ── 엔드포인트 ──
+# ── endpoints ──
 
 @pytest.fixture(autouse=True)
 def _patch(monkeypatch):

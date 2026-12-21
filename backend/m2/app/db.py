@@ -4,24 +4,24 @@ import ssl
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession, async_sessionmaker
 
-# Cloud SQL (PostgreSQL) 연결
-# 로컬 개발: Cloud SQL Auth Proxy 사용 (localhost:5432)
-# Cloud Run / GCE: unix socket 경로 사용
+# Cloud SQL (PostgreSQL) connection
+# Local development: use the Cloud SQL Auth Proxy (localhost:5432)
+# Cloud Run / GCE: use the unix socket path
 #
-# 로컬 proxy 예시:
+# Local proxy example:
 #   DATABASE_URL=postgresql+asyncpg://user:password@localhost:5432/dev2_db
 #
-# Cloud Run 예시:
+# Cloud Run example:
 #   DATABASE_URL=postgresql+asyncpg://user:password@/dev2_db?host=/cloudsql/project:region:instance
 DATABASE_URL = os.getenv(
     "DATABASE_URL",
     "postgresql+asyncpg://user:password@localhost:5432/dev2_db"
 )
 
-# [CLAUDE.md §6] 자격증명이 포함된 DATABASE_URL을 stdout에 출력하지 않는다.
-# [CLAUDE.md §10-3] Lazy 초기화 패턴
-# asyncpg 미설치 환경(CI/테스트)에서 db.py import 시 에러가 나지 않도록
-# create_async_engine + sessionmaker를 최초 사용 시점까지 지연한다.
+# [CLAUDE.md §6] Do not print DATABASE_URL, which contains credentials, to stdout.
+# [CLAUDE.md §10-3] Lazy initialization pattern
+# Delay create_async_engine + sessionmaker until first use so that importing db.py
+# does not fail in environments without asyncpg (CI/tests).
 _engine = None
 _session_factory = None
 
@@ -29,8 +29,8 @@ _session_factory = None
 def _get_engine():
     global _engine
     if _engine is None:
-        # asyncpg는 sslmode를 지원하지 않으므로 localhost가 아닌 경우 connect_args로 SSL 활성화
-        # Cloud SQL은 자체 인증서를 사용하므로 verify_mode=CERT_NONE으로 설정
+        # asyncpg does not support sslmode, so enable SSL through connect_args when the host is not localhost
+        # Cloud SQL uses its own certificate, so set verify_mode=CERT_NONE
         is_remote = "localhost" not in DATABASE_URL and "127.0.0.1" not in DATABASE_URL
         if is_remote:
             ssl_ctx = ssl.create_default_context()
@@ -71,14 +71,14 @@ def _safe_db_value(v, default=""):
 
 def AsyncSessionLocal():
     """
-    AsyncSession 컨텍스트 매니저를 반환한다.
+    Returns an AsyncSession context manager.
 
-    사용 패턴:
+    Usage:
         async with AsyncSessionLocal() as s:
             await s.execute(...)
 
-    최초 호출 시 asyncpg 엔진을 lazy 초기화한다.
-    테스트에서 patch("dev2.db.AsyncSessionLocal")으로 교체 가능.
+    Lazily initializes the asyncpg engine on the first call.
+    Can be replaced in tests with patch("dev2.db.AsyncSessionLocal").
     """
     return _get_session_factory()()
 
@@ -90,7 +90,7 @@ async def insert_scan_execution(
     developer_id: str | None = None,
     trace_id: str | None = None,
 ) -> int:
-    """scan_executions에 스캔 실행 기록을 INSERT하고 생성된 id를 반환한다."""
+    """INSERTs a scan execution record into scan_executions and returns the created id."""
     async with AsyncSessionLocal() as s:
         r = await s.execute(text("""
             INSERT INTO scan_executions (task_id, pr_id, execution_ms, user_id)
@@ -161,7 +161,7 @@ async def insert_scan_issues(scan_id: int, issues: list[dict], agent: str):
         await s.commit()
 
 
-# severity 매핑: scan_issues(Critical/Major/Minor) → review_issue(critical/high/medium)
+# severity mapping: scan_issues(Critical/Major/Minor) → review_issue(critical/high/medium)
 _REVIEW_SEVERITY_MAP: dict[str, str] = {
     "Critical": "critical",
     "Major":    "high",
@@ -170,8 +170,8 @@ _REVIEW_SEVERITY_MAP: dict[str, str] = {
 
 
 async def _lookup_pull_request_id(pr_id: str) -> str | None:
-    """pull_requests.github_pr_number로 pull_requests.id(uuid)를 조회한다.
-    찾지 못하면 None 반환 (review_issue.pull_request_id는 nullable).
+    """Looks up pull_requests.id (uuid) by pull_requests.github_pr_number.
+    Returns None if not found (review_issue.pull_request_id is nullable).
     """
     try:
         pr_number = int(pr_id)
@@ -193,17 +193,17 @@ async def insert_review_issues(
     user_id: str | None,
     tech_stack: list[str],
 ) -> None:
-    """review_issue 테이블에 이슈별 행을 INSERT한다.
+    """INSERTs one row per issue into the review_issue table.
 
-    scan_issues와 달리 pull_request_id(uuid), programming_language, framework,
-    name_of_function 컬럼을 사용하며, severity는 critical/high/medium 체계를 따른다.
+    Unlike scan_issues, it uses the pull_request_id (uuid), programming_language, framework and
+    name_of_function columns, and severity follows the critical/high/medium scale.
 
     Args:
-        issues:     enriched 이슈 목록
+        issues:     list of enriched issues
         agent:      'static_analysis' | 'security_scan'
-        pr_id:      GitHub PR 번호 (pull_requests 조회에 사용)
-        user_id:    개발자 UUID
-        tech_stack: 개발자 기술 스택 (예: ["python", "fastapi"])
+        pr_id:      GitHub PR number (used to look up pull_requests)
+        user_id:    developer UUID
+        tech_stack: the developer's tech stack (e.g. ["python", "fastapi"])
     """
     if not issues:
         return
@@ -252,7 +252,7 @@ async def insert_aggregated_result(
     issues: list[dict],
     summary: dict,
 ) -> None:
-    """aggregate_node 결과를 scan_executions + scan_issues + scan_summaries에 한 번에 적재한다."""
+    """Stores the aggregate_node result in scan_executions + scan_issues + scan_summaries in one go."""
     scan_id = await insert_scan_execution(task_id, pr_id, execution_ms=0, developer_id=developer_id)
     if issues:
         agent = issues[0].get("agent", "static_analysis")
@@ -265,8 +265,8 @@ async def insert_aggregated_result(
 
 
 def _jload(value, default):
-    """JSONB 컬럼을 파싱한다. 드라이버가 dict/list로 이미 디코드했으면 그대로,
-    문자열이면 json.loads, 그 외/실패면 default를 반환한다."""
+    """Parses a JSONB column. Returned as-is if the driver already decoded it to dict/list,
+    json.loads for a string, otherwise/on failure the default."""
     if value is None:
         return default
     if isinstance(value, (dict, list)):
@@ -279,15 +279,15 @@ def _jload(value, default):
 
 async def fetch_scan_results_by_task(task_id: str) -> list[dict]:
     """
-    task_id로 적재된 스캔 결과를 Dev4 입력(all_results) 형태로 복원한다 (DB 릴레이).
+    Restores the scan results stored under a task_id into the Dev4 input (all_results) shape (DB relay).
 
-    Dev2/Dev3가 scan_executions / scan_issues / scan_summaries에 저장한 데이터를
-    agent별 AgentOutput dict 리스트로 재구성한다. 이슈가 없는(clean) 에이전트는
-    집계에 기여하지 않으므로 결과에서 생략한다.
+    Rebuilds the data that Dev2/Dev3 saved in scan_executions / scan_issues / scan_summaries
+    as a list of AgentOutput dicts per agent. Agents without issues (clean) do not
+    contribute to the aggregate, so they are omitted from the result.
 
     Returns:
         [{"agent", "task_id", "issues": [...], "summary": {...}, "execution_ms"}, ...]
-        해당 task_id의 적재 결과가 없으면 빈 리스트.
+        Empty list if nothing is stored for the task_id.
     """
     async with AsyncSessionLocal() as s:
         issue_rows = (await s.execute(text("""
@@ -344,7 +344,7 @@ async def fetch_scan_results_by_task(task_id: str) -> list[dict]:
             "taxonomy":                _jload(r["taxonomy"], {}),
         })
 
-    # 집계 테이블 값으로 summary 덮어쓰기 (scan_summaries가 정확한 집계)
+    # Overwrite summary with the aggregate table values (scan_summaries has the exact totals)
     for sr in summary_rows:
         if sr["agent"] in by_agent:
             by_agent[sr["agent"]]["summary"] = {
@@ -358,7 +358,7 @@ async def fetch_scan_results_by_task(task_id: str) -> list[dict]:
 
 async def insert_scan_summary(scan_id: int, agent: str, summary: dict):
     async with AsyncSessionLocal() as s:
-        # UPSERT: 재스캔 시 덮어쓰기 (uq_scan_summaries_scan_agent 활용)
+        # UPSERT: overwrite on re-scan (uses uq_scan_summaries_scan_agent)
         await s.execute(text("""
             INSERT INTO scan_summaries (scan_id, agent, critical, major, minor)
             VALUES (:scan_id, :agent, :critical, :major, :minor)

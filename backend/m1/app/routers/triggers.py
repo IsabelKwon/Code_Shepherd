@@ -1,4 +1,4 @@
-"""트리거 라우터 — PR 웹훅, 문서 업로드 신호 수신."""
+"""Trigger router — receives PR webhooks and document upload signals."""
 
 from __future__ import annotations
 
@@ -36,16 +36,16 @@ router = APIRouter()
 logger = get_logger(__name__)
 
 
-# diff_url(.diff) 본문 fetch 타임아웃. 데모 레포는 public 이라 토큰 불필요.
+# Timeout for fetching the diff_url (.diff) body. The demo repo is public, so no token is needed.
 _DIFF_FETCH_TIMEOUT_S = 15.0
 
 
 async def _fetch_pr_diff(diff_url: str) -> str:
-    """PR 의 diff_url(.diff)을 본문 텍스트로 1회 fetch.
+    """Fetches the PR's diff_url (.diff) once as body text.
 
-    m2·m3 는 URL 이 아니라 'diff --git ...' 본문을 기대한다. 따라서 여기서 본문으로
-    치환해 보낸다. diff_url 이 비었거나, fetch 실패/비-diff 응답이면 빈 문자열을 돌려준다
-    (가짜 diff 를 만들지 않는다 — 빈 본문이면 분석은 빈 결과로 정직하게 흐른다).
+    m2 and m3 expect the 'diff --git ...' body, not a URL, so it is replaced with
+    the body here before sending. Returns an empty string if diff_url is empty, the fetch fails or the response is not a diff
+    (never makes up a diff — with an empty body the analysis honestly yields an empty result).
     """
     if not diff_url:
         return ""
@@ -54,14 +54,14 @@ async def _fetch_pr_diff(diff_url: str) -> str:
             resp = await client.get(diff_url)
         if resp.status_code == 200 and resp.text.startswith("diff --git"):
             return resp.text
-    except Exception as exc:  # noqa: BLE001 — 네트워크/HTTP 어떤 실패든 정직하게 빈 본문으로
+    except Exception as exc:  # noqa: BLE001 — any network/HTTP failure honestly becomes an empty body
         logger.warning("pr_diff_fetch_failed", url=diff_url, error=str(exc))
         return ""
     return ""
 
 
 def _verify_github_hmac(body: bytes, signature: str | None, secret: str) -> bool:
-    """GitHub HMAC-SHA256 서명 검증."""
+    """Verifies the GitHub HMAC-SHA256 signature."""
     if not signature:
         return False
     if not signature.startswith("sha256="):
@@ -78,7 +78,7 @@ async def receive_pr_webhook(
     request: Request,
     x_hub_signature_256: str | None = Header(default=None),
 ):
-    """GitHub PR 웹훅 수신 — HMAC 서명 검증 후 m2·m3·m4 호출."""
+    """Receives the GitHub PR webhook — verifies the HMAC signature, then calls m2, m3 and m4."""
     settings = get_settings()
     body = await request.body()
 
@@ -150,18 +150,18 @@ async def receive_pr_webhook(
 
     task_id = str(uuid.uuid4())
 
-    # diff_url → 본문 텍스트로 1회 fetch. URL 그대로 m2/m3 로 보내지 않는다.
-    # (ingest 통과 후에 fetch — skip 되는 PR 에 불필요한 네트워크를 쓰지 않게.)
+    # diff_url → fetched once as body text. The URL itself is not sent to m2/m3.
+    # (Fetched after ingest passes — so no network is wasted on PRs that are skipped.)
     diff_text = await _fetch_pr_diff(pull_request.get("diff_url", ""))
 
-    # m3 실 분석(clone→run)용 repo 좌표.
+    # Repo coordinates for the real m3 analysis (clone→run).
     head = pull_request.get("head") or {}
     clone_url = (head.get("repo") or {}).get("clone_url") or raw.get("repository", {}).get(
         "clone_url"
     )
     commit_sha = head.get("sha")
 
-    # m2·m3 둘 다 동일한 diff_text 를 쓴다(빈 문자열이면 분석은 빈 결과로 정직하게).
+    # m2 and m3 both use the same diff_text (an empty string honestly yields an empty result).
     analysis_req = M2AnalyzeRequest(
         task_id=task_id,
         pr_id=trigger.pr_id or "",
@@ -179,8 +179,8 @@ async def receive_pr_webhook(
         trace_id=trigger.trace_id,
     )
 
-    # 결정적 라우팅: PR → m2(static) + m2(security) + m3(tests) + m3(perf) → m3(review)
-    # 코멘트·판정은 m3 소유(m4 미호출). m3 /review 가 집계→판정→코멘트 게시→저장까지 수행.
+    # Deterministic routing: PR → m2(static) + m2(security) + m3(tests) + m3(perf) → m3(review)
+    # m3 owns the comment and verdict (m4 is not called). m3 /review aggregates → decides → posts the comment → saves.
     try:
         static_result = await call_m2_analyze_static(analysis_req)
         security_result = await call_m2_analyze_security(analysis_req)
@@ -228,7 +228,7 @@ async def receive_pr_webhook(
 async def receive_document_trigger(
     payload: DocumentTriggerPayload,
 ):
-    """문서 업로드 완료 신호 수신 → m0 호출."""
+    """Receives the document upload completion signal → calls m0."""
     trace_id = payload.trace_id or str(uuid.uuid4())
     task_id = str(uuid.uuid4())
 

@@ -1,14 +1,14 @@
 """
 TDD P1: completion_rate 80% → 90%
 
-목표: 15개 문서 중 14개 stored (93.3%)
+Goal: 14 of 15 documents stored (93.3%)
 
-수정 대상:
+What is changed:
 1. pdf_03 (hitl_pending, quality_score=0.55):
-   MARKDOWN_QUALITY_THRESHOLD_PDF 기본값 0.65 → 0.50으로 낮춰 통과 허용
+   Lower the MARKDOWN_QUALITY_THRESHOLD_PDF default from 0.65 → 0.50 so it can pass
 
 2. run_pipeline.py (md_04, pdf_01 → error):
-   Security Guardrail 적용 후 EVAL_AUTH_TOKEN 환경변수로 Bearer 토큰 지원
+   Support a Bearer token through the EVAL_AUTH_TOKEN environment variable after the Security Guardrail
 """
 from __future__ import annotations
 
@@ -20,43 +20,43 @@ import pytest
 
 
 # ---------------------------------------------------------------------------
-# 1. PDF 품질 임계값 — score=0.55가 현재 임계값(0.65)에서 HITL로 가는지 확인
+# 1. PDF quality threshold — check whether score=0.55 goes to HITL at the current threshold (0.65)
 # ---------------------------------------------------------------------------
 
 class TestPdfQualityThreshold:
     def test_default_pdf_threshold_is_050(self):
-        """MARKDOWN_QUALITY_THRESHOLD_PDF 기본값이 0.50이어야 한다.
+        """The MARKDOWN_QUALITY_THRESHOLD_PDF default must be 0.50.
 
-        pdf_03 (quality_score=0.55)가 자동 완료되려면 임계값이 0.50 이하여야 한다.
+        For pdf_03 (quality_score=0.55) to complete automatically, the threshold must be 0.50 or lower.
         """
         import importlib
-        # 환경변수 없는 깨끗한 상태에서 임계값 확인
+        # Check the threshold in a clean state without environment variables
         original = os.environ.pop("MARKDOWN_QUALITY_THRESHOLD_PDF", None)
         try:
             import app.pipeline.stage2_validate_agent as s2
             importlib.reload(s2)
             assert s2._QUALITY_THRESHOLD_PDF <= 0.50, (
-                f"PDF 임계값 {s2._QUALITY_THRESHOLD_PDF} > 0.50 — "
-                f"pdf_03(score=0.55)가 HITL로 빠짐"
+                f"PDF threshold {s2._QUALITY_THRESHOLD_PDF} > 0.50 — "
+                f"pdf_03(score=0.55) goes to HITL"
             )
         finally:
             if original is not None:
                 os.environ["MARKDOWN_QUALITY_THRESHOLD_PDF"] = original
 
     def test_quality_score_055_passes_for_pdf(self):
-        """quality_score=0.55인 PDF가 HITL 없이 통과해야 한다."""
+        """A PDF with quality_score=0.55 must pass without HITL."""
         from app.pipeline.stage2_validate_agent import _get_quality_threshold
 
         threshold = _get_quality_threshold("pdf")
         assert 0.55 >= threshold, (
-            f"threshold={threshold} > 0.55 — pdf_03가 HITL로 빠짐"
+            f"threshold={threshold} > 0.55 — pdf_03 goes to HITL"
         )
 
     @pytest.mark.asyncio
     async def test_evaluate_quality_returns_no_hitl_for_055_pdf(self):
-        """score=0.55 PDF 문서에 대해 _evaluate_quality가 hitl_required=False를 반환해야 한다.
+        """_evaluate_quality must return hitl_required=False for a PDF document with score=0.55.
 
-        threshold를 명시적으로 0.50으로 전달 — score 0.55 >= threshold 0.50이므로 HITL 없음.
+        threshold is passed explicitly as 0.50 — score 0.55 >= threshold 0.50, so no HITL.
         """
         import app.pipeline.stage2_validate_agent as s2
 
@@ -77,41 +77,41 @@ class TestPdfQualityThreshold:
             )
 
         assert not hitl_required, (
-            f"score=0.55, threshold=0.50 → hitl_required가 True여야 하지 않음"
+            f"score=0.55, threshold=0.50 → hitl_required must not be True"
         )
         assert score == 0.55
 
     def test_pdf_threshold_respects_env_override(self):
-        """MARKDOWN_QUALITY_THRESHOLD_PDF 환경변수로 임계값을 덮어쓸 수 있어야 한다."""
+        """The MARKDOWN_QUALITY_THRESHOLD_PDF environment variable must be able to override the threshold."""
         import importlib
         import app.pipeline.stage2_validate_agent as s2
 
         with patch.dict(os.environ, {"MARKDOWN_QUALITY_THRESHOLD_PDF": "0.40"}):
             importlib.reload(s2)
             threshold = s2._get_quality_threshold("pdf")
-            assert threshold == 0.40, f"env override 무시됨: {threshold}"
+            assert threshold == 0.40, f"env override ignored: {threshold}"
 
-        # 환경변수 복원 후 모듈을 재로드하여 다른 테스트에 영향 없도록 정리
+        # Restore the environment variable and reload the module so other tests are not affected
         importlib.reload(s2)
 
 
 # ---------------------------------------------------------------------------
-# 2. run_pipeline.py — Security Guardrail 대응 Auth Token 지원
+# 2. run_pipeline.py — Auth Token support for the Security Guardrail
 # ---------------------------------------------------------------------------
 
 class TestEvalScriptAuthSupport:
     def test_upload_document_accepts_token_param(self):
-        """upload_document 함수가 token 파라미터를 가져야 한다."""
+        """The upload_document function must have a token parameter."""
         import tests.eval.run_pipeline as rp
 
         sig = inspect.signature(rp.upload_document)
         assert "token" in sig.parameters, (
-            "upload_document(base_url, file_path, token=None) — token 파라미터 필요"
+            "upload_document(base_url, file_path, token=None) — token parameter required"
         )
 
     @pytest.mark.asyncio
     async def test_upload_sends_authorization_header_when_token_set(self):
-        """token이 있으면 Authorization: Bearer <token> 헤더를 포함해야 한다."""
+        """With a token, the Authorization: Bearer <token> header must be included."""
         import tests.eval.run_pipeline as rp
         from pathlib import Path
 
@@ -141,13 +141,13 @@ class TestEvalScriptAuthSupport:
                 )
 
         assert "Authorization" in captured_headers, (
-            "token 있을 때 Authorization 헤더 누락"
+            "Authorization header missing when a token is given"
         )
         assert captured_headers["Authorization"] == "Bearer my-secret-token"
 
     @pytest.mark.asyncio
     async def test_upload_no_auth_header_when_token_none(self):
-        """token=None이면 Authorization 헤더 없이 요청해야 한다."""
+        """With token=None, the request must have no Authorization header."""
         import tests.eval.run_pipeline as rp
         from pathlib import Path
 
@@ -177,29 +177,29 @@ class TestEvalScriptAuthSupport:
                 )
 
         assert "Authorization" not in captured_headers, (
-            "token=None일 때 Authorization 헤더가 포함되면 안 됨"
+            "the Authorization header must not be included when token=None"
         )
 
     def test_run_function_accepts_token_param(self):
-        """run() 함수가 token 파라미터를 지원해야 한다."""
+        """The run() function must support the token parameter."""
         import tests.eval.run_pipeline as rp
 
         sig = inspect.signature(rp.run)
         assert "token" in sig.parameters, (
-            "run(base_url, doc_ids, output_path, ..., token=None) — token 파라미터 필요"
+            "run(base_url, doc_ids, output_path, ..., token=None) — token parameter required"
         )
 
 
 # ---------------------------------------------------------------------------
-# 3. pipeline_output.json — md_04 / pdf_01 최종 상태 검증
+# 3. pipeline_output.json — verify the final state of md_04 / pdf_01
 # ---------------------------------------------------------------------------
 
 class TestEvalScriptAuthPropagation:
-    """poll_until_done, fetch_metadata도 토큰을 전달해야 한다."""
+    """poll_until_done and fetch_metadata must also pass the token."""
 
     @pytest.mark.asyncio
     async def test_poll_until_done_sends_auth_header(self):
-        """poll_until_done가 token 있을 때 Authorization: Bearer 헤더를 포함해야 한다."""
+        """poll_until_done must include the Authorization: Bearer header when given a token."""
         import tests.eval.run_pipeline as rp
         from pathlib import Path
 
@@ -227,13 +227,13 @@ class TestEvalScriptAuthPropagation:
             )
 
         assert "Authorization" in captured_headers, (
-            "poll_until_done: token 있을 때 Authorization 헤더 누락"
+            "poll_until_done: Authorization header missing when a token is given"
         )
         assert captured_headers["Authorization"] == "Bearer my-poll-token"
 
     @pytest.mark.asyncio
     async def test_fetch_metadata_sends_auth_header(self):
-        """fetch_metadata가 token 있을 때 Authorization: Bearer 헤더를 포함해야 한다."""
+        """fetch_metadata must include the Authorization: Bearer header when given a token."""
         import tests.eval.run_pipeline as rp
         from pathlib import Path
 
@@ -267,18 +267,18 @@ class TestEvalScriptAuthPropagation:
             )
 
         assert "Authorization" in captured_headers, (
-            "fetch_metadata: token 있을 때 Authorization 헤더 누락"
+            "fetch_metadata: Authorization header missing when a token is given"
         )
         assert captured_headers["Authorization"] == "Bearer my-meta-token"
 
 
 class TestPipelineOutputCompleteness:
     def test_md04_pdf01_stored_in_pipeline_output(self):
-        """md_04와 pdf_01이 pipeline_output.json에서 stored 상태여야 한다.
+        """md_04 and pdf_01 must be stored in pipeline_output.json.
 
-        RED : 두 문서 모두 status='error', doc_id='' — Security Guardrail 적용 후
-              EVAL_AUTH_TOKEN 없이 실행됐기 때문.
-        GREEN: EVAL_AUTH_TOKEN으로 재실행 후 stored 상태가 기록됨.
+        RED : both documents have status='error', doc_id='' — because they were run
+              without EVAL_AUTH_TOKEN after the Security Guardrail was applied.
+        GREEN: stored is recorded after rerunning with EVAL_AUTH_TOKEN.
         """
         import json
         from pathlib import Path
@@ -286,18 +286,18 @@ class TestPipelineOutputCompleteness:
         output_path = (
             Path(__file__).parent / "eval" / "results" / "pipeline_output.json"
         )
-        assert output_path.exists(), f"pipeline_output.json 없음: {output_path}"
+        assert output_path.exists(), f"pipeline_output.json not found: {output_path}"
 
         data = json.loads(output_path.read_text(encoding="utf-8"))
         results = {item["golden_id"]: item for item in data}
 
         for gid in ["md_04", "pdf_01"]:
-            assert gid in results, f"{gid}가 pipeline_output.json에 없음"
+            assert gid in results, f"{gid} is not in pipeline_output.json"
             item = results[gid]
             assert item["doc_id"] != "", (
-                f"{gid}: doc_id 비어있음 — 업로드 실패 "
-                f"(EVAL_AUTH_TOKEN 없이 실행). status={item['status']!r}"
+                f"{gid}: doc_id is empty — upload failed "
+                f"(run without EVAL_AUTH_TOKEN). status={item['status']!r}"
             )
             assert item["status"] in {"stored", "hitl_pending", "stored_partial"}, (
-                f"{gid}: status={item['status']!r} — stored/hitl_pending이어야 함"
+                f"{gid}: status={item['status']!r} — must be stored/hitl_pending"
             )

@@ -1,14 +1,14 @@
 """
-KMS 사내 지식 챗봇 — RAG 파이프라인 (SQLAlchemy async 버전)
+KMS internal knowledge chatbot — RAG pipeline (SQLAlchemy async version)
 
-POST /chat : question 임베딩 → Intent 분류 → 멀티 스토리지 쿼리 → LLM 답변 생성
+POST /chat : embed question → classify intent → query multiple storages → generate LLM answer
 
-환경변수:
-    OLLAMA_BASE_URL        (기본값: http://localhost:11434)
-    OLLAMA_EMBEDDING_MODEL (기본값: bge-m3)
-    GOOGLE_API_KEY         (필수 — 운영 환경)
-    CHAT_LLM_MODEL         (기본값: gemini-2.5-flash)
-    USE_MOCK_LLM           (기본값: true — Mock LLM 사용)
+Environment variables:
+    OLLAMA_BASE_URL        (default: http://localhost:11434)
+    OLLAMA_EMBEDDING_MODEL (default: bge-m3)
+    GOOGLE_API_KEY         (required — production)
+    CHAT_LLM_MODEL         (default: gemini-2.5-flash)
+    USE_MOCK_LLM           (default: true — use the Mock LLM)
 """
 
 from __future__ import annotations
@@ -37,14 +37,14 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/chat", tags=["Chat"])
 
-# lifespan에서 주입
+# Injected in lifespan
 _db_session_factory: async_sessionmaker[AsyncSession] | None = None
 _storage = None
 
 
 def _get_session_factory() -> async_sessionmaker[AsyncSession]:
     if _db_session_factory is None:
-        raise RuntimeError("DB session factory가 초기화되지 않았습니다. lifespan을 확인하세요.")
+        raise RuntimeError("The DB session factory is not initialized. Check the lifespan.")
     return _db_session_factory
 
 
@@ -56,7 +56,7 @@ def _get_storage():
 
 
 # ---------------------------------------------------------------------------
-# 요청/응답 모델
+# Request/response models
 # ---------------------------------------------------------------------------
 
 class ChatRequest(BaseModel):
@@ -67,7 +67,7 @@ class ChatRequest(BaseModel):
     @classmethod
     def question_not_empty(cls, v: str) -> str:
         if not v.strip():
-            raise ValueError("질문이 비어있습니다.")
+            raise ValueError("The question is empty.")
         return v
 
 
@@ -119,7 +119,7 @@ _INTENT_MOCK = IntentResult(intent="semantic", storages=["pgvector"], query_hint
 
 
 async def call_gemini_with_retry(messages):  # type: ignore[empty-body]
-    """Gemini 호출 — 테스트에서 monkeypatch 대상."""
+    """Gemini call — monkeypatched in tests."""
     from langchain_google_genai import ChatGoogleGenerativeAI
     llm = ChatGoogleGenerativeAI(
         model=_LLM_MODEL,
@@ -130,7 +130,7 @@ async def call_gemini_with_retry(messages):  # type: ignore[empty-body]
 
 
 async def _classify_intent(question: str) -> IntentResult:
-    """Gemini로 질문의 intent와 대상 Storage를 분류한다."""
+    """Classify the question's intent and target Storage with Gemini."""
     if _USE_MOCK_LLM:
         return _INTENT_MOCK
 
@@ -150,25 +150,25 @@ async def _classify_intent(question: str) -> IntentResult:
             query_hint=data.get("query_hint", ""),
         )
     except Exception:
-        logger.warning("Intent 분류 실패 — semantic으로 폴백")
+        logger.warning("Intent classification failed — falling back to semantic")
         return IntentResult(intent="semantic", storages=["pgvector"], query_hint="")
 
 
 # ---------------------------------------------------------------------------
-# SQL 보안 검증
+# SQL security validation
 # ---------------------------------------------------------------------------
 
 _SQL_ALLOWED_TABLES = frozenset({"documents", "chunks", "agent_traces"})
 
 
 def _validate_sql_v2(sql: str) -> bool:
-    """sqlglot AST 기반 SQL 검증 — UNION/stacked query/unauthorized table 차단.
+    """SQL validation based on the sqlglot AST — blocks UNION/stacked query/unauthorized table.
 
-    허용 조건:
-    - 단일 SELECT 문 (세미콜론 stacked query 차단)
-    - LIMIT 필수
-    - 접근 테이블이 _SQL_ALLOWED_TABLES 안에만 있어야 함
-    - UNION 차단 (Union 노드는 Select가 아님 → isinstance 검사로 자동 차단)
+    Allowed when:
+    - A single SELECT statement (blocks semicolon stacked queries)
+    - LIMIT is present
+    - Accessed tables are all in _SQL_ALLOWED_TABLES
+    - No UNION (a Union node is not a Select → blocked automatically by the isinstance check)
     """
     import sqlglot
     from sqlglot import exp
@@ -180,7 +180,7 @@ def _validate_sql_v2(sql: str) -> bool:
     try:
         statements = sqlglot.parse(sql, dialect="postgres")
     except sqlglot.errors.SqlglotError:
-        # ParseError + TokenError 등 sqlglot 계열 예외 모두 차단
+        # Block every sqlglot exception, such as ParseError + TokenError
         return False
 
     if len(statements) != 1:
@@ -193,8 +193,8 @@ def _validate_sql_v2(sql: str) -> bool:
     if not isinstance(stmt, exp.Select):
         return False
 
-    # data-modifying 노드 차단 — CTE 이름을 허용 테이블명으로 위장한
-    # WITH x AS (DELETE/UPDATE/INSERT ...) SELECT ... 우회 방어
+    # Block data-modifying nodes — defends against the bypass
+    # WITH x AS (DELETE/UPDATE/INSERT ...) SELECT ... that disguises a CTE name as an allowed table name
     if next(stmt.find_all(exp.Insert, exp.Update, exp.Delete), None) is not None:
         return False
 
@@ -213,7 +213,7 @@ def _validate_sql_v2(sql: str) -> bool:
 
 
 # ---------------------------------------------------------------------------
-# 스토리지별 쿼리 헬퍼
+# Per-storage query helpers
 # ---------------------------------------------------------------------------
 
 async def _query_pgvector(
@@ -223,11 +223,11 @@ async def _query_pgvector(
     user_team: str | None = None,
     user_id: str | None = None,
 ) -> list[dict]:
-    """질문을 임베딩해 chunk_embeddings에서 코사인 유사도 상위 k개를 반환한다.
+    """Embed the question and return the top k by cosine similarity from chunk_embeddings.
 
-    chunk_embeddings에 저장된 model_name을 확인해 쿼리 임베딩 모델을 맞춘다.
-    모델이 섞여 있으면 각 모델로 임베딩 후 UNION해서 top_k를 재정렬한다.
-    user_team / user_id가 제공되면 문서 권한 필터를 적용한다.
+    Checks the model_name stored in chunk_embeddings to match the query embedding model.
+    If models are mixed, embeds with each model, UNIONs, and re-sorts for top_k.
+    Applies a document permission filter when user_team / user_id is provided.
     """
     async with session_factory() as session:
         model_rows = await session.execute(
@@ -293,13 +293,13 @@ async def _query_pgvector(
                 "doc_id": r.get("doc_id"),
             })
 
-    # 여러 모델이 섞인 경우 score 내림차순 재정렬 후 top_k 반환
+    # When several models are mixed, re-sort by descending score and return top_k
     all_results.sort(key=lambda x: x["score"], reverse=True)
     return all_results[:top_k]
 
 
 async def _embed_question_ollama(question: str, model: str | None = None) -> list[float]:
-    """Ollama로 질문을 임베딩한다 (model 미지정 시 환경변수 기본값 사용)."""
+    """Embed the question with Ollama (uses the environment variable default if model is not given)."""
     async with httpx.AsyncClient(timeout=30.0) as client:
         response = await client.post(
             f"{_OLLAMA_BASE_URL}/api/embeddings",
@@ -310,7 +310,7 @@ async def _embed_question_ollama(question: str, model: str | None = None) -> lis
 
 
 async def _embed_question_openai(question: str, model: str) -> list[float]:
-    """OpenAI로 질문을 임베딩한다 (저장 시와 동일 dimensions 유지)."""
+    """Embed the question with OpenAI (same dimensions as at storage time)."""
     from openai import AsyncOpenAI
     pgvector_dim = int(os.getenv("PGVECTOR_DIMENSION", "1024"))
     client = AsyncOpenAI(api_key=os.getenv("OPENAI_API_KEY"))
@@ -323,7 +323,7 @@ async def _embed_question_openai(question: str, model: str) -> list[float]:
 
 
 async def _embed_question(question: str) -> list[float]:
-    """하위 호환용 래퍼 — bge-m3 기본값."""
+    """Backward-compatible wrapper — defaults to bge-m3."""
     return await _embed_question_ollama(question)
 
 
@@ -342,7 +342,7 @@ LIMIT를 반드시 포함하고, SELECT 이외의 명령(INSERT/UPDATE/DELETE/DR
 
 
 async def _generate_sql(question: str, schema_hint: str = "") -> str:
-    """Gemini로 자연어 질문을 PostgreSQL SELECT 쿼리로 변환한다."""
+    """Convert a natural language question to a PostgreSQL SELECT query with Gemini."""
     if _USE_MOCK_LLM:
         return "SELECT title, file_type, upload_status FROM documents LIMIT 10"
 
@@ -366,7 +366,7 @@ async def _generate_sql(question: str, schema_hint: str = "") -> str:
             sql = sql.split("```")[1].lstrip("sql").strip()
         return sql
     except Exception:
-        logger.warning("Text-to-SQL 생성 실패 — 기본 쿼리 반환")
+        logger.warning("Text-to-SQL generation failed — returning the default query")
         return "SELECT title FROM documents LIMIT 5"
 
 
@@ -375,10 +375,10 @@ async def _query_postgresql(
     session_factory: async_sessionmaker[AsyncSession],
     schema_hint: str = "",
 ) -> list[dict]:
-    """Text-to-SQL로 생성된 쿼리를 검증 후 PostgreSQL에서 실행한다."""
+    """Validate the query generated by Text-to-SQL, then run it in PostgreSQL."""
     sql = await _generate_sql(question, schema_hint)
     if not _validate_sql_v2(sql):
-        logger.warning(f"_validate_sql_v2 실패 — 쿼리 차단: {sql[:80]}")
+        logger.warning(f"_validate_sql_v2 failed — query blocked: {sql[:80]}")
         return []
 
     async with session_factory() as session:
@@ -395,11 +395,11 @@ _GCS_BUCKET = os.getenv("GCS_BUCKET", "tasklink-kms-storage-dev")
 
 
 async def _fetch_gcs_markdown(file_name: str) -> str:
-    """GCS에서 Markdown 파일을 읽어 문자열로 반환한다."""
+    """Read a Markdown file from GCS and return it as a string."""
     try:
         from google.cloud import storage as gcs_storage  # type: ignore
     except ImportError:
-        logger.warning("google-cloud-storage 미설치 — GCS 조회 건너뜁니다.")
+        logger.warning("google-cloud-storage not installed — skipping the GCS lookup.")
         return ""
 
     client = gcs_storage.Client()
@@ -409,7 +409,7 @@ async def _fetch_gcs_markdown(file_name: str) -> str:
 
 
 async def _query_gcs(question: str) -> list[dict]:
-    """질문에서 파일명을 추출해 GCS Markdown을 fetch하고 Gemini로 요약한다."""
+    """Extract the file name from the question, fetch the GCS Markdown and summarize it with Gemini."""
     import re
     file_match = re.search(r"[\w가-힣]+\.md", question)
     file_name = file_match.group(0) if file_match else f"{question.split()[0]}.md"
@@ -417,7 +417,7 @@ async def _query_gcs(question: str) -> list[dict]:
     try:
         content = await _fetch_gcs_markdown(file_name)
     except Exception as e:
-        logger.warning(f"GCS fetch 실패: {e}")
+        logger.warning(f"GCS fetch failed: {e}")
         return []
 
     if not content.strip():
@@ -447,11 +447,11 @@ LIMIT 10"""
 
 
 async def _run_cypher(cypher: str, params: dict | None = None) -> list[dict]:
-    """Neo4j 드라이버로 Cypher를 실행하고 결과를 dict 리스트로 반환한다."""
+    """Run Cypher with the Neo4j driver and return the result as a list of dicts."""
     try:
         from neo4j import AsyncGraphDatabase
     except ImportError:
-        logger.warning("neo4j 패키지 미설치 — Neo4j 조회 건너뜁니다.")
+        logger.warning("neo4j package not installed — skipping the Neo4j lookup.")
         return []
 
     driver = AsyncGraphDatabase.driver(
@@ -466,12 +466,12 @@ async def _run_cypher(cypher: str, params: dict | None = None) -> list[dict]:
 
 
 async def _query_neo4j(question: str) -> list[dict]:
-    """질문 키워드로 Neo4j Entity-Chunk 관계 그래프를 조회한다."""
+    """Query the Neo4j Entity-Chunk relationship graph with keywords from the question."""
     keyword = question.split()[0] if question.split() else question
     try:
         records = await _run_cypher(_CYPHER_RELATED_ENTITIES, {"keyword": keyword})
     except Exception as e:
-        logger.warning(f"Neo4j 조회 실패: {e}")
+        logger.warning(f"Neo4j lookup failed: {e}")
         return []
 
     return [
@@ -481,27 +481,27 @@ async def _query_neo4j(question: str) -> list[dict]:
 
 
 # ---------------------------------------------------------------------------
-# C-1: GCS 이미지 로더
+# C-1: GCS image loader
 # ---------------------------------------------------------------------------
 
 async def _load_page_image(path: str | None) -> bytes | None:
-    """GCS에서 page_image_path로 이미지 바이트 로드. 실패 시 None."""
+    """Load image bytes from GCS by page_image_path. None on failure."""
     if not path:
         return None
     try:
         storage = _get_storage()
         return await storage.load(path)
     except Exception:
-        logger.warning(f"페이지 이미지 로드 실패: {path}")
+        logger.warning(f"Failed to load page image: {path}")
         return None
 
 
 # ---------------------------------------------------------------------------
-# C-2: 청크에서 이미지 수집 (중복 제거)
+# C-2: collect images from chunks (deduplicated)
 # ---------------------------------------------------------------------------
 
 async def _collect_page_images(chunks: list[dict]) -> list[bytes]:
-    """청크 목록에서 page_image_path를 수집해 중복 제거 후 이미지를 병렬 로드."""
+    """Collect page_image_path from the chunk list, deduplicate, and load the images in parallel."""
     seen: set[str] = set()
     paths: list[str] = []
     for chunk in chunks:
@@ -516,7 +516,7 @@ async def _collect_page_images(chunks: list[dict]) -> list[bytes]:
 
 
 # ---------------------------------------------------------------------------
-# C-3: Gemini 멀티모달 답변 생성
+# C-3: generate Gemini multimodal answers
 # ---------------------------------------------------------------------------
 
 async def _generate_answer(
@@ -524,7 +524,7 @@ async def _generate_answer(
     context: str,
     page_images: list[bytes] = [],
 ) -> str:
-    """Gemini 2.5 Flash로 RAG 답변을 생성한다. USE_MOCK_LLM=true이면 Mock 반환."""
+    """Generate a RAG answer with Gemini 2.5 Flash. Returns a Mock if USE_MOCK_LLM=true."""
     if _USE_MOCK_LLM:
         if context.strip():
             return f"[Mock 답변] 질문 '{question}'에 대한 컨텍스트를 찾았습니다."
@@ -549,7 +549,7 @@ async def _generate_answer(
     )
 
     if page_images:
-        # 멀티모달: 텍스트 + 이미지 파트를 리스트로 구성
+        # Multimodal: build a list of text + image parts
         content_parts: list = [{"type": "text", "text": text_part}]
         for img_bytes in page_images:
             b64 = base64.b64encode(img_bytes).decode("utf-8")
@@ -566,15 +566,15 @@ async def _generate_answer(
 
 
 # ---------------------------------------------------------------------------
-# RAG 참조 로깅 (fire-and-forget)
+# RAG reference logging (fire-and-forget)
 # ---------------------------------------------------------------------------
 
 async def _log_rag_references(
     sources: list[ChatSource],
     team_id: str,
 ) -> None:
-    """pgvector 소스에 한해 rag_references 테이블에 참조 기록을 남긴다.
-    BackgroundTasks에서 실행되므로 실패해도 chat 응답에 영향 없음.
+    """Record references in the rag_references table, for pgvector sources only.
+    Runs in BackgroundTasks, so a failure does not affect the chat response.
     """
     pgvector_sources = [s for s in sources if s.source_type == "pgvector" and s.doc_id]
     if not pgvector_sources:
@@ -601,11 +601,11 @@ async def _log_rag_references(
                 )
             await session.commit()
     except Exception as e:
-        logger.warning(f"RAG 참조 로깅 실패 (무시됨): {e}")
+        logger.warning(f"Failed to log RAG references (ignored): {e}")
 
 
 # ---------------------------------------------------------------------------
-# 엔드포인트
+# Endpoints
 # ---------------------------------------------------------------------------
 
 @router.post("", response_model=ChatResponse)
@@ -615,12 +615,12 @@ async def chat(
     current_user: dict = Depends(get_current_kms_user),
 ) -> ChatResponse:
     """
-    멀티 스토리지 RAG 챗봇 엔드포인트.
+    Multi-storage RAG chatbot endpoint.
 
-    1. Intent Classifier → intent / storages 결정
-    2. storages에 따라 pgVector / PostgreSQL / Neo4j / GCS 쿼리
-    3. 검색 결과를 컨텍스트로 LLM 답변 생성
-    4. answer + sources + intent + storages 반환
+    1. Intent Classifier → decide intent / storages
+    2. Query pgVector / PostgreSQL / Neo4j / GCS according to storages
+    3. Generate the LLM answer with the search results as context
+    4. Return answer + sources + intent + storages
     """
     session_factory = _get_session_factory()
 

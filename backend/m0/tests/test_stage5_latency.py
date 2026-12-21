@@ -1,13 +1,13 @@
 """
 TDD: Stage 5 LLM latency measurement (T5)
 
-목표:
-  stage5_metadata()가 stage5_latency_ms(int, ms 단위)를 반환 dict에 포함해야 한다.
-  build_output_entry()가 stage5_latency_ms 파라미터를 받아 output에 포함해야 한다.
+Goal:
+  stage5_metadata() must include stage5_latency_ms (int, in ms) in the returned dict.
+  build_output_entry() must accept a stage5_latency_ms parameter and include it in the output.
 
-동기:
-  현재 avg_processing_time_ms = 33,700ms — 어느 stage가 병목인지 모름.
-  Stage 5 (Gemini LLM 호출)가 주요 병목으로 의심되므로 per-stage 타이밍을 측정한다.
+Motivation:
+  Current avg_processing_time_ms = 33,700ms — we do not know which stage is the bottleneck.
+  Stage 5 (the Gemini LLM call) is the main suspect, so measure per-stage timing.
 """
 
 from __future__ import annotations
@@ -33,11 +33,11 @@ _FAKE_GEMINI_RESPONSE = (
 
 
 class TestStage5LatencyInState:
-    """stage5_metadata() 반환 dict에 stage5_latency_ms 포함 여부."""
+    """Whether the dict returned by stage5_metadata() includes stage5_latency_ms."""
 
     @pytest.mark.asyncio
     async def test_returns_stage5_latency_ms_key(self):
-        """정상 LLM 응답 시 stage5_latency_ms 키가 반환돼야 한다."""
+        """A normal LLM response must return the stage5_latency_ms key."""
         from app.pipeline.stage5_metadata_agent import stage5_metadata
 
         with patch(
@@ -48,12 +48,12 @@ class TestStage5LatencyInState:
             result = await stage5_metadata(_make_state())
 
         assert "stage5_latency_ms" in result, (
-            f"stage5_latency_ms 키 없음. 실제 반환 키: {sorted(result.keys())}"
+            f"no stage5_latency_ms key. Actual returned keys: {sorted(result.keys())}"
         )
 
     @pytest.mark.asyncio
     async def test_stage5_latency_ms_is_non_negative_int(self):
-        """stage5_latency_ms는 0 이상의 정수여야 한다."""
+        """stage5_latency_ms must be an integer of 0 or more."""
         from app.pipeline.stage5_metadata_agent import stage5_metadata
 
         with patch(
@@ -65,13 +65,13 @@ class TestStage5LatencyInState:
 
         latency = result.get("stage5_latency_ms")
         assert isinstance(latency, int), (
-            f"stage5_latency_ms가 int가 아님: {type(latency).__name__} = {latency}"
+            f"stage5_latency_ms is not an int: {type(latency).__name__} = {latency}"
         )
-        assert latency >= 0, f"stage5_latency_ms가 음수: {latency}"
+        assert latency >= 0, f"stage5_latency_ms is negative: {latency}"
 
     @pytest.mark.asyncio
     async def test_stage5_latency_ms_recorded_on_llm_failure(self):
-        """LLM 호출 실패(Exception) 시에도 stage5_latency_ms가 기록돼야 한다."""
+        """stage5_latency_ms must be recorded even when the LLM call fails (Exception)."""
         from app.pipeline.stage5_metadata_agent import stage5_metadata
 
         with patch(
@@ -81,14 +81,14 @@ class TestStage5LatencyInState:
             result = await stage5_metadata(_make_state())
 
         assert "stage5_latency_ms" in result, (
-            "LLM 실패 경로(fallback)에서도 stage5_latency_ms 없음"
+            "stage5_latency_ms is missing in the LLM failure path (fallback) too"
         )
         assert isinstance(result["stage5_latency_ms"], int)
         assert result["stage5_latency_ms"] >= 0
 
     @pytest.mark.asyncio
     async def test_stage5_latency_ms_recorded_on_json_parse_failure(self):
-        """JSON 파싱 실패 시에도 stage5_latency_ms가 기록돼야 한다."""
+        """stage5_latency_ms must be recorded even when JSON parsing fails."""
         from app.pipeline.stage5_metadata_agent import stage5_metadata
 
         with patch(
@@ -99,15 +99,15 @@ class TestStage5LatencyInState:
             result = await stage5_metadata(_make_state())
 
         assert "stage5_latency_ms" in result, (
-            "JSON 파싱 실패 경로에서도 stage5_latency_ms 없음"
+            "stage5_latency_ms is missing in the JSON parsing failure path too"
         )
 
 
 class TestBuildOutputEntryStage5Latency:
-    """run_pipeline.py의 build_output_entry()가 stage5_latency_ms를 포함하는지."""
+    """Whether build_output_entry() in run_pipeline.py includes stage5_latency_ms."""
 
     def test_build_output_entry_accepts_stage5_latency_ms(self):
-        """build_output_entry()는 stage5_latency_ms 파라미터를 받아야 한다."""
+        """build_output_entry() must accept the stage5_latency_ms parameter."""
         from tests.eval.run_pipeline import build_output_entry
 
         entry = build_output_entry(
@@ -126,12 +126,12 @@ class TestBuildOutputEntryStage5Latency:
         )
 
         assert "stage5_latency_ms" in entry, (
-            f"build_output_entry 반환값에 stage5_latency_ms 없음. 키: {sorted(entry.keys())}"
+            f"no stage5_latency_ms in the build_output_entry return value. Keys: {sorted(entry.keys())}"
         )
         assert entry["stage5_latency_ms"] == 8500
 
     def test_build_output_entry_stage5_latency_ms_none_when_omitted(self):
-        """stage5_latency_ms 미전달 시 None으로 기본값 처리돼야 한다."""
+        """Must default to None when stage5_latency_ms is not passed."""
         from tests.eval.run_pipeline import build_output_entry
 
         entry = build_output_entry(

@@ -1,14 +1,14 @@
-"""Task 8 — filter/diff_filter TDD 테스트.
+"""Task 8 — filter/diff_filter TDD tests.
 
-긍정 케이스:
-  - parse_diff: + 줄만 추출
-  - filter: file=="(전체)" / line==None 무조건 유지
-  - filter: diff 안 줄 → 유지
-  - filter: 1-hop 함수 확장 → 유지
-부정 케이스:
-  - parse_diff: - 줄 무시
-  - filter: diff 밖 파일 → drop
-  - filter: diff 밖 다른 함수 줄 → drop
+Positive cases:
+  - parse_diff: extracts only + lines
+  - filter: file=="(전체)" / line==None always kept
+  - filter: line in the diff → kept
+  - filter: 1-hop function expansion → kept
+Negative cases:
+  - parse_diff: ignores - lines
+  - filter: file outside the diff → drop
+  - filter: line in another function outside the diff → drop
 """
 import textwrap
 
@@ -24,7 +24,7 @@ from filter.diff_filter import filter_issues, parse_diff
 
 
 def test_parse_diff_added_lines():
-    """`+` 줄만 changed에 추가된다."""
+    """Only `+` lines are added to changed."""
     diff = textwrap.dedent("""\
         diff --git a/src/foo.py b/src/foo.py
         new file mode 100644
@@ -41,7 +41,7 @@ def test_parse_diff_added_lines():
 
 
 def test_parse_diff_minus_lines_not_added():
-    """`-` 줄은 changed에 들어가지 않는다."""
+    """`-` lines do not go into changed."""
     diff = textwrap.dedent("""\
         diff --git a/src/foo.py b/src/foo.py
         --- a/src/foo.py
@@ -60,7 +60,7 @@ def test_parse_diff_minus_lines_not_added():
 
 
 def test_filter_global_file_issue_always_kept():
-    """file == '(전체)' → 무조건 유지."""
+    """file == '(전체)' → always kept."""
     issue = Issue(
         severity="Major", file="(전체)", line=None, message="cov", rule_id="TEST-001"
     )
@@ -69,7 +69,7 @@ def test_filter_global_file_issue_always_kept():
 
 
 def test_filter_none_line_always_kept():
-    """line == None → 무조건 유지 (파일이 diff 밖이어도)."""
+    """line == None → always kept (even if the file is outside the diff)."""
     issue = Issue(
         severity="Major", file="src/posts.py", line=None, message="cov", rule_id="TEST-001"
     )
@@ -78,7 +78,7 @@ def test_filter_none_line_always_kept():
 
 
 def test_filter_outside_diff_dropped():
-    """diff에 없는 파일 이슈 → drop."""
+    """Issue in a file that is not in the diff → drop."""
     issue = Issue(
         severity="Major",
         file="src/old_utils.py",
@@ -91,7 +91,7 @@ def test_filter_outside_diff_dropped():
 
 
 def test_filter_direct_diff_line_kept(tmp_path):
-    """diff 안 줄에 정확히 해당하는 이슈 → 유지."""
+    """Issue exactly on a diff line → kept."""
     src = tmp_path / "src" / "foo.py"
     src.parent.mkdir()
     src.write_text("x = 1\ny = 2\nz = 3\n", encoding="utf-8")
@@ -104,7 +104,7 @@ def test_filter_direct_diff_line_kept(tmp_path):
 
 
 def test_filter_1hop_function_range_kept(tmp_path):
-    """diff 줄과 같은 함수 안 이슈 → 1-hop 확장으로 유지."""
+    """Issue in the same function as a diff line → kept through the 1-hop expansion."""
     src = tmp_path / "src" / "foo.py"
     src.parent.mkdir()
     src.write_text(
@@ -118,18 +118,18 @@ def test_filter_1hop_function_range_kept(tmp_path):
         """),
         encoding="utf-8",
     )
-    # changed: line 2 (x=1 in foo) — 이슈는 line 3 (y=2, 같은 함수, diff 미포함)
+    # changed: line 2 (x=1 in foo) — the issue is on line 3 (y=2, same function, not in the diff)
     issue = Issue(
         severity="Minor", file="src/foo.py", line=3, message="...", rule_id="PERF-001"
     )
     result = filter_issues(
         [issue], changed={"src/foo.py": {2}}, repo_path=str(tmp_path)
     )
-    assert result == [issue], "같은 함수 범위 이슈는 1-hop으로 유지해야 함"
+    assert result == [issue], "issues in the same function must be kept as 1-hop"
 
 
 def test_filter_different_function_dropped(tmp_path):
-    """diff 줄과 다른 함수 안 이슈 → drop."""
+    """Issue in a different function from the diff line → drop."""
     src = tmp_path / "src" / "foo.py"
     src.parent.mkdir()
     src.write_text(
@@ -143,11 +143,11 @@ def test_filter_different_function_dropped(tmp_path):
         """),
         encoding="utf-8",
     )
-    # changed: line 2 (x=1 in foo) — 이슈는 line 6 (bar 안, 다른 함수)
+    # changed: line 2 (x=1 in foo) — the issue is on line 6 (inside bar, a different function)
     issue = Issue(
         severity="Minor", file="src/foo.py", line=6, message="...", rule_id="PERF-001"
     )
     result = filter_issues(
         [issue], changed={"src/foo.py": {2}}, repo_path=str(tmp_path)
     )
-    assert result == [], "다른 함수 이슈는 drop 해야 함"
+    assert result == [], "issues in other functions must be dropped"

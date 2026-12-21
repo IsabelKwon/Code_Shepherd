@@ -1,10 +1,10 @@
 """
-KMS 파이프라인 성능 추이 시각화
+KMS pipeline performance trend visualization
 
-metrics_history.json을 읽어 KPI 변화 추이를 4-panel 그래프로 생성한다.
-터미널 비교 테이블도 함께 출력한다.
+Reads metrics_history.json and plots KPI trends as a 4-panel chart.
+Also prints a comparison table to the terminal.
 
-사용법:
+Usage:
     uv run python tests/eval/plot_metrics.py
     uv run python tests/eval/plot_metrics.py --show
     uv run python tests/eval/plot_metrics.py --table-only
@@ -28,7 +28,7 @@ RESULTS_DIR = EVAL_DIR / "results"
 DEFAULT_HISTORY = RESULTS_DIR / "metrics_history.json"
 DEFAULT_OUTPUT  = RESULTS_DIR / "metrics_trend.png"
 
-# KPI 패널 정의: (metrics 키, 표시 제목, y축 최대, 색상)
+# KPI panel definitions: (metrics key, display title, y-axis max, color)
 _PANELS = [
     ("maturity_score",     "Maturity Score (/100)",  100,  "tab:blue"),
     ("completion_rate",    "Completion Rate",          1.0, "tab:green"),
@@ -36,7 +36,7 @@ _PANELS = [
     ("entity_name_recall", "Entity Name Recall",       1.0, "tab:red"),
 ]
 
-# 목표 기준선 (점선)
+# Target baseline (dotted line)
 _TARGETS = {
     "completion_rate":    0.80,
     "tags_f1":            0.60,
@@ -46,17 +46,17 @@ _TARGETS = {
 
 def load_history(path: Path) -> list[dict]:
     if not path.exists():
-        logger.error("파일 없음: %s  →  먼저 save_snapshot.py를 실행하세요", path)
+        logger.error("File not found: %s  →  run save_snapshot.py first", path)
         sys.exit(1)
     data = json.loads(path.read_text(encoding="utf-8"))
     if not data:
-        logger.error("metrics_history.json이 비어있습니다")
+        logger.error("metrics_history.json is empty")
         sys.exit(1)
     return data
 
 
 def print_comparison_table(history: list[dict]) -> None:
-    """터미널 비교 테이블 출력."""
+    """Print the terminal comparison table."""
     KPI_COLS = [
         ("maturity_score",     "Maturity",   "{:>8.1f}"),
         ("completion_rate",    "Comp.Rate",  "{:>9.1%}"),
@@ -95,9 +95,9 @@ def plot(history: list[dict], output_path: Path, show: bool) -> None:
         import matplotlib.ticker as mticker
     except ImportError:
         logger.error(
-            "matplotlib 미설치\n"
-            "  → uv add matplotlib --dev  후 재실행\n"
-            "  → 또는: pip install matplotlib"
+            "matplotlib not installed\n"
+            "  → uv add matplotlib --dev  and run again\n"
+            "  → or: pip install matplotlib"
         )
         sys.exit(1)
 
@@ -133,7 +133,7 @@ def plot(history: list[dict], output_path: Path, show: bool) -> None:
             )
             ax.legend(fontsize=7)
 
-        # 값 레이블
+        # Value labels
         for xi, val in zip(x, raw_vals):
             if val is None:
                 continue
@@ -148,7 +148,7 @@ def plot(history: list[dict], output_path: Path, show: bool) -> None:
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(output_path, dpi=150, bbox_inches="tight")
-    logger.info("그래프 저장: %s", output_path)
+    logger.info("Graph saved: %s", output_path)
 
     if show:
         plt.show()

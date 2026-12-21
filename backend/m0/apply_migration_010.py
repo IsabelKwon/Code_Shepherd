@@ -1,7 +1,7 @@
 """Apply migration 010 — add stage5_latency_ms column to documents table.
 
-Stage 5 (Gemini LLM 호출) latency를 documents 테이블에 저장해 /details API로 노출한다.
-이 값은 파이프라인 성능 분석(T5 벤치마크)에 사용된다.
+Saves Stage 5 (Gemini LLM call) latency in the documents table and exposes it through the /details API.
+This value is used for pipeline performance analysis (T5 benchmark).
 """
 import asyncio
 import sys

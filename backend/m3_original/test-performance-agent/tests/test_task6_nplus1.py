@@ -1,7 +1,7 @@
-"""Task 6 — N+1 탐지기 TDD 테스트.
+"""Task 6 — N+1 detector TDD tests.
 
-긍정 케이스 (잡아야 함): 3개
-부정 케이스 (잡으면 안 됨): 8개  ← 긍정보다 많아야 함 (PRD §5.4)
+Positive cases (must be caught): 3
+Negative cases (must not be caught): 8  ← must outnumber the positives (PRD §5.4)
 """
 import textwrap
 
@@ -23,11 +23,11 @@ def _write_and_detect(tmp_path, code: str):
 
 
 # ════════════════════════════════════════════
-# 긍정 케이스 (3)
+# Positive cases (3)
 # ════════════════════════════════════════════
 
 def test_for_loop_query_one_issue(tmp_path):
-    """for 루프 안 .query() → PERF-002 Major 1건."""
+    """.query() in a for loop → 1 PERF-002 Major."""
     issues = _write_and_detect(tmp_path, """
         items = [1, 2, 3]
         for item in items:
@@ -39,7 +39,7 @@ def test_for_loop_query_one_issue(tmp_path):
 
 
 def test_while_loop_execute_one_issue(tmp_path):
-    """while 루프 안 .execute() → 1건."""
+    """.execute() in a while loop → 1."""
     issues = _write_and_detect(tmp_path, """
         while True:
             db.execute("SELECT 1")
@@ -50,7 +50,7 @@ def test_while_loop_execute_one_issue(tmp_path):
 
 
 def test_nested_loop_filter_one_issue(tmp_path):
-    """중첩 루프 + 내부 .filter() → 중복 없이 정확히 1건."""
+    """Nested loops + inner .filter() → exactly 1, without duplicates."""
     issues = _write_and_detect(tmp_path, """
         for x in xs:
             for y in ys:
@@ -60,11 +60,11 @@ def test_nested_loop_filter_one_issue(tmp_path):
 
 
 # ════════════════════════════════════════════
-# 부정 케이스 (8) — 잡으면 안 됨
+# Negative cases (8) — must not be caught
 # ════════════════════════════════════════════
 
 def test_loop_get_no_issue(tmp_path):
-    """루프 안 .get() → 0 (DB_CALL_NAMES 제외)."""
+    """.get() in a loop → 0 (excluded from DB_CALL_NAMES)."""
     issues = _write_and_detect(tmp_path, """
         for item in items:
             obj.get(item)
@@ -73,7 +73,7 @@ def test_loop_get_no_issue(tmp_path):
 
 
 def test_loop_all_no_issue(tmp_path):
-    """루프 안 .all() → 0 (DB_CALL_NAMES 제외)."""
+    """.all() in a loop → 0 (excluded from DB_CALL_NAMES)."""
     issues = _write_and_detect(tmp_path, """
         for item in items:
             obj.all()
@@ -82,7 +82,7 @@ def test_loop_all_no_issue(tmp_path):
 
 
 def test_loop_first_no_issue(tmp_path):
-    """루프 안 .first() → 0 (DB_CALL_NAMES 제외)."""
+    """.first() in a loop → 0 (excluded from DB_CALL_NAMES)."""
     issues = _write_and_detect(tmp_path, """
         for item in items:
             obj.first()
@@ -91,7 +91,7 @@ def test_loop_first_no_issue(tmp_path):
 
 
 def test_loop_count_no_issue(tmp_path):
-    """루프 안 .count() → 0 (DB_CALL_NAMES 제외)."""
+    """.count() in a loop → 0 (excluded from DB_CALL_NAMES)."""
     issues = _write_and_detect(tmp_path, """
         for item in items:
             qs.count()
@@ -100,7 +100,7 @@ def test_loop_count_no_issue(tmp_path):
 
 
 def test_query_outside_loop_no_issue(tmp_path):
-    """루프 밖 단일 .query() → 0."""
+    """A single .query() outside a loop → 0."""
     issues = _write_and_detect(tmp_path, """
         db.query("SELECT 1")
     """)
@@ -108,7 +108,7 @@ def test_query_outside_loop_no_issue(tmp_path):
 
 
 def test_self_query_no_issue(tmp_path):
-    """`self.query()` 자기참조 → 0 (클래스 내부 메서드 오탐 방지)."""
+    """`self.query()` self-reference → 0 (prevents false positives on methods inside a class)."""
     issues = _write_and_detect(tmp_path, """
         class Repo:
             def query(self, x):
@@ -121,7 +121,7 @@ def test_self_query_no_issue(tmp_path):
 
 
 def test_loop_arithmetic_no_issue(tmp_path):
-    """루프 안 산술만 → 0."""
+    """Only arithmetic in the loop → 0."""
     issues = _write_and_detect(tmp_path, """
         for i in range(10):
             x = i * 2 + 1
@@ -130,7 +130,7 @@ def test_loop_arithmetic_no_issue(tmp_path):
 
 
 def test_icecream_like_no_issue(tmp_path):
-    """icecream 같은 비-DB 라이브러리 사용 → 0 (메서드명 충돌 없음)."""
+    """Uses a non-DB library such as icecream → 0 (no method name clash)."""
     issues = _write_and_detect(tmp_path, """
         from icecream import ic
         for item in items:

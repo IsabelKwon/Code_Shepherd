@@ -1,4 +1,4 @@
-"""M1 오케스트레이터 FastAPI 진입점."""
+"""M1 orchestrator FastAPI entry point."""
 
 from contextlib import asynccontextmanager
 

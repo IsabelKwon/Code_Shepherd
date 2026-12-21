@@ -6,7 +6,7 @@ from pptx.util import Inches, Pt
 PPTX = r"D:\Code-Shepherd\presentation\kms_presentation_v2(수정중).pptx"
 prs = Presentation(PPTX)
 
-print(f"총 슬라이드: {len(prs.slides)}\n")
+print(f"Total slides: {len(prs.slides)}\n")
 print("="*60)
 
 for i, slide in enumerate(prs.slides):
@@ -18,7 +18,7 @@ for i, slide in enumerate(prs.slides):
                 if t:
                     texts.append(t)
     print(f"\n[Slide {i+1}]")
-    for t in texts[:25]:   # 최대 25줄만
+    for t in texts[:25]:   # At most 25 lines
         print(f"  {repr(t)}")
     if len(texts) > 25:
-        print(f"  ... +{len(texts)-25}줄 더")
+        print(f"  ... +{len(texts)-25} more lines")

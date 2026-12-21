@@ -1,4 +1,4 @@
-"""pipeline_output.json의 quality_score를 /kms/docs/{doc_id}/details에서 업데이트한다."""
+"""Update quality_score in pipeline_output.json from /kms/docs/{doc_id}/details."""
 import asyncio
 import json
 from pathlib import Path

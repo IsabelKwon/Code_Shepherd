@@ -4,11 +4,11 @@ Revision ID: 001
 Revises:
 Create Date: 2026-06-07
 
-chunk_index: 문서 내 청크 삽입 순서를 보장하는 정수 컬럼.
-page_number가 NULL인 DOCX/TXT 문서에서 파싱 미리보기 순서가 뒤섞이는
-문제를 해결한다.
+chunk_index: integer column that guarantees chunk insertion order within a document.
+Fixes the parsing preview order getting shuffled for DOCX/TXT documents
+whose page_number is NULL.
 
-기존 청크: ctid 기반 ROW_NUMBER로 역순 없이 백필.
+Existing chunks: backfilled without reversal using ROW_NUMBER based on ctid.
 """
 from alembic import op
 import sqlalchemy as sa
@@ -25,7 +25,7 @@ def upgrade() -> None:
         sa.Column("chunk_index", sa.Integer(), nullable=True),
     )
 
-    # 기존 청크 백필: doc_id 그룹 내 ctid 순서로 0-based index 부여
+    # Backfill existing chunks: assign a 0-based index in ctid order within each doc_id group
     op.execute("""
         WITH numbered AS (
             SELECT

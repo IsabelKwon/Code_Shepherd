@@ -1,4 +1,4 @@
-"""JWT 발급/검증 유틸리티 및 FastAPI 의존성 `get_current_user`."""
+"""JWT issuing/verification utilities and the FastAPI dependency `get_current_user`."""
 
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -17,7 +17,7 @@ def create_access_token(
     extra_claims: dict[str, Any] | None = None,
     expires_delta: timedelta | None = None,
 ) -> str:
-    """subject(user id)와 추가 클레임으로 access JWT 발급."""
+    """Issue an access JWT from the subject (user id) and extra claims."""
     settings = get_settings()
     now = datetime.now(UTC)
     expire = now + (
@@ -36,7 +36,7 @@ def create_access_token(
 
 
 def create_refresh_token(subject: str | int) -> str:
-    """refresh JWT 발급."""
+    """Issue a refresh JWT."""
     settings = get_settings()
     now = datetime.now(UTC)
     expire = now + timedelta(days=settings.jwt_refresh_token_expire_days)
@@ -50,7 +50,7 @@ def create_refresh_token(subject: str | int) -> str:
 
 
 def decode_token(token: str) -> dict[str, Any]:
-    """JWT 검증 후 페이로드 반환. 만료/위조 시 예외."""
+    """Verify a JWT and return its payload. Raises if expired or forged."""
     settings = get_settings()
     try:
         return jwt.decode(
@@ -67,7 +67,7 @@ def decode_token(token: str) -> dict[str, Any]:
 async def get_current_user(
     credentials: HTTPAuthorizationCredentials | None = Depends(_bearer_scheme),
 ) -> dict[str, Any]:
-    """FastAPI 의존성 — Bearer 토큰 검증 후 페이로드 반환. 실패 시 401."""
+    """FastAPI dependency — verify the Bearer token and return its payload. 401 on failure."""
     if credentials is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,

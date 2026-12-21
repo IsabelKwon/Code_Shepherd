@@ -1,4 +1,4 @@
-"""테스트 헬퍼 — 통합 DDL users + auth_sessions."""
+"""Test helpers — unified DDL users + auth_sessions."""
 
 from __future__ import annotations
 

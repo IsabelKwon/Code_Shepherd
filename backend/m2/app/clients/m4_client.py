@@ -1,7 +1,7 @@
-"""m4 `/evaluate` 호출 client — graceful fallback.
+"""Client that calls m4 `/evaluate` — graceful fallback.
 
-`M4_URL`이 없거나 호출이 실패하면 None을 반환한다(분석 자체는 중단되지 않음).
-공유 계약(M4EvaluateRequest/Response)만 사용하므로 m4 코드를 수정하지 않는다.
+Returns None if `M4_URL` is missing or the call fails (the analysis itself is not stopped).
+Uses only the shared contract (M4EvaluateRequest/Response), so the m4 code is not modified.
 """
 
 from __future__ import annotations
@@ -12,7 +12,7 @@ import httpx
 
 from shared.contracts import M4EvaluateRequest, M4EvaluateResponse
 
-_TIMEOUT = 30.0  # 초
+_TIMEOUT = 30.0  # seconds
 
 
 def _base_url() -> str | None:
@@ -21,7 +21,7 @@ def _base_url() -> str | None:
 
 
 async def evaluate(req: M4EvaluateRequest) -> M4EvaluateResponse | None:
-    """m4 `/evaluate` 호출. 미설정·실패 시 None(graceful)."""
+    """Calls m4 `/evaluate`. None if not configured or on failure (graceful)."""
     base = _base_url()
     if not base:
         return None

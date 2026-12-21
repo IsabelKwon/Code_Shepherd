@@ -1,6 +1,6 @@
-"""공용 테스트 픽스처 — 앱별 AsyncClient, 트랜잭션 롤백 DB 세션.
+"""Shared test fixtures — per-app AsyncClient, transaction-rollback DB session.
 
-사용 예시 (각 서비스 conftest.py):
+Usage example (each service's conftest.py):
     from shared.testing import rollback_session, make_test_client
 """
 
@@ -24,18 +24,18 @@ if TYPE_CHECKING:
 
 @pytest.fixture(scope="session")
 def event_loop_policy():
-    """pytest-asyncio 세션 수준 이벤트 루프 정책."""
+    """pytest-asyncio session-level event loop policy."""
     return asyncio.DefaultEventLoopPolicy()
 
 
 def make_test_client(app: "FastAPI") -> AsyncClient:
-    """ASGI 앱을 감싸는 AsyncClient 생성 (실제 네트워크 없음)."""
+    """Create an AsyncClient wrapping an ASGI app (no real network)."""
     return AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
 
 
 @pytest_asyncio.fixture
 async def test_client(app: "FastAPI") -> AsyncGenerator[AsyncClient, None]:
-    """app 픽스처가 제공된 경우 사용하는 AsyncClient 픽스처."""
+    """AsyncClient fixture used when an app fixture is provided."""
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test"
     ) as client:
@@ -43,12 +43,12 @@ async def test_client(app: "FastAPI") -> AsyncGenerator[AsyncClient, None]:
 
 
 # ---------------------------------------------------------------------------
-# 트랜잭션 롤백 DB 세션 픽스처
+# Transaction-rollback DB session fixture
 # ---------------------------------------------------------------------------
 
 @pytest_asyncio.fixture(scope="session")
 async def test_engine():
-    """테스트 세션 전체에 걸쳐 단일 엔진 사용."""
+    """Use a single engine for the whole test session."""
     settings = get_settings()
     engine = create_async_engine(settings.test_database_url, echo=False)
     yield engine
@@ -57,13 +57,13 @@ async def test_engine():
 
 @pytest_asyncio.fixture
 async def rollback_session(test_engine) -> AsyncGenerator[AsyncSession, None]:
-    """각 테스트마다 트랜잭션을 열고 테스트 종료 후 롤백.
+    """Open a transaction for each test and roll it back when the test ends.
 
-    중첩 트랜잭션(savepoint)을 이용해 실제 DB에 변경이 남지 않도록 격리.
+    Uses a nested transaction (savepoint) for isolation so no changes remain in the real DB.
     """
     async with test_engine.connect() as conn:
         await conn.begin()
-        # SAVEPOINT를 이용한 중첩 트랜잭션
+        # Nested transaction using SAVEPOINT
         async with conn.begin_nested() as nested:
             session_factory = sessionmaker(
                 bind=conn,

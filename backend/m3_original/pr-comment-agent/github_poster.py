@@ -1,8 +1,8 @@
-"""GitHub PR 코멘트 등록 — 토큰 있으면 실제 등록, 없으면 dry-run.
+"""Posts GitHub PR comments — really posts with a token, dry run without one.
 
-GITHUB_TOKEN 환경변수 있음 → requests로 GitHub Issues Comments API 호출.
-토큰 없음 → .dry_run_comments/PR-{n}.md 파일로 저장.
-빈 코멘트 → 등록 시도 없이 즉시 반환.
+GITHUB_TOKEN environment variable set → calls the GitHub Issues Comments API with requests.
+No token → saves to .dry_run_comments/PR-{n}.md.
+Empty comment → returns immediately without trying to post.
 """
 from __future__ import annotations
 
@@ -14,10 +14,10 @@ import requests  # type: ignore
 
 
 class GithubPosterError(Exception):
-    """GitHub API 오류 또는 인증 실패."""
+    """GitHub API error or authentication failure."""
 
 
-# ── 공개 함수 ──────────────────────────────────────────────────────────────────
+# ── public functions ──────────────────────────────────────────────────────────
 
 def post_comment(
     pr_url: str,
@@ -27,12 +27,12 @@ def post_comment(
     repo: str = "",
     pr_num: int = 0,
 ) -> dict:
-    """PR에 코멘트를 등록하거나 dry-run 파일로 저장한다.
+    """Posts a comment to a PR or saves it to a dry-run file.
 
     Args:
-        pr_url: GitHub PR URL (예: "https://github.com/owner/repo/pull/42").
-                owner/repo/pr_num 키워드 인자로 직접 지정할 수도 있다.
-        comment_body: 등록할 코멘트 본문 (markdown).
+        pr_url: GitHub PR URL (e.g. "https://github.com/owner/repo/pull/42").
+                Can also be specified directly with the owner/repo/pr_num keyword arguments.
+        comment_body: comment body to post (markdown).
 
     Returns:
         {"mode": "github", "comment_id": int}
@@ -40,7 +40,7 @@ def post_comment(
         {"mode": "skipped", "reason": str}
 
     Raises:
-        GithubPosterError: GitHub API가 401 등 오류를 반환한 경우.
+        GithubPosterError: when the GitHub API returns an error such as 401.
     """
     if not comment_body.strip():
         return {"mode": "skipped", "reason": "empty comment"}
@@ -56,10 +56,10 @@ def post_comment(
     return _dry_run(pr_num, comment_body)
 
 
-# ── 내부 함수 (테스트에서 patch 가능) ─────────────────────────────────────────
+# ── internal functions (can be patched in tests) ──────────────────────────────
 
 def _parse_pr_url(pr_url: str) -> tuple[str, str, int]:
-    """GitHub PR URL에서 (owner, repo, pr_num)을 추출한다."""
+    """Extracts (owner, repo, pr_num) from a GitHub PR URL."""
     pattern = r"https://github\.com/([^/]+)/([^/]+)/pull/(\d+)"
     m = re.match(pattern, pr_url)
     if not m:
@@ -74,7 +74,7 @@ def _post_to_github(
     body: str,
     token: str,
 ) -> dict:
-    """GitHub Issues Comments API로 코멘트를 등록한다."""
+    """Posts a comment with the GitHub Issues Comments API."""
     url = f"https://api.github.com/repos/{owner}/{repo}/issues/{pr_num}/comments"
     headers = {
         "Authorization": f"Bearer {token}",
@@ -86,11 +86,11 @@ def _post_to_github(
 
     if response.status_code == 401:
         raise GithubPosterError(
-            f"GitHub 인증 실패 (401) — GITHUB_TOKEN을 확인하세요."
+            f"GitHub authentication failed (401) — check GITHUB_TOKEN."
         )
     if not response.ok:
         raise GithubPosterError(
-            f"GitHub API 오류: {response.status_code} — {response.text}"
+            f"GitHub API error: {response.status_code} — {response.text}"
         )
 
     data = response.json()
@@ -98,7 +98,7 @@ def _post_to_github(
 
 
 def _dry_run(pr_num: int, body: str) -> dict:
-    """토큰 없을 때 — .dry_run_comments/PR-{n}.md 파일로 저장한다."""
+    """Without a token — saves to .dry_run_comments/PR-{n}.md."""
     out_dir = Path(".dry_run_comments")
     out_dir.mkdir(exist_ok=True)
     path = out_dir / f"PR-{pr_num}.md"

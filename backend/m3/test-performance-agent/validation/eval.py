@@ -1,13 +1,13 @@
-"""골든 라벨 채점기 — expected_output.json 대비 recall / false_alarm 계산.
+"""Golden label grader — computes recall / false_alarm against expected_output.json.
 
-매칭 기준: (rule_id, file) 멀티셋.
-  - rule_id + file 기준 멀티셋 교집합 → matched
+Matching criterion: (rule_id, file) multiset.
+  - multiset intersection by rule_id + file → matched
   - recall       = matched / total_expected
   - false_alarm  = (total_output - matched) / total_output
   - PASS: recall >= 0.9 AND false_alarm <= FALSE_ALARM_THRESHOLD(0.10)
 
-NOTE: line 번호는 식별자가 아닌 참고값으로 취급한다.
-  (예: PERF-001은 expected=16, 실제=18 — rule_id+file로 일치)
+NOTE: line numbers are treated as a reference, not an identifier.
+  (e.g. PERF-001 has expected=16, actual=18 — matched by rule_id+file)
 """
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-# 스크립트 직접 실행 시 프로젝트 루트를 sys.path에 추가
+# When run directly as a script, add the project root to sys.path
 _ROOT = Path(__file__).parent.parent
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
@@ -29,10 +29,10 @@ _AGENT_KEYS = ("test_verification", "performance")
 
 
 def evaluate(outputs: list[AgentOutput], expected_path: str) -> dict:
-    """에이전트 출력과 골든 라벨 비교 → 채점 결과 dict 반환."""
+    """Compares agent output with golden labels → returns a grading result dict."""
     expected = json.loads(Path(expected_path).read_text(encoding="utf-8"))
 
-    # ── 기대 이슈 멀티셋 ────────────────────────────
+    # ── expected issue multiset ─────────────────────
     exp_counters: dict[str, Counter] = {}
     for agent_key in _AGENT_KEYS:
         counter: Counter = Counter()
@@ -41,7 +41,7 @@ def evaluate(outputs: list[AgentOutput], expected_path: str) -> dict:
             counter[key] += 1
         exp_counters[agent_key] = counter
 
-    # ── 실제 출력 멀티셋 ────────────────────────────
+    # ── actual output multiset ──────────────────────
     out_counters: dict[str, Counter] = {}
     total_output = 0
     for output in outputs:
@@ -50,7 +50,7 @@ def evaluate(outputs: list[AgentOutput], expected_path: str) -> dict:
             counter[(issue.rule_id, issue.file)] += 1
             total_output += 1
 
-    # ── 매칭 계산 ────────────────────────────────────
+    # ── compute matches ──────────────────────────────
     total_expected = 0
     total_matched = 0
     for agent_key in _AGENT_KEYS:
@@ -77,7 +77,7 @@ def evaluate(outputs: list[AgentOutput], expected_path: str) -> dict:
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# __main__: demo_output.json 로드 후 채점
+# __main__: loads demo_output.json and grades it
 # ─────────────────────────────────────────────────────────────────────────────
 
 if __name__ == "__main__":
@@ -87,7 +87,7 @@ if __name__ == "__main__":
     expected_path = P("tests/fixtures/expected_output.json")
 
     if not demo_path.exists():
-        print("demo_output.json 없음 — 먼저 py main.py 실행")
+        print("demo_output.json not found — run py main.py first")
         raise SystemExit(1)
 
     raw = json.loads(demo_path.read_text(encoding="utf-8"))

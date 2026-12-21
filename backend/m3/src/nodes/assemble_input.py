@@ -1,14 +1,14 @@
 """⓪ assemble_input — diff, file_paths, repo_meta → State.pr_context
 
-계약: contracts/README.md 표 ⓪. LLM 미사용 노드.
-pr_context = diff + "변경 줄을 포함하는 함수 전문"만 (§9.4 입력 다이어트 — 파일 전문 금지).
+Contract: contracts/README.md table ⓪. Node that does not use an LLM.
+pr_context = only the diff + "full functions containing changed lines" (§9.4 input diet — no full files).
 
-함수 추출은 Code-Shepherd enrich/code_context.py 의 _enclosing_function_source()를
-이식한 것 (D1 점검에서 채택 판정된 검증 로직, 정현 승인 D2 선반영).
+Function extraction is ported from _enclosing_function_source() in Code-Shepherd enrich/code_context.py
+(verified logic selected in the D1 check, brought forward to D2 with the owner's approval).
 
-파일 본문 소스: repo_meta["files_root"] (변경 파일들이 놓인 로컬 디렉토리)
-- 하네스: golden/pr_NNN/files, 웹훅(D4): checkout 디렉토리, Streamlit: 생략 가능
-- 없거나 파일을 못 읽으면 diff 단독으로 동작 (graceful degradation).
+Source of file contents: repo_meta["files_root"] (local directory that holds the changed files)
+- harness: golden/pr_NNN/files, webhook (D4): checkout directory, Streamlit: may be omitted
+- If it is missing or a file cannot be read, works with the diff alone (graceful degradation).
 """
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ _HUNK_RE = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")
 
 
 def _changed_lines_by_file(diff: str) -> dict[str, set[int]]:
-    """unified diff → {파일경로: 추가/수정된 새 파일 기준 줄번호 집합}."""
+    """unified diff → {file path: set of added/modified line numbers in the new file}."""
     changed: dict[str, set[int]] = {}
     current: str | None = None
     new_lineno = 0
@@ -45,16 +45,16 @@ def _changed_lines_by_file(diff: str) -> dict[str, set[int]]:
             changed.setdefault(current, set()).add(new_lineno)
             new_lineno += 1
         elif line.startswith("-") or line.startswith("\\"):
-            continue  # 구버전 줄 / "\ No newline" — 새 파일 줄번호 진행 없음
+            continue  # Old-version line / "\ No newline" — the new file's line number does not advance
         else:
-            new_lineno += 1  # context 줄
+            new_lineno += 1  # Context line
     return changed
 
 
 def _enclosing_function_source(source: str, line: int) -> str:
-    """주어진 줄을 포함하는 가장 안쪽 함수의 소스. 없으면 빈 문자열.
+    """Source of the innermost function containing the given line. Empty string if there is none.
 
-    (Code-Shepherd enrich/code_context.py 에서 이식 — AST=사실 원칙)
+    (Ported from Code-Shepherd enrich/code_context.py — AST = fact principle)
     """
     try:
         tree = ast.parse(source)
@@ -75,7 +75,7 @@ def _enclosing_function_source(source: str, line: int) -> str:
 
 
 def _function_contexts(diff: str, files_root: str) -> dict[str, list[str]]:
-    """변경 줄을 포함하는 함수 전문을 파일별로 수집 (중복 함수는 1회)."""
+    """Collects the full functions containing changed lines per file (a repeated function only once)."""
     root = Path(files_root)
     contexts: dict[str, list[str]] = {}
     for rel_path, lines in _changed_lines_by_file(diff).items():
@@ -99,7 +99,7 @@ def _function_contexts(diff: str, files_root: str) -> dict[str, list[str]]:
 
 
 def assemble_input(state: ReviewState) -> dict:
-    """입력 스키마 검증 후 pr_context 생성. 반환: {"pr_context": str}."""
+    """Validates the input schema, then creates pr_context. Returns: {"pr_context": str}."""
     inp = ReviewInput.model_validate({
         "diff": state.get("diff"),
         "file_paths": state.get("file_paths"),

@@ -1,14 +1,14 @@
-"""m2 분석 결과 → m4 소유 `review_issue` 테이블 영속화.
+"""m2 analysis results → persistence to the `review_issue` table owned by m4.
 
-m4가 제공한 INSERT(파라미터 바인딩, FK는 github_id 서브쿼리로 해결)를 사용한다.
-review_issue·pull_requests·users는 **타 모듈(m4) 소유** 테이블이므로:
+Uses the INSERT provided by m4 (parameter binding; FKs are resolved with a github_id subquery).
+review_issue, pull_requests and users are tables **owned by another module (m4)**, so:
 
-  - 기본 **비활성**(opt-in). `M2_PERSIST_ENABLED`가 truthy일 때만 실제로 INSERT 한다.
-    (개발/테스트·CI에서 공유 클라우드 DB를 건드리지 않게 하는 안전장치.)
-  - 실패해도 분석 자체를 중단시키지 않는다(graceful — 0 반환).
+  - **Disabled** by default (opt-in). Actually INSERTs only when `M2_PERSIST_ENABLED` is truthy.
+    (A safeguard so that development/tests/CI do not touch the shared cloud DB.)
+  - A failure does not stop the analysis itself (graceful — returns 0).
 
-⚠️ severity 매핑·keyword 규칙은 m4 통계 키와 정렬되어야 한다(아래 매핑은 잠정값 —
-   통합 시 m4와 문서로 확정 필요).
+⚠️ The severity mapping and keyword rules must line up with the m4 statistics keys (the mappings below are provisional —
+   they must be confirmed with m4 in a document at integration time).
 """
 
 from __future__ import annotations
@@ -24,15 +24,15 @@ from app import analyzer
 from app.contract import AgentResult
 from shared.contracts import IssueItem
 
-# m2 3단계(Critical/Major/Minor) → review_issue CHECK(critical/high/medium/low) 잠정 매핑.
-# ⚠️ m4 합의 전 임시값. (low는 현재 미사용)
+# Provisional mapping: m2's 3 levels (Critical/Major/Minor) → review_issue CHECK(critical/high/medium/low).
+# ⚠️ Temporary values until agreed with m4. (low is currently unused)
 _SEVERITY_MAP = {
     "Critical": "critical",
     "Major": "high",
     "Minor": "medium",
 }
 
-# rule_id 접두사 → keyword(도메인). review_issue.keyword는 NOT NULL.
+# rule_id prefix → keyword (domain). review_issue.keyword is NOT NULL.
 _KEYWORD_BY_PREFIX = {
     "SEC-": "security",
     "OWASP-": "security",
@@ -40,7 +40,7 @@ _KEYWORD_BY_PREFIX = {
     "JS-": "static",
 }
 
-# rule_id → sub_category(m4 RAG 카테고리명). 미매핑 시 rule_id 그대로.
+# rule_id → sub_category (m4 RAG category name). If unmapped, rule_id as-is.
 _SUB_CATEGORY_MAP: dict[str, str] = {
     # SQL Injection (Bandit)
     "SEC-B608": "SQL injection",
@@ -50,7 +50,7 @@ _SUB_CATEGORY_MAP: dict[str, str] = {
     "OWASP-A1": "SQL injection",
 }
 
-# 파일 확장자 → programming_language (nullable, 있으면 채움)
+# File extension → programming_language (nullable, filled when available)
 _LANG_BY_EXT = {
     ".py": "python",
     ".js": "javascript",
@@ -92,7 +92,7 @@ _session_factory: async_sessionmaker | None = None
 
 
 def is_enabled() -> bool:
-    """영속화가 켜져 있고 DB URL이 있는지."""
+    """Whether persistence is turned on and there is a DB URL."""
     flag = (os.getenv("M2_PERSIST_ENABLED") or "").strip().lower()
     return flag in ("1", "true", "yes", "on") and bool(_database_url())
 
@@ -103,7 +103,7 @@ def _database_url() -> str | None:
 
 
 def _get_factory() -> async_sessionmaker | None:
-    """async 세션 팩토리(lazy). DB URL 없으면 None."""
+    """async session factory (lazy). None if there is no DB URL."""
     global _engine, _session_factory
     if _session_factory is not None:
         return _session_factory
@@ -120,7 +120,7 @@ def _keyword_for(issue: IssueItem, agent: str) -> str:
     for prefix, kw in _KEYWORD_BY_PREFIX.items():
         if rid.startswith(prefix):
             return kw
-    # fallback — agent 도메인
+    # fallback — agent domain
     return "security" if agent == "security_scan" else "static"
 
 
@@ -137,10 +137,10 @@ def _issue_params(
     code_map: dict[str, list[str]] | None = None,
     pr_number: str | None = None,
 ) -> dict:
-    """IssueItem → INSERT 바인드 파라미터(m2가 못 만드는 컬럼은 None).
+    """IssueItem → INSERT bind parameters (None for columns m2 cannot produce).
 
-    code_snippet/code_context/name_of_function/framework는 pr_diff post-image에서
-    이슈 라인 기준으로 추출한다(code_map 없으면 해당 컬럼은 None).
+    code_snippet/code_context/name_of_function/framework are extracted from the pr_diff post-image
+    based on the issue line (these columns are None without a code_map).
     """
     code_map = code_map or {}
     snippet, context = analyzer.code_for_issue(code_map, issue.file, issue.line)
@@ -158,7 +158,7 @@ def _issue_params(
         "suggestion": issue.suggestion,
         "programming_language": _language_for(issue),
         "framework": framework,
-        # diff에 package.json/requirements.txt/pyproject.toml이 포함되면 거기서 추출
+        # If the diff includes package.json/requirements.txt/pyproject.toml, extract it from there
         "framework_version": analyzer.framework_version_in(code_map, framework),
         "name_of_function": analyzer.function_at(code_map, issue.file, issue.line),
     }
@@ -171,11 +171,11 @@ async def persist_issues(
     pr_diff: str | None = None,
     pr_id: str | None = None,
 ) -> int:
-    """AgentResult의 이슈들을 review_issue에 INSERT. 삽입한 행 수 반환.
+    """INSERTs the issues of an AgentResult into review_issue. Returns the number of inserted rows.
 
-    비활성·github_id 없음·이슈 없음·DB 오류 시 0(graceful, 비중단).
-    `pr_diff`를 주면 이슈 라인 기준으로 code_snippet/code_context를 채운다.
-    `factory`를 주입하면 그것을 사용한다(테스트용).
+    0 if disabled, no github_id, no issues, or on a DB error (graceful, non-blocking).
+    If `pr_diff` is given, fills code_snippet/code_context based on the issue line.
+    If `factory` is injected, it is used (for tests).
     """
     if result is None or not result.issues:
         return 0
@@ -196,5 +196,5 @@ async def persist_issues(
                 await session.execute(_INSERT_SQL, p)
             await session.commit()
         return len(params)
-    except Exception:  # noqa: BLE001 — DB 실패가 분석을 막지 않는다
+    except Exception:  # noqa: BLE001 — a DB failure must not block the analysis
         return 0

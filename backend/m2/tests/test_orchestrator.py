@@ -1,6 +1,6 @@
-"""orchestrator.py 테스트 — 분석 라우팅·m4 호출·graceful fallback.
+"""orchestrator.py tests — analysis routing, m4 calls, graceful fallback.
 
-실제 분석 도구/네트워크 없이 통과해야 한다(analyze·m4 evaluate를 Mock).
+Must pass without real analysis tools/network (analyze and m4 evaluate are mocked).
 """
 
 import pytest
@@ -76,7 +76,7 @@ async def test_graceful_when_m4_unavailable(monkeypatch):
     res = await orchestrator.run_m2_orchestration(_req(PY_DIFF))
     assert res.m4_called is False
     assert res.verdict is None
-    # 분석 결과는 그대로 살아 있어야 한다
+    # The analysis results must still be there
     assert res.static_analysis is not None
     assert res.security_scan is not None
 

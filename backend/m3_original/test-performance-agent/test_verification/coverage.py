@@ -1,9 +1,9 @@
-"""테스트 커버리지 분석 — coverage.json 파싱 + 메트릭 3종 산출 + TEST-001 이슈.
+"""Test coverage analysis — parses coverage.json + computes 3 metrics + TEST-001 issues.
 
-반환: (list[Issue], dict | None)
-- coverage.json 없거나 num_statements=0 → ([], None)  ← 정직성 원칙
-- branch 데이터 없으면 coverage_branch 키 자체를 제외 (null 금지)
-- func 커버리지: AST body-line 체크 — def-line 함정 방지
+Returns: (list[Issue], dict | None)
+- no coverage.json or num_statements=0 → ([], None)  ← honesty principle
+- without branch data, the coverage_branch key itself is left out (no null)
+- func coverage: AST body-line check — avoids the def-line trap
 """
 from __future__ import annotations
 
@@ -21,11 +21,11 @@ from harness import instrument
 def measure(
     repo_path: str, changed: Optional[dict[str, set[int]]] = None
 ) -> tuple[list[Issue], Optional[dict]]:
-    """coverage.json을 읽어 메트릭 산출 및 이슈 생성.
+    """Reads coverage.json, computes the metrics and creates issues.
 
-    changed(바뀐 파일별 줄)가 주어지면, 기본(80%)보다 엄격한 모듈(payment/auth 등)에
-    한해 파일별 사내 기준을 추가 판정한다(위험 3: 정량은 conventions 구조화).
-    changed 미제공 시 기존 전체-집계 동작 그대로(하위호환).
+    If changed (lines per changed file) is given, only modules stricter than the default (80%) (payment/auth etc.)
+    are additionally judged per file against in-house criteria (risk 3: quantitative rules are structured in conventions).
+    Without changed, the existing whole-aggregate behavior stays the same (backward compatible).
     """
     cov_path = Path(repo_path) / "coverage.json"
     if not cov_path.exists():
@@ -41,11 +41,11 @@ def measure(
     metrics: dict = {}
     issues: list[Issue] = []
 
-    # 기준값 정본: DB(convention_policies) → 없으면 하드코딩 fallback. 실행당 1번 조회.
+    # Source of truth for criteria: DB (convention_policies) → hardcoded fallback if missing. Queried once per run.
     rules = coverage_rules()
     cov_default = rules["default"]
 
-    # 라인 커버리지
+    # Line coverage
     line_pct = totals.get("percent_covered", 0.0) / 100.0
     metrics["coverage_line"] = round(line_pct, 4)
 
@@ -66,7 +66,7 @@ def measure(
             )
         )
 
-    # 브랜치 커버리지 — 데이터가 있을 때만 키 추가 (없으면 키 자체 제외)
+    # Branch coverage — add the key only when there is data (leave the key out otherwise)
     meta = data.get("meta", {})
     if meta.get("branch_coverage", False):
         num_branches = totals.get("num_branches", 0)
@@ -74,13 +74,13 @@ def measure(
             covered_branches = totals.get("covered_branches", 0)
             metrics["coverage_branch"] = round(covered_branches / num_branches, 4)
 
-    # 함수 커버리지 — AST body-line 체크 (def-line 함정 방지)
+    # Function coverage — AST body-line check (avoids the def-line trap)
     func_cov = _calc_func_coverage(repo_path, data)
     if func_cov is not None:
         metrics["coverage_func"] = round(func_cov, 4)
 
-    # ── 모듈별 사내 기준 (위험 3: 정량은 conventions 구조화) ──
-    # 바뀐 파일 중 기본보다 엄격한 모듈(payment/auth 등)만 파일별 추가 판정.
+    # ── In-house criteria per module (risk 3: quantitative rules are structured in conventions) ──
+    # Among the changed files, only modules stricter than the default (payment/auth etc.) are judged per file.
     if changed:
         default_thr = cov_default
         norm_files = {k.replace("\\", "/"): v for k, v in data.get("files", {}).items()}
@@ -94,7 +94,7 @@ def measure(
                 continue
             thr = threshold_for(norm)
             if thr <= default_thr:
-                continue  # 기본 이하 모듈은 전체 집계가 담당 (중복 방지)
+                continue  # Modules at or below the default are covered by the whole aggregate (avoids duplicates)
             file_pct = fsummary.get("percent_covered", 0.0) / 100.0
             if file_pct < thr:
                 issues.append(
@@ -120,17 +120,17 @@ def measure(
 
 
 def _calc_func_coverage(repo_path: str, cov_data: dict) -> Optional[float]:
-    """AST로 함수별 본문 커버리지 계산.
+    """Computes body coverage per function using the AST.
 
-    def 줄은 모듈 import 시 항상 실행되므로 제외하고,
-    body[0].lineno ~ end_lineno 범위와 executed_lines 교집합으로 판정.
+    The def line always runs when the module is imported, so it is excluded and
+    the decision uses the intersection of the body[0].lineno ~ end_lineno range and executed_lines.
     """
     total_funcs = 0
     covered_funcs = 0
 
     for rel_path_str, file_data in cov_data.get("files", {}).items():
         executed_lines = set(file_data.get("executed_lines", []))
-        # Windows / Unix 경로 정규화
+        # Normalize Windows / Unix paths
         norm_rel = rel_path_str.replace("\\", "/")
         src_path = Path(repo_path) / Path(norm_rel)
         if not src_path.exists():

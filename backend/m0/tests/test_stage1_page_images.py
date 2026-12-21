@@ -1,9 +1,9 @@
-"""TDD (RED): Stage1 — 페이지 이미지 추출 함수 검증.
+"""TDD (RED): Stage1 — verify the page image extraction functions.
 
-테스트 대상:
-    _extract_page_images_pdf(file_path)  → PDF 페이지별 PNG bytes
-    _extract_page_images_pptx(file_path) → PPTX 슬라이드별 PNG bytes
-    stage1 진입점이 image_data 필드를 state에 담아 반환하는지
+Under test:
+    _extract_page_images_pdf(file_path)  → PNG bytes per PDF page
+    _extract_page_images_pptx(file_path) → PNG bytes per PPTX slide
+    whether the stage1 entry point returns the image_data field in state
 
 User Journey:
     As a KMS pipeline, I want to extract per-page images from PDF/PPTX during Stage 1,
@@ -20,15 +20,15 @@ from unittest.mock import AsyncMock, MagicMock, patch, PropertyMock
 
 
 # ---------------------------------------------------------------------------
-# User Journey 1: PDF 페이지 이미지 추출
+# User Journey 1: PDF page image extraction
 # ---------------------------------------------------------------------------
 
 class TestExtractPageImagesPdf:
-    """_extract_page_images_pdf(file_path) — 반환값 계약 검증."""
+    """_extract_page_images_pdf(file_path) — verify the return value contract."""
 
     def _make_fake_pixmap(self, width: int = 100, height: int = 100) -> MagicMock:
-        """PyMuPDF Page.get_pixmap() 반환값을 흉내 낸 mock."""
-        # PNG 시그니처 + 최소 IHDR 헤더 (실제 PNG 구조가 아닌 magic bytes만 포함)
+        """Mock that mimics the return value of PyMuPDF Page.get_pixmap()."""
+        # PNG signature + minimal IHDR header (only magic bytes, not a real PNG structure)
         fake_png_bytes = b"\x89PNG\r\n\x1a\n" + b"\x00" * 100
         pixmap = MagicMock()
         pixmap.tobytes.return_value = fake_png_bytes
@@ -37,7 +37,7 @@ class TestExtractPageImagesPdf:
         return pixmap
 
     def test_returns_list(self):
-        """반환값이 list여야 한다."""
+        """The return value must be a list."""
         from app.pipeline.stage1_document_parser_agent import _extract_page_images_pdf
 
         fake_page = MagicMock()
@@ -52,10 +52,10 @@ class TestExtractPageImagesPdf:
         with patch("fitz.open", return_value=mock_doc):
             result = _extract_page_images_pdf("dummy.pdf")
 
-        assert isinstance(result, list), "반환값이 list여야 합니다"
+        assert isinstance(result, list), "the return value must be a list"
 
     def test_returns_one_entry_per_page(self):
-        """페이지 수만큼 항목이 반환되어야 한다."""
+        """Must return as many items as there are pages."""
         from app.pipeline.stage1_document_parser_agent import _extract_page_images_pdf
 
         pages = [MagicMock(), MagicMock(), MagicMock()]
@@ -71,10 +71,10 @@ class TestExtractPageImagesPdf:
         with patch("fitz.open", return_value=mock_doc):
             result = _extract_page_images_pdf("dummy.pdf")
 
-        assert len(result) == 3, f"3페이지 PDF → 3개 항목 기대, 실제: {len(result)}"
+        assert len(result) == 3, f"3-page PDF → expected 3 items, actual: {len(result)}"
 
     def test_each_entry_has_page_number_and_image_bytes(self):
-        """각 항목은 page_number(int)와 image_bytes(bytes)를 가져야 한다."""
+        """Each item must have page_number (int) and image_bytes (bytes)."""
         from app.pipeline.stage1_document_parser_agent import _extract_page_images_pdf
 
         fake_page = MagicMock()
@@ -90,13 +90,13 @@ class TestExtractPageImagesPdf:
             result = _extract_page_images_pdf("dummy.pdf")
 
         entry = result[0]
-        assert "page_number" in entry, "page_number 키가 없습니다"
-        assert "image_bytes" in entry, "image_bytes 키가 없습니다"
-        assert isinstance(entry["page_number"], int), "page_number는 int여야 합니다"
-        assert isinstance(entry["image_bytes"], bytes), "image_bytes는 bytes여야 합니다"
+        assert "page_number" in entry, "no page_number key"
+        assert "image_bytes" in entry, "no image_bytes key"
+        assert isinstance(entry["page_number"], int), "page_number must be an int"
+        assert isinstance(entry["image_bytes"], bytes), "image_bytes must be bytes"
 
     def test_page_numbers_are_1_indexed(self):
-        """페이지 번호는 1부터 시작해야 한다."""
+        """Page numbers must start at 1."""
         from app.pipeline.stage1_document_parser_agent import _extract_page_images_pdf
 
         pages = [MagicMock(), MagicMock()]
@@ -113,10 +113,10 @@ class TestExtractPageImagesPdf:
             result = _extract_page_images_pdf("dummy.pdf")
 
         page_numbers = [e["page_number"] for e in result]
-        assert page_numbers == [1, 2], f"1-indexed 기대 [1,2], 실제: {page_numbers}"
+        assert page_numbers == [1, 2], f"expected 1-indexed [1,2], actual: {page_numbers}"
 
     def test_image_bytes_start_with_png_signature(self):
-        """image_bytes는 PNG 시그니처(\\x89PNG)로 시작해야 한다."""
+        """image_bytes must start with the PNG signature (\\x89PNG)."""
         from app.pipeline.stage1_document_parser_agent import _extract_page_images_pdf
 
         fake_page = MagicMock()
@@ -132,11 +132,11 @@ class TestExtractPageImagesPdf:
             result = _extract_page_images_pdf("dummy.pdf")
 
         assert result[0]["image_bytes"][:4] == b"\x89PNG", (
-            "image_bytes가 PNG 시그니처로 시작하지 않습니다"
+            "image_bytes does not start with the PNG signature"
         )
 
     def test_empty_pdf_returns_empty_list(self):
-        """0페이지 PDF는 빈 리스트를 반환해야 한다."""
+        """A 0-page PDF must return an empty list."""
         from app.pipeline.stage1_document_parser_agent import _extract_page_images_pdf
 
         mock_doc = MagicMock()
@@ -148,20 +148,20 @@ class TestExtractPageImagesPdf:
         with patch("fitz.open", return_value=mock_doc):
             result = _extract_page_images_pdf("empty.pdf")
 
-        assert result == [], f"0페이지 → 빈 리스트 기대, 실제: {result}"
+        assert result == [], f"0 pages → expected an empty list, actual: {result}"
 
 
 # ---------------------------------------------------------------------------
-# User Journey 2: PPTX 슬라이드 이미지 추출
+# User Journey 2: PPTX slide image extraction
 # ---------------------------------------------------------------------------
 
 class TestExtractPageImagesPptx:
-    """_extract_page_images_pptx(file_path) — 반환값 계약 검증."""
+    """_extract_page_images_pptx(file_path) — verify the return value contract."""
 
     PNG_MAGIC = b"\x89PNG\r\n\x1a\n" + b"\x00" * 100
 
     def _make_mock_presentation(self, slide_count: int = 2) -> MagicMock:
-        """python-pptx Presentation을 흉내 낸 mock."""
+        """Mock that mimics a python-pptx Presentation."""
         prs = MagicMock()
         slides = [MagicMock() for _ in range(slide_count)]
         prs.slides.__iter__ = MagicMock(return_value=iter(slides))
@@ -169,7 +169,7 @@ class TestExtractPageImagesPptx:
         return prs
 
     def test_returns_list(self):
-        """반환값이 list여야 한다."""
+        """The return value must be a list."""
         from app.pipeline.stage1_document_parser_agent import _extract_page_images_pptx
 
         with (
@@ -184,7 +184,7 @@ class TestExtractPageImagesPptx:
         assert isinstance(result, list)
 
     def test_returns_one_entry_per_slide(self):
-        """슬라이드 수만큼 항목이 반환되어야 한다."""
+        """Must return as many items as there are slides."""
         from app.pipeline.stage1_document_parser_agent import _extract_page_images_pptx
 
         with (
@@ -199,7 +199,7 @@ class TestExtractPageImagesPptx:
         assert len(result) == 3
 
     def test_each_entry_has_page_number_and_image_bytes(self):
-        """각 항목은 page_number와 image_bytes를 가져야 한다."""
+        """Each item must have page_number and image_bytes."""
         from app.pipeline.stage1_document_parser_agent import _extract_page_images_pptx
 
         with (
@@ -218,7 +218,7 @@ class TestExtractPageImagesPptx:
         assert isinstance(entry["image_bytes"], bytes)
 
     def test_slide_numbers_are_1_indexed(self):
-        """슬라이드 번호는 1부터 시작해야 한다."""
+        """Slide numbers must start at 1."""
         from app.pipeline.stage1_document_parser_agent import _extract_page_images_pptx
 
         with (
@@ -233,7 +233,7 @@ class TestExtractPageImagesPptx:
         assert [e["page_number"] for e in result] == [1, 2]
 
     def test_empty_pptx_returns_empty_list(self):
-        """슬라이드가 없는 PPTX는 빈 리스트를 반환해야 한다."""
+        """A PPTX without slides must return an empty list."""
         from app.pipeline.stage1_document_parser_agent import _extract_page_images_pptx
 
         with (
@@ -249,14 +249,14 @@ class TestExtractPageImagesPptx:
 
 
 # ---------------------------------------------------------------------------
-# User Journey 3: stage1 진입점이 image_data를 state에 담아 반환
+# User Journey 3: the stage1 entry point returns image_data in state
 # ---------------------------------------------------------------------------
 
 class TestStage1ReturnsImageData:
-    """document_parser_agent()가 image_data 필드를 state에 반환하는지 검증.
+    """Verify that document_parser_agent() returns the image_data field in state.
 
-    PDF / PPTX 처리 후 state["image_data"]에 페이지 이미지 목록이 들어야 한다.
-    TXT / MD 는 image_data가 None이어야 한다.
+    After processing a PDF / PPTX, state["image_data"] must hold the list of page images.
+    For TXT / MD, image_data must be None.
     """
 
     PNG_MAGIC = b"\x89PNG\r\n\x1a\n" + b"\x00" * 100
@@ -280,13 +280,13 @@ class TestStage1ReturnsImageData:
     # ---- PDF ----
 
     async def test_pdf_state_contains_image_data(self):
-        """PDF 처리 후 state['page_image_paths']에 GCS 경로가 담겨야 한다."""
+        """After processing a PDF, state['page_image_paths'] must hold GCS paths."""
         from app.pipeline.stage1_document_parser_agent import document_parser_agent
 
         state = self._make_base_state("pdf")
         storage = self._make_mock_storage()
 
-        # PDF는 _parse_with_quality_loop 경로를 사용하므로 해당 함수를 패치
+        # PDF uses the _parse_with_quality_loop path, so patch that function
         with (
             patch(
                 "app.pipeline.stage1_document_parser_agent._parse_with_quality_loop",
@@ -301,7 +301,7 @@ class TestStage1ReturnsImageData:
             result = await document_parser_agent(state, storage=storage)
 
         paths = result.get("page_image_paths")
-        assert paths is not None, "PDF 처리 후 page_image_paths가 None이면 안 됩니다"
+        assert paths is not None, "page_image_paths must not be None after processing a PDF"
         assert isinstance(paths, list)
         assert len(paths) == 1
         assert "page_1.png" in paths[0]
@@ -309,14 +309,14 @@ class TestStage1ReturnsImageData:
     # ---- PPTX ----
 
     async def test_pptx_state_contains_image_data(self):
-        """PPTX 처리 후 state['page_images']에 슬라이드 이미지가 담겨야 한다."""
+        """After processing a PPTX, state['page_images'] must hold the slide images."""
         from app.pipeline.stage1_document_parser_agent import document_parser_agent
 
         state = self._make_base_state("pptx")
         storage = self._make_mock_storage()
 
-        # PPTX는 _extract_markdown 경로를 사용 (unstructured 파서)
-        # 이미지 추출은 LibreOffice 경유 _extract_page_images_docx 사용
+        # PPTX uses the _extract_markdown path (unstructured parser)
+        # Image extraction uses _extract_page_images_docx through LibreOffice
         with (
             patch(
                 "app.pipeline.stage1_document_parser_agent._extract_markdown",
@@ -331,13 +331,13 @@ class TestStage1ReturnsImageData:
             result = await document_parser_agent(state, storage=storage)
 
         paths = result.get("page_image_paths")
-        assert paths is not None, "PPTX 처리 후 page_image_paths가 None이면 안 됩니다"
+        assert paths is not None, "page_image_paths must not be None after processing a PPTX"
         assert isinstance(paths, list)
 
-    # ---- TXT (이미지 없음) ----
+    # ---- TXT (no images) ----
 
     async def test_txt_state_image_data_is_none(self):
-        """TXT 처리 후 page_images는 None이어야 한다."""
+        """After processing a TXT, page_images must be None."""
         from app.pipeline.stage1_document_parser_agent import document_parser_agent
 
         state = self._make_base_state("txt")
@@ -353,5 +353,5 @@ class TestStage1ReturnsImageData:
             result = await document_parser_agent(state, storage=storage)
 
         assert result.get("page_images") is None, (
-            "TXT 파일은 page_images가 None이어야 합니다"
+            "page_images must be None for a TXT file"
         )

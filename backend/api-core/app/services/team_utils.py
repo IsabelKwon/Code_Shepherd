@@ -1,4 +1,4 @@
-"""팀 API DTO — teams / team_members SSOT."""
+"""Team API DTO — teams / team_members SSOT."""
 
 from __future__ import annotations
 

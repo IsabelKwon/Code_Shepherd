@@ -4,8 +4,8 @@ import { deleteDocument, replaceDocument } from "../lib/kmsApi";
 import type { DocDetailsResponse, DocListItem } from "../types/kms";
 
 const STATUS_LABEL: Record<string, string> = {
-  stored:         "저장 완료",
-  stored_partial: "저장 완료 (Neo4j 부분 실패)",
+  stored:         "Stored",
+  stored_partial: "Stored (Neo4j partially failed)",
 };
 
 function qualityColor(score: number | null | undefined): string {
@@ -15,10 +15,10 @@ function qualityColor(score: number | null | undefined): string {
   return "#ef4444";
 }
 function qualityLabel(score: number | null | undefined): string {
-  if (score == null) return "분석 미완료";
-  if (score >= 0.8) return "양호";
-  if (score >= 0.6) return "보통";
-  return "낮음";
+  if (score == null) return "Not analyzed";
+  if (score >= 0.8) return "Good";
+  if (score >= 0.6) return "Fair";
+  return "Low";
 }
 
 function InfoRow({ label, value, mono }: { label: string; value: string; mono?: boolean }) {
@@ -58,7 +58,7 @@ export function DocStatusPanel({ doc, details, detailLoading, onRefresh }: Props
       setDeleteOpen(false);
       onRefresh();
     } catch (e) {
-      setDeleteError(e instanceof Error ? e.message : "삭제 실패");
+      setDeleteError(e instanceof Error ? e.message : "Delete failed");
     } finally {
       setDeleteLoading(false);
     }
@@ -74,14 +74,14 @@ export function DocStatusPanel({ doc, details, detailLoading, onRefresh }: Props
       await replaceDocument(doc.doc_id, file);
       onRefresh();
     } catch (err) {
-      setReplaceError(err instanceof Error ? err.message : "재적재 실패");
+      setReplaceError(err instanceof Error ? err.message : "Reload failed");
     } finally {
       setReplaceLoading(false);
     }
   }
 
   if (detailLoading) {
-    return <div style={{ textAlign: "center", color: "#94a3b8", fontSize: 13, padding: 24 }}>불러오는 중...</div>;
+    return <div style={{ textAlign: "center", color: "#94a3b8", fontSize: 13, padding: 24 }}>Loading...</div>;
   }
 
   return (
@@ -104,7 +104,7 @@ export function DocStatusPanel({ doc, details, detailLoading, onRefresh }: Props
         </div>
         <div>
           <div style={{ fontSize: 11, color: "#64748b", fontWeight: 600, letterSpacing: "0.04em", textTransform: "uppercase", marginBottom: 2 }}>
-            품질 점수
+            Quality score
           </div>
           <div style={{ fontSize: 18, fontWeight: 700, color, lineHeight: 1 }}>
             {qualityLabel(score)}
@@ -114,13 +114,13 @@ export function DocStatusPanel({ doc, details, detailLoading, onRefresh }: Props
 
       {/* Meta */}
       <InfoRow label="Doc ID"   value={doc.doc_id} mono />
-      {doc.title        && <InfoRow label="제목"      value={doc.title} />}
-      {doc.file_type    && <InfoRow label="형식"      value={doc.file_type.toUpperCase()} />}
-      {doc.category     && <InfoRow label="카테고리"  value={doc.category} />}
-      {doc.doc_complexity && <InfoRow label="복잡도" value={doc.doc_complexity} />}
-      <InfoRow label="Neo4j"  value={doc.neo4j_synced == null ? "—" : doc.neo4j_synced ? "✓ 완료" : "✗ 미완료"} />
-      <InfoRow label="상태"   value={STATUS_LABEL[doc.status] ?? doc.status} />
-      {doc.created_at   && <InfoRow label="생성일"   value={new Date(doc.created_at).toLocaleString("ko-KR")} />}
+      {doc.title        && <InfoRow label="Title"      value={doc.title} />}
+      {doc.file_type    && <InfoRow label="Format"      value={doc.file_type.toUpperCase()} />}
+      {doc.category     && <InfoRow label="Category"  value={doc.category} />}
+      {doc.doc_complexity && <InfoRow label="Complexity" value={doc.doc_complexity} />}
+      <InfoRow label="Neo4j"  value={doc.neo4j_synced == null ? "—" : doc.neo4j_synced ? "✓ Synced" : "✗ Not synced"} />
+      <InfoRow label="Status"   value={STATUS_LABEL[doc.status] ?? doc.status} />
+      {doc.created_at   && <InfoRow label="Created"   value={new Date(doc.created_at).toLocaleString("en-CA")} />}
 
       {/* Error banners */}
       {replaceError && (
@@ -151,7 +151,7 @@ export function DocStatusPanel({ doc, details, detailLoading, onRefresh }: Props
             border: "1px solid #6366f1", background: "#f5f3ff",
             color: "#6366f1", cursor: replaceLoading ? "not-allowed" : "pointer",
           }}
-        >{replaceLoading ? "처리 중..." : "🔄 재적재"}</button>
+        >{replaceLoading ? "Processing..." : "🔄 Reload"}</button>
         <button
           onClick={() => setDeleteOpen(true)}
           disabled={deleteLoading}
@@ -160,7 +160,7 @@ export function DocStatusPanel({ doc, details, detailLoading, onRefresh }: Props
             border: "1px solid #ef4444", background: "#fef2f2",
             color: "#ef4444", cursor: deleteLoading ? "not-allowed" : "pointer",
           }}
-        >🗑️ 삭제</button>
+        >🗑️ Delete</button>
       </div>
 
       <DeleteConfirmModal

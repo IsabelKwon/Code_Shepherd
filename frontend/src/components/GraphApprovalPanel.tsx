@@ -22,7 +22,7 @@ export function GraphApprovalPanel({
   return (
     <div className="flex flex-col gap-4 rounded-lg border bg-white p-4 shadow-sm">
       {diff === null ? (
-        <p className="text-sm text-gray-500">로딩 중...</p>
+        <p className="text-sm text-gray-500">Loading...</p>
       ) : (
         <GraphDiffSummaryCard
           newCount={stagingItems.filter((item) => (item.infer_action ?? "NEW") === "NEW").length}
@@ -54,15 +54,15 @@ export function GraphApprovalPanel({
       <div className="flex items-center gap-2">
         {isLoading ? (
           <>
-            <GraphButton variant="primary" disabled>전체 승인</GraphButton>
-            <GraphButton variant="danger" disabled>전체 거부</GraphButton>
+            <GraphButton variant="primary" disabled>Approve all</GraphButton>
+            <GraphButton variant="danger" disabled>Reject all</GraphButton>
             <span className="inline-block h-5 w-5 animate-spin rounded-full
                              border-2 border-blue-500 border-t-transparent" />
           </>
         ) : (
           <>
-            <GraphButton variant="primary" onClick={onApproveAll}>전체 승인</GraphButton>
-            <GraphButton variant="danger" onClick={onRejectAll}>전체 거부</GraphButton>
+            <GraphButton variant="primary" onClick={onApproveAll}>Approve all</GraphButton>
+            <GraphButton variant="danger" onClick={onRejectAll}>Reject all</GraphButton>
           </>
         )}
       </div>

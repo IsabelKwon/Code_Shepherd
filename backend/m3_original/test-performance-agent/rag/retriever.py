@@ -1,12 +1,12 @@
-"""사내 컨벤션 검색 (B안 ① 검색) — 쿼리 embed + pgvector 코사인 검색.
+"""In-house convention search (plan B ① search) — query embed + pgvector cosine search.
 
-A안(Dev1 KMS API 위임) 폐기. Dev3가 직접:
-  이슈 message(위험 4) → 공유 embedder.embed(위험 1) → pgvector 코사인 → top-k.
+Plan A (delegating to the Dev1 KMS API) was dropped. Dev3 does it directly:
+  issue message (risk 4) → shared embedder.embed (risk 1) → pgvector cosine → top-k.
 
-시그니처·반환형은 A안과 동일 → augment·llm_refiner·R8 무수정.
-환각 방지(위험·정직, 설계서 §4.3):
-  - DB 연결 없음(POSTGRES_URL 미설정) / 모델 실패 / 예외 → 빈 리스트
-  - score(=1-코사인거리) < RAG_SCORE_MIN 결과 제거
+Same signature and return type as plan A → augment, llm_refiner and R8 are unchanged.
+Hallucination prevention (risk, honesty, design doc §4.3):
+  - no DB connection (POSTGRES_URL not set) / model failure / exception → empty list
+  - removes results with score (=1-cosine distance) < RAG_SCORE_MIN
 """
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ _SEARCH_SQL = (
 
 
 def _connect():
-    """GCP Postgres 연결(POSTGRES_URL). 없으면 None. 테스트에서 monkeypatch 대상."""
+    """GCP Postgres connection (POSTGRES_URL). None if missing. Monkeypatched in tests."""
     url = persist._pg_url()
     if not url:
         return None
@@ -33,16 +33,16 @@ def _connect():
 
 
 def search_convention(query_text: str, top_k: int = 3) -> list[dict]:
-    """이슈 message 통째로(위험 4) → BGE-M3 임베딩 → pgvector 코사인 검색.
+    """The whole issue message (risk 4) → BGE-M3 embedding → pgvector cosine search.
 
-    반환: [{content, doc_title, source_url, score}, ...] (없으면 빈 리스트).
+    Returns: [{content, doc_title, source_url, score}, ...] (empty list if there are none).
     """
     conn = None
     try:
         conn = _connect()
         if conn is None:
-            return []  # DB 미설정 → 표준 fallback (환각 방지)
-        vec = embedder.embed([query_text])  # 저장과 동일 임베더(위험 1)
+            return []  # DB not configured → standard fallback (hallucination prevention)
+        vec = embedder.embed([query_text])  # Same embedder as storing (risk 1)
         if not vec:
             return []
         qlit = store.to_vector_literal(vec[0])
@@ -50,7 +50,7 @@ def search_convention(query_text: str, top_k: int = 3) -> list[dict]:
             cur.execute(_SEARCH_SQL, (qlit, qlit, top_k))
             rows = cur.fetchall()
     except Exception:
-        return []  # 모델/DB 실패 → 빈 결과 (가짜 문서 지어내지 않음)
+        return []  # Model/DB failure → empty result (never makes up documents)
     finally:
         if conn is not None:
             try:

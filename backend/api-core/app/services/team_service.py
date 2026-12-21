@@ -1,4 +1,4 @@
-"""팀 서비스 — teams / team_members SSOT, users.team 동기화."""
+"""Team service — teams / team_members SSOT, syncs users.team."""
 
 from __future__ import annotations
 
@@ -218,7 +218,7 @@ async def join_team_member(
     target_user_id: uuid.UUID,
     role: str = "member",
 ) -> MemberView:
-    """초대 수락 등 — 팀장 검증 없이 멤버십 생성."""
+    """For accepted invitations etc. — creates a membership without team leader verification."""
     team = await _get_team_or_404(db, team_id)
 
     if role not in ("lead", "member"):
@@ -263,7 +263,7 @@ async def add_member(
     target_user_id: uuid.UUID,
     role: str = "member",
 ) -> MemberView:
-    """테스트·레거시 — 즉시 가입 (초대 플로우는 invite_service)."""
+    """Tests/legacy — join immediately (the invitation flow is in invite_service)."""
     await _require_lead(db, team_id, requester_id)
     view = await join_team_member(db, team_id, target_user_id, role)
     await db.commit()

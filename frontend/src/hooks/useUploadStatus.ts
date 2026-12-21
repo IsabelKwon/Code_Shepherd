@@ -10,10 +10,10 @@ export const TERMINAL_STATUSES = new Set([
   "reprocess_failed",
 ]);
 
-const POLL_INTERVAL_INITIAL_MS = 2_000;  // 첫 번째 폴링은 2초
-const POLL_INTERVAL_MAX_MS     = 15_000; // 최대 15초 (지수 백오프 상한)
-const POLL_INTERVAL_HITL_MS    = 10_000; // hitl_pending은 사람이 승인할 때까지 변하지 않으므로 10초
-const MAX_POLL_MS              = 10 * 60 * 1000; // 10분
+const POLL_INTERVAL_INITIAL_MS = 2_000;  // first poll after 2 seconds
+const POLL_INTERVAL_MAX_MS     = 15_000; // at most 15 seconds (exponential backoff cap)
+const POLL_INTERVAL_HITL_MS    = 10_000; // hitl_pending does not change until a person approves, so 10 seconds
+const MAX_POLL_MS              = 10 * 60 * 1000; // 10 minutes
 
 export function useUploadStatus(docId: string | null, pollKey: number = 0) {
   const [status, setStatus] = useState<StatusResponse | null>(null);
@@ -39,7 +39,7 @@ export function useUploadStatus(docId: string | null, pollKey: number = 0) {
     const startedAt = Date.now();
 
     const nextInterval = () => {
-      // 2s → 4s → 8s → 15s (상한) 지수 백오프
+      // 2s → 4s → 8s → 15s (cap) exponential backoff
       const ms = Math.min(POLL_INTERVAL_INITIAL_MS * 2 ** pollCount, POLL_INTERVAL_MAX_MS);
       pollCount++;
       return ms;
@@ -47,7 +47,7 @@ export function useUploadStatus(docId: string | null, pollKey: number = 0) {
 
     const poll = async () => {
       if (Date.now() - startedAt >= MAX_POLL_MS) {
-        setError("처리 시간 초과 (10분). 나중에 다시 확인하세요.");
+        setError("Processing timed out (10 minutes). Check again later.");
         return;
       }
 
@@ -67,7 +67,7 @@ export function useUploadStatus(docId: string | null, pollKey: number = 0) {
         if (!cancelled) {
           consecutiveErrors++;
           if (consecutiveErrors >= 3) {
-            setError(e instanceof Error ? e.message : "상태 조회 실패");
+            setError(e instanceof Error ? e.message : "Failed to check the status");
           } else {
             timerRef.current = setTimeout(poll, nextInterval());
           }

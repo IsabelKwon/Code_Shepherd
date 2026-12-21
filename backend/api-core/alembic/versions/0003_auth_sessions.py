@@ -1,4 +1,4 @@
-"""auth_sessions — JWT 무효화 (통합 DDL 보조, users.user_id FK)
+"""auth_sessions — JWT invalidation (supplements the unified DDL, users.user_id FK)
 
 Revision ID: 0003
 Revises: 0002

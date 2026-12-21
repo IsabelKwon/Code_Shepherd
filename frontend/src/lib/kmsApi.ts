@@ -2,7 +2,7 @@ import axios, { type InternalAxiosRequestConfig } from "axios";
 import type { DocDetailsResponse, DocListResponse, DocStats, RelatedDoc, SearchResponse, StatusResponse, UploadResponse } from "../types/kms";
 import type { PageImage } from "./hitlApi";
 
-// m0 전용 클라이언트 — baseURL 없음, /kms/* 요청이 vite proxy → m0:8002로 라우팅됨
+// Client for m0 only — no baseURL; /kms/* requests are routed through the vite proxy → m0:8002
 const m0Client = axios.create({ baseURL: "" });
 m0Client.interceptors.request.use((config: InternalAxiosRequestConfig) => {
   const token = localStorage.getItem("access_token");
@@ -26,7 +26,7 @@ export async function uploadDocument(file: File, source = "upload", fileHash?: s
     });
     return data;
   } catch (e) {
-    throw extractDetail(e, "업로드 실패");
+    throw extractDetail(e, "Upload failed");
   }
 }
 
@@ -35,7 +35,7 @@ export async function getDocumentStatus(docId: string): Promise<StatusResponse> 
     const { data } = await m0Client.get<StatusResponse>(`/kms/status/${docId}`);
     return data;
   } catch (e) {
-    throw extractDetail(e, `상태 조회 실패`);
+    throw extractDetail(e, `Failed to check the status`);
   }
 }
 
@@ -44,7 +44,7 @@ export async function getDocDetails(docId: string): Promise<DocDetailsResponse> 
     const { data } = await m0Client.get<DocDetailsResponse>(`/kms/docs/${docId}/details`);
     return data;
   } catch (e) {
-    throw extractDetail(e, "상세 조회 실패");
+    throw extractDetail(e, "Failed to load details");
   }
 }
 
@@ -59,7 +59,7 @@ export async function listDocuments(
     });
     return data;
   } catch (e) {
-    throw extractDetail(e, "문서 목록 조회 실패");
+    throw extractDetail(e, "Failed to load documents");
   }
 }
 
@@ -70,7 +70,7 @@ export async function searchKms(query: string, limit = 5, category?: string): Pr
     });
     return data;
   } catch (e) {
-    throw extractDetail(e, "검색 실패");
+    throw extractDetail(e, "Search failed");
   }
 }
 
@@ -79,13 +79,13 @@ export async function getDocPageImages(docId: string): Promise<PageImage[]> {
     const { data } = await m0Client.get<PageImage[]>(`/kms/docs/${docId}/page-images`);
     return data;
   } catch (e) {
-    throw extractDetail(e, "페이지 이미지 조회 실패");
+    throw extractDetail(e, "Failed to load page images");
   }
 }
 
 export type { PageImage };
 
-// ── 중복 감지 ─────────────────────────────────────────────────────────────────
+// ── Duplicate detection ─────────────────────────────────────────────────────────────────
 
 export interface ExistingDocInfo {
   doc_id: string;
@@ -112,7 +112,7 @@ export async function checkDuplicate(
     });
     return data;
   } catch (e) {
-    throw extractDetail(e, "중복 확인 실패");
+    throw extractDetail(e, "Duplicate check failed");
   }
 }
 
@@ -128,7 +128,7 @@ export async function getDocStats(docId: string): Promise<DocStats> {
     const { data } = await m0Client.get<DocStats>(`/kms/docs/${docId}/stats`);
     return data;
   } catch (e) {
-    throw extractDetail(e, "활용 통계 조회 실패");
+    throw extractDetail(e, "Failed to load usage statistics");
   }
 }
 
@@ -137,7 +137,7 @@ export async function getDocRelated(docId: string): Promise<RelatedDoc[]> {
     const { data } = await m0Client.get<{ doc_id: string; related: RelatedDoc[]; total: number }>(`/kms/docs/${docId}/related`);
     return data.related;
   } catch (e) {
-    throw extractDetail(e, "연관 문서 조회 실패");
+    throw extractDetail(e, "Failed to load related documents");
   }
 }
 
@@ -145,7 +145,7 @@ export async function deleteDocument(docId: string): Promise<void> {
   try {
     await m0Client.delete(`/kms/docs/${docId}`);
   } catch (e) {
-    throw extractDetail(e, "문서 삭제 실패");
+    throw extractDetail(e, "Failed to delete the document");
   }
 }
 
@@ -166,6 +166,6 @@ export async function replaceDocument(
     });
     return data;
   } catch (e) {
-    throw extractDetail(e, "문서 교체 실패");
+    throw extractDetail(e, "Failed to replace the document");
   }
 }

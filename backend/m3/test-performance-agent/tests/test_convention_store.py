@@ -1,7 +1,7 @@
-"""B2 — rag/store.py TDD (convention_embeddings DDL + ensure 함수).
+"""B2 — rag/store.py TDD (convention_embeddings DDL + ensure function).
 
-위험 2(스키마 강결합) 대응: 테이블·차원을 한 모듈에 집중.
-실제 DB 없이 고립: conn/cursor를 가짜로 주입해 실행된 SQL만 검증.
+Addresses risk 2 (tight schema coupling): keeps the table and dimension in one module.
+Isolated without a real DB: injects a fake conn/cursor and checks only the executed SQL.
 """
 from rag import store
 
@@ -28,7 +28,7 @@ class _FakeConn:
         return _FakeCursor(self.log)
 
 
-# ─── 1) 확장 + 테이블 DDL이 실행된다 ─────────────────────────────────────────
+# ─── 1) the extension + table DDL runs ────────────────────────────────────────
 def test_ensure_executes_extension_and_table():
     conn = _FakeConn()
     store.ensure_convention_table(conn)
@@ -37,13 +37,13 @@ def test_ensure_executes_extension_and_table():
     assert "convention_embeddings" in sql
 
 
-# ─── 2) 차원이 설정값(1024)과 일치 ────────────────────────────────────────────
+# ─── 2) the dimension matches the setting (1024) ──────────────────────────────
 def test_ddl_uses_configured_dimension():
     from config import settings
     assert f"vector({settings.EMBED_DIM})" in store.CONVENTION_DDL
     assert "vector(1024)" in store.CONVENTION_DDL  # BGE-M3
 
 
-# ─── 3) 멱등(IF NOT EXISTS)이라 재실행 안전 ───────────────────────────────────
+# ─── 3) idempotent (IF NOT EXISTS), so safe to re-run ─────────────────────────
 def test_ddl_is_idempotent():
     assert "CREATE TABLE IF NOT EXISTS convention_embeddings" in store.CONVENTION_DDL

@@ -1,4 +1,4 @@
-"""TDD: JWT 발급/검증 라운드트립, 만료·위조 토큰 거부."""
+"""TDD: JWT issue/verify round trip, rejection of expired and forged tokens."""
 
 from datetime import timedelta
 

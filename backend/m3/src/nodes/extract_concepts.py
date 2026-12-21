@@ -1,6 +1,6 @@
 """① extract_concepts — pr_context → concepts[{name, synonyms[3]}], queries[]
 
-계약: contracts/README.md 표 ①. 동의어 수 기본 3 (src/config.py SYNONYMS_PER_CONCEPT).
+Contract: contracts/README.md table ①. 3 synonyms by default (SYNONYMS_PER_CONCEPT in src/config.py).
 """
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from src.llm import call_llm
 
 
 def _parse_json(raw: str) -> dict:
-    """LLM 응답에서 첫 번째 JSON 객체만 추출 (후행 텍스트·이중 블록 무시)."""
+    """Extracts only the first JSON object from the LLM response (ignores trailing text and double blocks)."""
     text = re.sub(r"^```(?:json)?\s*", "", raw.strip(), flags=re.IGNORECASE)
     text = re.sub(r"\s*```\s*$", "", text)
     obj, _ = json.JSONDecoder().raw_decode(text.strip())

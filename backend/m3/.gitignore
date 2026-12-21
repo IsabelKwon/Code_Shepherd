@@ -10,7 +10,7 @@ __pycache__/
 .ruff_cache/
 *.egg-info/
 
-# ── 로컬 데이터·아티팩트 ─────────────────
+# ── Local data and artifacts ─────────────
 .chroma/
 .chroma_backup*/
 .cache/

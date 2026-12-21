@@ -1,7 +1,7 @@
-"""curriculum_plan에 curator_instruction/attempt_count 컬럼 추가 (T16, D22)
+"""Add the curator_instruction/attempt_count columns to curriculum_plan (T16, D22)
 
-Curator Agent가 카드 생성에 사용한 마지막 지시(curator_instruction)와 build_card
-시도 횟수(attempt_count, D26 재시도 포함)를 기록한다.
+Records the last instruction the Curator Agent used to generate the card (curator_instruction)
+and the number of build_card attempts (attempt_count, including D26 retries).
 
 Revision ID: 0004
 Revises: 0003

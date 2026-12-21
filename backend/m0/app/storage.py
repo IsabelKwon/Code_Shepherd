@@ -1,9 +1,9 @@
 """
-Storage 추상화 레이어
+Storage abstraction layer
 
-환경변수 STORAGE_BACKEND 로 백엔드 전환:
-  local  — 로컬 파일시스템 (개발 환경 기본값)
-  gcs    — Google Cloud Storage (팀 공유 환경)
+Switch backends with the STORAGE_BACKEND environment variable:
+  local  — local filesystem (default in development)
+  gcs    — Google Cloud Storage (shared team environment)
 """
 
 from __future__ import annotations
@@ -20,27 +20,27 @@ import aiofiles.os
 class Storage(ABC):
     @abstractmethod
     async def save(self, path: str, content: bytes) -> str:
-        """파일을 저장하고 저장된 경로(또는 GCS URI)를 반환."""
+        """Save a file and return the saved path (or GCS URI)."""
 
     @abstractmethod
     async def load(self, path: str) -> bytes:
-        """저장된 파일을 바이트로 반환."""
+        """Return the saved file as bytes."""
 
     @abstractmethod
     async def exists(self, path: str) -> bool:
-        """경로에 파일이 존재하는지 확인."""
+        """Check whether a file exists at the path."""
 
     @abstractmethod
     async def delete(self, path: str) -> None:
-        """파일을 삭제한다. 파일이 없어도 오류를 발생시키지 않는다."""
+        """Delete a file. Does not raise an error if it is missing."""
 
     @abstractmethod
     async def list_prefix(self, prefix: str) -> list[str]:
-        """prefix로 시작하는 모든 경로 목록을 반환한다."""
+        """Return every path that starts with prefix."""
 
 
 class LocalStorage(Storage):
-    """로컬 파일시스템 기반 Storage (개발 환경 / GCS 미세팅 시)."""
+    """Storage based on the local filesystem (development / when GCS is not set up)."""
 
     def __init__(self, base_dir: str | None = None) -> None:
         self.base_dir = Path(
@@ -64,7 +64,7 @@ class LocalStorage(Storage):
     async def load(self, path: str) -> bytes:
         full_path = self._resolve_path(path)
         if not await aiofiles.os.path.exists(full_path):
-            raise FileNotFoundError(f"저장소에 파일 없음: {path}")
+            raise FileNotFoundError(f"File not found in storage: {path}")
         async with aiofiles.open(full_path, "rb") as f:
             return await f.read()
 
@@ -91,7 +91,7 @@ class LocalStorage(Storage):
 
 
 class GCSStorage(Storage):
-    """Google Cloud Storage 기반 Storage (팀 공유 환경)."""
+    """Storage based on Google Cloud Storage (shared team environment)."""
 
     def __init__(
         self,
@@ -109,14 +109,14 @@ class GCSStorage(Storage):
             credentials = service_account.Credentials.from_service_account_file(key_file)
             self._client = gcs.Client(project=project, credentials=credentials)
         else:
-            # ADC: GOOGLE_APPLICATION_CREDENTIALS 파일을 명시적으로 로드 (자동탐지 우회)
+            # ADC: explicitly load the GOOGLE_APPLICATION_CREDENTIALS file (bypasses auto-detection)
             adc_path = os.getenv("GOOGLE_APPLICATION_CREDENTIALS")
             if adc_path and os.path.isfile(adc_path):
                 from google.oauth2.credentials import Credentials as UserCredentials
                 credentials = UserCredentials.from_authorized_user_file(adc_path)
                 self._client = gcs.Client(project=project, credentials=credentials)
             else:
-                # Cloud Run: 메타데이터 서버 자동 인증
+                # Cloud Run: automatic authentication through the metadata server
                 self._client = gcs.Client(project=project)
 
         self._bucket = self._client.bucket(self.bucket_name)
@@ -130,7 +130,7 @@ class GCSStorage(Storage):
         blob = self._bucket.blob(path)
         exists = await asyncio.to_thread(blob.exists)
         if not exists:
-            raise FileNotFoundError(f"GCS에 파일 없음: gs://{self.bucket_name}/{path}")
+            raise FileNotFoundError(f"File not found in GCS: gs://{self.bucket_name}/{path}")
         return await asyncio.to_thread(blob.download_as_bytes)
 
     async def exists(self, path: str) -> bool:
@@ -152,10 +152,10 @@ class GCSStorage(Storage):
 
 
 def get_storage() -> Storage:
-    """환경변수 STORAGE_BACKEND 에 따라 Storage 구현체를 반환."""
+    """Return the Storage implementation for the STORAGE_BACKEND environment variable."""
     backend = os.getenv("STORAGE_BACKEND", "local").lower()
     if backend == "local":
         return LocalStorage()
     if backend == "gcs":
         return GCSStorage()
-    raise NotImplementedError(f"지원하지 않는 STORAGE_BACKEND: {backend} (local 또는 gcs)")
+    raise NotImplementedError(f"Unsupported STORAGE_BACKEND: {backend} (local or gcs)")

@@ -1,4 +1,4 @@
-"""TDD: PR webhook ingest + 팀별 PR 목록."""
+"""TDD: PR webhook ingest + per-team PR list."""
 
 from __future__ import annotations
 

@@ -44,7 +44,7 @@ export function GraphMetadataLearnModal({
         default_lang:    defaultLang.trim() || undefined,
       });
     } catch {
-      setErrorMessage("학습 요청에 실패했습니다. 다시 시도해주세요.");
+      setErrorMessage("The learning request failed. Please try again.");
     } finally {
       setIsSubmitting(false);
     }
@@ -56,14 +56,14 @@ export function GraphMetadataLearnModal({
       <div className="relative w-[480px] max-w-[90vw] bg-white rounded-2xl shadow-2xl p-6 flex flex-col gap-4">
         <div>
           <h3 className="font-serif text-lg font-bold text-stone-900">
-            메타데이터 자동 추론 실패 — 수동 보정 필요
+            Automatic metadata inference failed — manual input needed
           </h3>
           <p className="text-sm text-stone-500 mt-1 truncate">{prescanResult.original_url}</p>
         </div>
 
         <form onSubmit={handleSubmit} className="flex flex-col gap-3">
           <label className="flex flex-col gap-1">
-            <span className="text-xs font-semibold text-stone-600">프레임워크</span>
+            <span className="text-xs font-semibold text-stone-600">Framework</span>
             <select
               value={selectedFramework}
               onChange={(e) => setSelectedFramework(e.target.value)}
@@ -72,48 +72,48 @@ export function GraphMetadataLearnModal({
               {suggestions.map((fw) => (
                 <option key={fw}>{fw}</option>
               ))}
-              <option value={NOT_LISTED}>[목록에 없음 — 직접 입력]</option>
+              <option value={NOT_LISTED}>[Not listed — enter manually]</option>
             </select>
           </label>
 
           {isCustom && (
             <label className="flex flex-col gap-1">
-              <span className="text-xs font-semibold text-stone-600">신규 프레임워크명</span>
+              <span className="text-xs font-semibold text-stone-600">New framework name</span>
               <input
                 value={customFramework}
                 onChange={(e) => setCustomFramework(e.target.value)}
-                placeholder="예: Astro"
+                placeholder="e.g. Astro"
                 className="rounded border border-stone-300 px-2 py-1.5 text-sm"
               />
             </label>
           )}
 
           <label className="flex flex-col gap-1">
-            <span className="text-xs font-semibold text-stone-600">URL 패턴 (정규식)</span>
+            <span className="text-xs font-semibold text-stone-600">URL pattern (regex)</span>
             <input
               value={pattern}
               onChange={(e) => setPattern(e.target.value)}
-              placeholder="예: docs\.astro\.build"
+              placeholder="e.g. docs\.astro\.build"
               className="rounded border border-stone-300 px-2 py-1.5 text-sm font-mono"
             />
           </label>
 
           <label className="flex flex-col gap-1">
-            <span className="text-xs font-semibold text-stone-600">지원 언어 (쉼표 구분)</span>
+            <span className="text-xs font-semibold text-stone-600">Supported languages (comma-separated)</span>
             <input
               value={supportedLangs}
               onChange={(e) => setSupportedLangs(e.target.value)}
-              placeholder="예: TypeScript, JavaScript"
+              placeholder="e.g. TypeScript, JavaScript"
               className="rounded border border-stone-300 px-2 py-1.5 text-sm"
             />
           </label>
 
           <label className="flex flex-col gap-1">
-            <span className="text-xs font-semibold text-stone-600">기본 언어 (선택)</span>
+            <span className="text-xs font-semibold text-stone-600">Default language (optional)</span>
             <input
               value={defaultLang}
               onChange={(e) => setDefaultLang(e.target.value)}
-              placeholder="예: TypeScript"
+              placeholder="e.g. TypeScript"
               className="rounded border border-stone-300 px-2 py-1.5 text-sm"
             />
           </label>
@@ -125,13 +125,13 @@ export function GraphMetadataLearnModal({
           )}
 
           <div className="flex justify-end gap-2 pt-1">
-            <GraphButton variant="outline" onClick={onCancel}>건너뛰기 (빈 값으로 진행)</GraphButton>
+            <GraphButton variant="outline" onClick={onCancel}>Skip (continue with empty values)</GraphButton>
             <GraphButton
               variant="primary"
               type="submit"
               disabled={!canSubmit || isSubmitting}
             >
-              {isSubmitting ? "학습 중..." : "학습 및 계속"}
+              {isSubmitting ? "Learning..." : "Learn and continue"}
             </GraphButton>
           </div>
         </form>

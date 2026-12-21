@@ -7,7 +7,7 @@ interface GraphDuplicateDocumentModalProps {
 
 export function GraphDuplicateDocumentModal({ url, onClose }: GraphDuplicateDocumentModalProps) {
   return (
-    <div role="dialog" aria-label="중복 문서 안내"
+    <div role="dialog" aria-label="Duplicate document"
          className="fixed inset-0 z-50 flex items-center justify-center">
       <div className="absolute inset-0 bg-black/40" onClick={onClose} />
       <div className="relative w-[440px] max-w-[90vw] bg-white rounded-2xl shadow-2xl p-6 flex flex-col gap-4">
@@ -17,15 +17,15 @@ export function GraphDuplicateDocumentModal({ url, onClose }: GraphDuplicateDocu
             ⚠
           </span>
           <div>
-            <h3 className="font-serif text-lg font-bold text-stone-900">중복 문서 안내</h3>
+            <h3 className="font-serif text-lg font-bold text-stone-900">Duplicate document</h3>
             <p className="text-sm text-stone-600 mt-1 break-all">
-              <span className="font-mono text-stone-800">{url}</span>는
-              이미 지식화된 문서입니다.
+              <span className="font-mono text-stone-800">{url}</span>
+              has already been added to the knowledge graph.
             </p>
           </div>
         </div>
         <div className="flex justify-end">
-          <GraphButton variant="primary" onClick={onClose}>확인</GraphButton>
+          <GraphButton variant="primary" onClick={onClose}>OK</GraphButton>
         </div>
       </div>
     </div>

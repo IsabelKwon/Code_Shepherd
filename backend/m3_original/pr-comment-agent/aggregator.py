@@ -1,4 +1,4 @@
-"""M2 + M3 AgentOutput 집계 → (combined_issues, verdict, summary)."""
+"""Aggregates M2 + M3 AgentOutput → (combined_issues, verdict, summary)."""
 from __future__ import annotations
 
 from typing import Literal
@@ -10,26 +10,26 @@ from config.settings import CRITICAL_ESCALATE_THRESHOLD, MAJOR_REWORK_THRESHOLD
 def aggregate(
     outputs: list[AgentOutput],
 ) -> tuple[list[CombinedIssue], Literal["lgtm", "rework", "escalate"], SummaryCount]:
-    """여러 AgentOutput을 하나로 합쳐 verdict를 판정한다.
+    """Combines several AgentOutputs into one and decides the verdict.
 
     Args:
-        outputs: M2(정적·보안) + M3(테스트·성능) AgentOutput 목록
+        outputs: list of M2 (static, security) + M3 (test, performance) AgentOutputs
 
     Returns:
-        (combined_issues, verdict, summary) 3-튜플
+        (combined_issues, verdict, summary) 3-tuple
 
     Raises:
-        ValueError: 서로 다른 scan_id가 섞인 경우
+        ValueError: when different scan_ids are mixed
     """
     if not outputs:
         return [], "lgtm", SummaryCount()
 
-    # scan_id 일관성 검증
+    # Check scan_id consistency
     scan_ids = {o.scan_id for o in outputs}
     if len(scan_ids) > 1:
-        raise ValueError(f"scan_id 불일치 — 하나의 scan_id만 허용됩니다: {sorted(scan_ids)}")
+        raise ValueError(f"scan_id mismatch — only one scan_id is allowed: {sorted(scan_ids)}")
 
-    # (rule_id, file, line) 키로 중복 제거하며 이슈 수집
+    # Collect issues, removing duplicates by the (rule_id, file, line) key
     seen: set[tuple[str, str, int | None]] = set()
     combined: list[CombinedIssue] = []
     for output in outputs:
@@ -46,17 +46,17 @@ def aggregate(
                         rule_id=issue.rule_id,
                         suggestion=issue.suggestion,
                         source_agent=output.agent,
-                        rag_context=issue.rag_context,  # 사내 가이드 전달 — RAG §6
+                        rag_context=issue.rag_context,  # Pass on the in-house guide — RAG §6
                     )
                 )
 
-    # severity 카운트
+    # severity counts
     critical = sum(1 for i in combined if i.severity == "Critical")
     major = sum(1 for i in combined if i.severity == "Major")
     minor = sum(1 for i in combined if i.severity == "Minor")
     summary = SummaryCount(critical=critical, major=major, minor=minor)
 
-    # verdict 판정 (Critical 우선)
+    # Decide the verdict (Critical first)
     if critical >= CRITICAL_ESCALATE_THRESHOLD:
         verdict: Literal["lgtm", "rework", "escalate"] = "escalate"
     elif major >= MAJOR_REWORK_THRESHOLD:

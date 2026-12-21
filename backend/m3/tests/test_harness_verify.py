@@ -1,9 +1,9 @@
-"""eval.harness 환각 자동검증(string-match) 단위 테스트 — LLM 호출 없음 (브리프 §4.2).
+"""eval.harness automatic hallucination check (string-match) unit tests — no LLM calls (brief §4.2).
 
-검증 계약 (contracts/README.md):
-- Finding.rule_id 는 코퍼스에 실존해야 한다.
-- Finding.rule_quote 는 해당 규칙 문서(§청크 원천)에 string-match 되어야 한다.
-- Finding.evidence_lines 의 각 줄은 diff 에 string-match 되어야 한다.
+Verification contract (contracts/README.md):
+- Finding.rule_id must exist in the corpus.
+- Finding.rule_quote must string-match the rule document (source of the § chunks).
+- Each line of Finding.evidence_lines must string-match the diff.
 """
 from __future__ import annotations
 
@@ -70,7 +70,7 @@ def make_finding(**kw) -> Finding:
 
 def test_corpus_index_parses_rule_docs(corpus_dir):
     idx = build_corpus_index(corpus_dir)
-    # README.md 는 rule_id 헤더가 없으므로 제외된다
+    # README.md has no rule_id header, so it is excluded
     assert set(idx) == {"CONV-API-001", "CONV-LOG-003"}
     assert "§1" in idx["CONV-API-001"].sections
     assert "httpx.AsyncClient" in idx["CONV-API-001"].text
@@ -100,7 +100,7 @@ def test_verify_fabricated_quote_fails(corpus_dir):
 
 
 def test_verify_quote_whitespace_normalized(corpus_dir):
-    # LLM이 공백을 한 칸으로 줄여 옮겨도 환각이 아니다 (공백 정규화 후 일치)
+    # If the LLM collapses whitespace when copying, it is not a hallucination (matches after whitespace normalization)
     idx = build_corpus_index(corpus_dir)
     v = verify_finding(
         make_finding(rule_quote="반드시  httpx.AsyncClient  를 사용한다"), DIFF, idx
@@ -109,7 +109,7 @@ def test_verify_quote_whitespace_normalized(corpus_dir):
 
 
 def test_verify_quote_from_other_rule_doc_fails(corpus_dir):
-    # rule_id 가 실존해도 인용문이 '해당' 규칙 문서에 없으면 환각이다
+    # Even if the rule_id exists, it is a hallucination when the quote is not in 'that' rule document
     idx = build_corpus_index(corpus_dir)
     v = verify_finding(
         make_finding(rule_quote="struct_logger.log(event=...) 만 사용한다"), DIFF, idx
@@ -124,7 +124,7 @@ def test_verify_empty_quote_fails(corpus_dir):
 
 
 def test_verify_evidence_without_diff_marker_passes(corpus_dir):
-    # judge 가 +/- 마커 없이 코드 줄만 옮겨도 diff 부분일치로 인정
+    # Even if judge copies only the code line without the +/- marker, a partial match with the diff is accepted
     idx = build_corpus_index(corpus_dir)
     v = verify_finding(
         make_finding(

@@ -1,9 +1,9 @@
 """
-TDD RED: page_image_path가 SearchResultItem / ChatSource에 실제로 전달되는지 검증.
+TDD RED: verify that page_image_path actually reaches SearchResultItem / ChatSource.
 
-현재 미완료 상태:
-- kms_routes.py: SearchResultItem 생성 시 metadata["page_image_path"] 미전달
-- chat_routes.py: ChatSource 생성 시 page_image_path 미전달 + _query_pgvector가 metadata 미반환
+Currently incomplete:
+- kms_routes.py: metadata["page_image_path"] is not passed when creating SearchResultItem
+- chat_routes.py: page_image_path is not passed when creating ChatSource + _query_pgvector does not return metadata
 """
 from __future__ import annotations
 
@@ -31,15 +31,15 @@ FAKE_ROW = {
 
 
 # ---------------------------------------------------------------------------
-# kms_routes: SearchResultItem에 page_image_path 전달
+# kms_routes: pass page_image_path to SearchResultItem
 # ---------------------------------------------------------------------------
 
 class TestKmsSearchPageImagePath:
-    """GET /kms/search → SearchResultItem.page_image_path가 metadata에서 채워진다."""
+    """GET /kms/search → SearchResultItem.page_image_path is filled from metadata."""
 
     @pytest.mark.asyncio
     async def test_search_result_item_page_image_path_populated(self):
-        """metadata에 page_image_path가 있으면 SearchResultItem에 채워진다."""
+        """If metadata has page_image_path, SearchResultItem is filled."""
         from app.routes.kms_routes import SearchResultItem
 
         meta = {"page_image_path": "images/doc-abc/page_3.png", "category": "기술"}
@@ -65,7 +65,7 @@ class TestKmsSearchPageImagePath:
 
     @pytest.mark.asyncio
     async def test_search_result_item_page_image_path_none_when_missing(self):
-        """metadata에 page_image_path가 없으면 None이다."""
+        """None if metadata has no page_image_path."""
         from app.routes.kms_routes import SearchResultItem
 
         item = SearchResultItem(
@@ -80,7 +80,7 @@ class TestKmsSearchPageImagePath:
         assert item.page_image_path is None
 
     def test_search_result_item_page_image_path_from_row(self):
-        """row['metadata']에 page_image_path가 있을 때 SearchResultItem이 올바르게 구성된다."""
+        """SearchResultItem is built correctly when row['metadata'] has page_image_path."""
         from app.routes.kms_routes import SearchResultItem
 
         row = {
@@ -91,7 +91,7 @@ class TestKmsSearchPageImagePath:
             "doc_title": "문서",
         }
 
-        # 현재 fix 후 구현 방식
+        # Implementation after the current fix
         item = SearchResultItem(
             chunk_id=row["chunk_id"],
             content=row["content"],
@@ -105,15 +105,15 @@ class TestKmsSearchPageImagePath:
 
 
 # ---------------------------------------------------------------------------
-# chat_routes: _query_pgvector가 metadata를 반환하는지
+# chat_routes: whether _query_pgvector returns metadata
 # ---------------------------------------------------------------------------
 
 class TestQueryPgvectorReturnsMetadata:
-    """_query_pgvector 반환 dict에 metadata 필드가 포함된다."""
+    """The dict returned by _query_pgvector includes a metadata field."""
 
     @pytest.mark.asyncio
     async def test_query_pgvector_includes_metadata(self):
-        """_query_pgvector 결과 dict에 'metadata' 키가 있다."""
+        """The _query_pgvector result dict has a 'metadata' key."""
         from app.routes.chat_routes import _query_pgvector
 
         fake_row = {
@@ -143,7 +143,7 @@ class TestQueryPgvectorReturnsMetadata:
 
     @pytest.mark.asyncio
     async def test_query_pgvector_metadata_has_page_image_path(self):
-        """_query_pgvector 결과의 metadata에 page_image_path가 있다."""
+        """The metadata in the _query_pgvector result has page_image_path."""
         from app.routes.chat_routes import _query_pgvector
 
         fake_row = {
@@ -172,14 +172,14 @@ class TestQueryPgvectorReturnsMetadata:
 
 
 # ---------------------------------------------------------------------------
-# chat_routes: ChatSource에 page_image_path 전달
+# chat_routes: pass page_image_path to ChatSource
 # ---------------------------------------------------------------------------
 
 class TestChatSourcePageImagePath:
-    """ChatSource 구성 시 page_image_path가 metadata에서 채워진다."""
+    """page_image_path is filled from metadata when building ChatSource."""
 
     def test_chat_source_from_chunk_with_metadata(self):
-        """raw_chunks 항목의 metadata에 page_image_path가 있으면 ChatSource에 채워진다."""
+        """If a raw_chunks item's metadata has page_image_path, ChatSource is filled."""
         from app.routes.chat_routes import ChatSource
 
         chunk = {
@@ -204,7 +204,7 @@ class TestChatSourcePageImagePath:
         assert source.page_image_path == "images/doc-abc/page_3.png"
 
     def test_chat_source_page_image_path_none_when_no_metadata(self):
-        """metadata가 없는 chunk는 page_image_path가 None이다."""
+        """page_image_path is None for chunks without metadata."""
         from app.routes.chat_routes import ChatSource
 
         chunk = {
@@ -228,8 +228,8 @@ class TestChatSourcePageImagePath:
         assert source.page_image_path is None
 
     def test_chat_source_page_image_path_in_current_implementation_is_always_none(self):
-        """현재 구현: ChatSource 생성 시 page_image_path를 전달하지 않으면 항상 None.
-        이 테스트는 GREEN이 되어야 FAIL — 즉 fix 후에는 이 테스트가 의미없어진다.
+        """Current implementation: page_image_path is always None unless passed when creating ChatSource.
+        This test should FAIL once GREEN — i.e. it becomes meaningless after the fix.
         """
         from app.routes.chat_routes import ChatSource
 
@@ -242,15 +242,15 @@ class TestChatSourcePageImagePath:
             "metadata": {"page_image_path": "images/doc-abc/page_3.png"},
         }
 
-        # 현재 구현 방식 (page_image_path 미전달)
+        # Current implementation (page_image_path not passed)
         source = ChatSource(
             chunk_id=chunk.get("chunk_id", ""),
             content=chunk.get("content", ""),
             score=float(chunk.get("score", 0.0)),
             doc_title=chunk.get("doc_title"),
             source_type=chunk.get("source_type", "pgvector"),
-            # page_image_path 미전달
+            # page_image_path not passed
         )
 
-        # 이것이 현재 버그: metadata에 값이 있어도 None
-        assert source.page_image_path is None  # 현재는 TRUE — 버그 확인용 RED 테스트
+        # This is the current bug: None even when metadata has a value
+        assert source.page_image_path is None  # Currently TRUE — a RED test confirming the bug

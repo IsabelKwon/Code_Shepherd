@@ -1,13 +1,13 @@
 """ecommerce_memory_leak_fixed.docx → documents → chunks → chunk_embeddings UPSERT
 
-CONV-MEM-011 (Unbounded Collection Growth) KMS 문서를 pgVector에 인덱싱한다.
+Indexes the CONV-MEM-011 (Unbounded Collection Growth) KMS document in pgVector.
 
-실행 조건: ENABLE_DB_WRITE=true 일 때만 실제 쓰기 수행.
-결정적 UUID5 사용 — 반복 실행해도 중복 없음.
+Run condition: really writes only when ENABLE_DB_WRITE=true.
+Uses deterministic UUID5 — no duplicates even when run repeatedly.
 
-사용법 (컨테이너 내부):
-  python scripts/index_memory_leak.py          # 실제 쓰기
-  python scripts/index_memory_leak.py --dry-run  # 쓰기 없이 검증만
+Usage (inside the container):
+  python scripts/index_memory_leak.py          # real write
+  python scripts/index_memory_leak.py --dry-run  # validation only, no write
 """
 from __future__ import annotations
 
@@ -26,7 +26,7 @@ load_dotenv()
 
 from src.embeddings import embed_texts  # noqa: E402
 
-# ── 상수 ─────────────────────────────────────────────────────────────────────
+# ── constants ────────────────────────────────────────────────────────────────
 
 _NS = uuid.UUID("a1b2c3d4-e5f6-7890-abcd-ef1234567890")
 EMBEDDING_MODEL = "bge-m3"
@@ -36,7 +36,7 @@ RULE_ID = "CONV-MEM-011"
 SEVERITY = "Major"
 DOC_STEM = "memory_leak"
 
-# ── KMS 청크 내용 (docx에서 추출한 핵심 내용) ─────────────────────────────
+# ── KMS chunk content (key content extracted from the docx) ────────────────
 
 CHUNKS: list[dict] = [
     {
@@ -148,7 +148,7 @@ CHUNKS: list[dict] = [
     },
 ]
 
-# ── UUID 헬퍼 ─────────────────────────────────────────────────────────────────
+# ── UUID helpers ──────────────────────────────────────────────────────────────
 
 def _doc_id() -> str:
     return str(uuid.uuid5(_NS, f"m3-doc-{DOC_STEM}"))
@@ -158,7 +158,7 @@ def _chunk_id(section: str) -> str:
     return str(uuid.uuid5(_NS, f"m3-chunk-{DOC_STEM}-{section}"))
 
 
-# ── DB 연결 ───────────────────────────────────────────────────────────────────
+# ── DB connection ─────────────────────────────────────────────────────────────
 
 def _get_conn():
     import psycopg2
@@ -166,7 +166,7 @@ def _get_conn():
 
     host = os.getenv("DB_HOST", "")
     if not host:
-        raise RuntimeError("DB_HOST 미설정")
+        raise RuntimeError("DB_HOST not set")
     conn = psycopg2.connect(
         host=host,
         port=int(os.getenv("DB_PORT", "5432")),
@@ -223,30 +223,30 @@ ON CONFLICT (chunk_id) DO UPDATE SET
 """
 
 
-# ── 메인 ─────────────────────────────────────────────────────────────────────
+# ── main ─────────────────────────────────────────────────────────────────────
 
 def main(dry_run: bool = False) -> None:
     enable_write = os.getenv("ENABLE_DB_WRITE", "false").lower() == "true"
     if not dry_run and not enable_write:
-        print("[abort] ENABLE_DB_WRITE=true 가 아닌 상태에서는 실행 불가.")
+        print("[abort] cannot run unless ENABLE_DB_WRITE=true.")
         sys.exit(1)
 
-    print(f"[index_memory_leak] {len(CHUNKS)}개 청크 임베딩 시작 (bge-m3)...")
+    print(f"[index_memory_leak] embedding {len(CHUNKS)} chunks (bge-m3)...")
     texts = [c["text"] for c in CHUNKS]
     vectors = embed_texts(texts)
-    print(f"[index_memory_leak] 임베딩 완료 — 벡터 {len(vectors)}개, 차원 {len(vectors[0])}")
+    print(f"[index_memory_leak] embedding done — {len(vectors)} vectors, dim {len(vectors[0])}")
 
     if dry_run:
-        print("\n[dry-run] DB 쓰기 없음. 파싱 결과:")
+        print("\n[dry-run] no DB writes. Parsing result:")
         for c, vec in zip(CHUNKS, vectors):
             cid = _chunk_id(c["section"])
-            print(f"  {cid[:8]}… | {RULE_ID} | {c['section']} | {len(c['text'])}자 | dim={len(vec)}")
+            print(f"  {cid[:8]}… | {RULE_ID} | {c['section']} | {len(c['text'])} chars | dim={len(vec)}")
         return
 
     conn = _get_conn()
     cur = conn.cursor()
 
-    # ① document UPSERT (1행)
+    # ① document UPSERT (1 row)
     did = _doc_id()
     cur.execute(_DOC_UPSERT, (
         did,
@@ -264,7 +264,7 @@ def main(dry_run: bool = False) -> None:
             cid, did, chunk["text"], tok,
             chunk["section"], STORAGE_PATH,
         ))
-    print(f"[index_memory_leak] chunks UPSERT — {len(CHUNKS)}행")
+    print(f"[index_memory_leak] chunks UPSERT — {len(CHUNKS)} rows")
 
     # ③ chunk_embeddings UPSERT
     for chunk, vec in zip(CHUNKS, vectors):
@@ -278,14 +278,14 @@ def main(dry_run: bool = False) -> None:
             "embedding_model": EMBEDDING_MODEL,
         }, ensure_ascii=False)
         cur.execute(_EMB_UPSERT, (cid, vec, EMBEDDING_MODEL, chunk["text"], meta))
-    print(f"[index_memory_leak] chunk_embeddings UPSERT — {len(CHUNKS)}행")
+    print(f"[index_memory_leak] chunk_embeddings UPSERT — {len(CHUNKS)} rows")
 
     conn.commit()
     cur.close()
     conn.close()
 
-    print(f"\n[index_memory_leak] 완료. {RULE_ID} {len(CHUNKS)}개 청크 인덱싱됨.")
-    print("ENABLE_DB_WRITE=false 로 복구하세요 (override 파일 또는 .env).")
+    print(f"\n[index_memory_leak] done. {RULE_ID}: {len(CHUNKS)} chunks indexed.")
+    print("Restore ENABLE_DB_WRITE=false (override file or .env).")
 
 
 if __name__ == "__main__":

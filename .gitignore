@@ -27,7 +27,7 @@ settings.local.json
 # uv
 .uv/
 
-# Local DB / runtime data (예: dev3_demo.db — 리뷰 결과 런타임 저장)
+# Local DB / runtime data (e.g. dev3_demo.db — review results saved at runtime)
 *.db
 *.sqlite3
 
@@ -43,7 +43,7 @@ coverage/
 test-results/
 playwright-report/
 
-# Claude Code (개인 설정 — 공유 안 함)
+# Claude Code (personal settings — not shared)
 .claude/skills/
 
 # IDE
@@ -57,10 +57,10 @@ playwright-report/
 Thumbs.db
 
 # Docker
-# *.dockerignore  ← .dockerignore는 팀 공유 필요, git 추적 대상
+# *.dockerignore  ← .dockerignore must be shared with the team, so it is tracked by git
 
 # Alembic
-# (alembic.ini는 커밋, 실제 migrations만 커밋)
+# (commit alembic.ini; commit only the real migrations)
 
 # Logs
 *.log
@@ -71,18 +71,21 @@ prompt.md
 PRD_조직지식관리_온보딩_플랫폼.md
 Project_REPORT.md
 
-# 성능 평가 결과 파일 (검증 완료 후 별도 PR)
+# Performance evaluation result files (separate PR after verification)
 backend/m0/tests/eval/results/
 backend/m0/tests/eval/documents/
 backend/m0/tests/eval/__pycache__/
 backend/m0/tests/eval/*.json
 
-# 발표 자료
+# Presentation materials
 presentation/
 
 # TypeScript build info
 *.tsbuildinfo
 frontend/vite.config.d.ts
 
-# KMS 사내문서 (git 제외)
+# KMS internal documents (excluded from git)
 backend/m4/data/kms/
+
+# Personal portfolio copy (local only)
+Code_Shepherd_portfolio/

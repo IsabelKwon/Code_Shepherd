@@ -1,4 +1,4 @@
-"""노드 실행 trace 단위테스트 — _traced 래퍼 + run_review_traced (LLM 미호출)."""
+"""Node execution trace unit tests — _traced wrapper + run_review_traced (no LLM calls)."""
 from __future__ import annotations
 
 from typing import Literal
@@ -13,7 +13,7 @@ from src.graph import _trace_var, _traced
 
 @pytest.fixture
 def trace_list():
-    """래퍼가 기록할 trace 리스트를 contextvar에 설정."""
+    """Sets the trace list that the wrapper records into on the contextvar."""
     trace: list[dict] = []
     token = _trace_var.set(trace)
     yield trace
@@ -27,7 +27,7 @@ def _make_finding(verdict: str = "violation") -> Finding:
     )
 
 
-# ── dict 반환 노드 ────────────────────────────────────────────────────────────
+# ── nodes that return a dict ──────────────────────────────────────────────────
 
 def test_traced_records_dict_node(trace_list):
     def fake_judge(state):
@@ -41,12 +41,12 @@ def test_traced_records_dict_node(trace_list):
     rec = trace_list[0]
     assert rec["node"] == "judge"
     assert rec["ok"] is True
-    assert "2" in rec["summary"]          # findings 2건
+    assert "2" in rec["summary"]          # 2 findings
     assert "violation 1" in rec["summary"]
     assert isinstance(rec["ms"], int)
 
 
-# ── Command 반환 노드 (③) ─────────────────────────────────────────────────────
+# ── node that returns a Command (③) ───────────────────────────────────────────
 
 def test_traced_records_command_node(trace_list):
     def fake_check(state) -> Command[Literal["judge"]]:
@@ -55,14 +55,14 @@ def test_traced_records_command_node(trace_list):
     wrapped = _traced("check_sufficiency", fake_check)
     result = wrapped({})
 
-    assert isinstance(result, Command)    # Command 그대로 반환 (라우팅 보존)
+    assert isinstance(result, Command)    # Returns the Command unchanged (routing preserved)
     assert result.goto == "judge"
     assert trace_list[0]["summary"] == "route=proceed"
 
 
 def test_traced_preserves_return_annotation():
-    """functools.wraps 가 Command[Literal[...]] 반환 타입을 보존해야
-    LangGraph 그래프 컴파일(타깃 검증)이 깨지지 않는다."""
+    """functools.wraps must keep the Command[Literal[...]] return type
+    so that LangGraph graph compilation (target validation) does not break."""
     def fake_check(state) -> Command[Literal["retrieve", "judge"]]:
         return Command(update={}, goto="judge")
 
@@ -70,7 +70,7 @@ def test_traced_preserves_return_annotation():
     assert wrapped.__annotations__ == fake_check.__annotations__
 
 
-# ── 예외 노드 ─────────────────────────────────────────────────────────────────
+# ── node that raises ──────────────────────────────────────────────────────────
 
 def test_traced_records_failure_and_reraises(trace_list):
     def broken(state):
@@ -85,15 +85,15 @@ def test_traced_records_failure_and_reraises(trace_list):
     assert "ValueError" in rec["summary"]
 
 
-# ── contextvar 미설정 시 no-op ────────────────────────────────────────────────
+# ── no-op when the contextvar is not set ──────────────────────────────────────
 
 def test_traced_noop_without_context():
-    """run_review_traced 밖에서 호출되면 기록 없이 동작만 한다."""
+    """When called outside run_review_traced, it just works without recording."""
     wrapped = _traced("judge", lambda state: {"findings": []})
     assert wrapped({}) == {"findings": []}
 
 
-# ── 그래프 컴파일 (trace 래퍼 적용 후에도 Command 라우팅 유효) ────────────────
+# ── graph compilation (Command routing still valid with the trace wrapper) ────
 
 def test_build_graph_compiles_with_traced_nodes():
     app = graph_mod.build_graph()

@@ -1,16 +1,16 @@
-"""Neo4j 시드 스크립트 — 완전 멱등성 MERGE 기반 초기화.
+"""Neo4j seed script — fully idempotent MERGE-based initialization.
 
-실행:
+Run:
     cd backend
     python scripts/seed_neo4j.py
 
-환경변수:
+Environment variables:
     NEO4J_URI       bolt://localhost:7688
     NEO4J_USER      neo4j
     NEO4J_PASSWORD  password
 
-의존:
-    Neo4j APOC 플러그인 (apoc.create.addLabels, apoc.coll.toSet)
+Depends on:
+    Neo4j APOC plugin (apoc.create.addLabels, apoc.coll.toSet)
 .\.venv-win\Scripts\python.exe script\seed_neo4j.py    
 """
 
@@ -29,7 +29,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 from app.adapters.db.neo4j_repo import Neo4jConceptRepo
 from app.domain.models import ConceptExtractionSchema
 
-# ── 경로 상수 ─────────────────────────────────────────────────────────────────
+# ── path constants ────────────────────────────────────────────────────────────
 
 SCRIPTS_DIR = Path(__file__).parent
 CYPHER_PATH = SCRIPTS_DIR / "init_db.cypher"
@@ -65,29 +65,29 @@ async def _seed_batch(
 
 async def main() -> None:
     uri = os.getenv("NEO4J_URI", "bolt://localhost:7688")
-    print(f"[seed_neo4j] 연결: {uri}")
+    print(f"[seed_neo4j] connecting: {uri}")
 
     driver = _driver()
     try:
-        # docker compose 최초 기동 시 neo4j 컨테이너가 아직 준비되지 않았을 수 있으므로 재시도
+        # On the first docker compose start the neo4j container may not be ready yet, so retry
         for attempt in range(1, 31):
             try:
                 await driver.verify_connectivity()
                 break
             except Exception as exc:
-                print(f"[seed_neo4j] Neo4j 연결 대기 중... ({attempt}/30) {exc}")
+                print(f"[seed_neo4j] waiting for Neo4j... ({attempt}/30) {exc}")
                 await asyncio.sleep(2)
         else:
-            raise RuntimeError("Neo4j 연결 실패 - 30회 재시도 초과")
+            raise RuntimeError("Neo4j connection failed - exceeded 30 retries")
 
         repo = Neo4jConceptRepo(driver)
 
-        # 1. 스키마 초기화 — 8대 제약조건 + 인덱스
-        print("[1/3] Neo4j 스키마 초기화...")
+        # 1. Schema initialization — 8 constraints + indexes
+        print("[1/3] Initializing the Neo4j schema...")
         await repo.init_schema(CYPHER_PATH)
-        print("  → 제약조건·인덱스 적용 완료")
+        print("  → constraints and indexes applied")
         
-        print("[추가] L1 도메인 거점 노드(security, performance) 생성 중...")
+        print("[extra] Creating the L1 domain hub nodes (security, performance)...")
         async with driver.session() as session:
             await session.execute_write(
                 lambda tx: tx.run("MERGE (:Domain {name: 'security'})")
@@ -95,25 +95,25 @@ async def main() -> None:
             await session.execute_write(
                 lambda tx: tx.run("MERGE (:Domain {name: 'performance'})")
             )
-        print("  → 도메인 거점 구축 완료")
+        print("  → domain hubs created")
         
-        # 2. 보안 도메인 시드
-        print("[2/3] 보안 도메인 Concept MERGE...")
+        # 2. Security domain seed
+        print("[2/3] MERGE of security domain Concepts...")
         sec_data: list[dict] = json.loads(SEC_JSON.read_text(encoding="utf-8"))
         n_sec = await _seed_batch(repo, sec_data, "security")
-        print(f"  → {n_sec}건")
+        print(f"  → {n_sec}")
 
-        # 3. 성능 도메인 시드
-        print("[3/3] 성능 도메인 Concept MERGE...")
+        # 3. Performance domain seed
+        print("[3/3] MERGE of performance domain Concepts...")
         perf_data: list[dict] = json.loads(PERF_JSON.read_text(encoding="utf-8"))
         n_perf = await _seed_batch(repo, perf_data, "performance")
-        print(f"  → {n_perf}건")
+        print(f"  → {n_perf}")
 
-        print("[대기] 데이터베이스 커밋 동기화 중 (0.5초)...")
+        print("[wait] Synchronizing the database commit (0.5 seconds)...")
         await asyncio.sleep(0.5)
         
-        # ── ⭕ 변경 2: 명시적 쓰기 트랜잭션으로 뼈대선과 교차점 완벽 종결 ──
-        print("[추가] L1 도메인 - L2 개념 간의 BELONGS_TO 교차점 및 뼈대선 자동 완공 중...")
+        # ── ⭕ Change 2: finish the skeleton and cross edges in explicit write transactions ──
+        print("[extra] Completing the BELONGS_TO cross edges and skeleton between L1 domains and L2 concepts...")
         async with driver.session() as session:
             query = """
                 MATCH (c:Concept), (d:Domain)
@@ -122,9 +122,9 @@ async def main() -> None:
             """
             await session.execute_write(lambda tx: tx.run(query))
             
-        print("   → 4-레이어 온톨로지 종속성 및 교차점 연결 완전 성공!")
+        print("   → 4-layer ontology dependencies and cross edges fully connected!")
 
-        print(f"\n[완료] 총 {n_sec + n_perf}건 — 멱등성 보장 (중복 실행 안전)")
+        print(f"\n[done] {n_sec + n_perf} in total — idempotent (safe to run repeatedly)")
     finally:
         await driver.close()
 

@@ -1,14 +1,14 @@
 """
-Stage 5b MetadataValidateAgent HITL 트리거 조건 단위 테스트.
+Unit tests for the Stage 5b MetadataValidateAgent HITL trigger conditions.
 
-KMS에서 HITL은 "잘못된 지식이 저장되지 않도록 막는 안전망"이다.
-아래 케이스들은 반드시 HITL로 분기되어야 한다:
-  - title = "제목 없음" (Stage 5 fallback 감지)
-  - category가 VALID_CATEGORIES에 없음
-  - 새 카테고리 제안 (category_is_new=True)
+In the KMS, HITL is "a safety net that keeps wrong knowledge from being stored".
+The cases below must branch to HITL:
+  - title = "제목 없음" (Stage 5 fallback detected)
+  - category not in VALID_CATEGORIES
+  - new category suggested (category_is_new=True)
   - metadata_score < METADATA_QUALITY_THRESHOLD (0.7)
 
-반대로 정상 문서는 HITL로 가면 안 된다 (False HITL 방지).
+Conversely, normal documents must not go to HITL (prevents False HITL).
 """
 
 from __future__ import annotations
@@ -19,7 +19,7 @@ from unittest.mock import AsyncMock, patch, MagicMock
 
 
 # ---------------------------------------------------------------------------
-# stage5b 모듈 import
+# import the stage5b module
 # ---------------------------------------------------------------------------
 
 import sys
@@ -35,7 +35,7 @@ from app.pipeline.stage5b_metadata_validate_agent import (
 
 
 # ---------------------------------------------------------------------------
-# 기본 정상 state 팩토리
+# Factory for a normal default state
 # ---------------------------------------------------------------------------
 
 def _make_state(
@@ -72,14 +72,14 @@ def _llm_response(score: float, issues: list | None = None) -> str:
 
 
 # ---------------------------------------------------------------------------
-# 반드시 HITL이 발동되어야 하는 케이스
+# Cases where HITL must be triggered
 # ---------------------------------------------------------------------------
 
 class TestHitlMustTrigger:
 
     @pytest.mark.asyncio
     async def test_fallback_title_triggers_hitl(self):
-        """title = '제목 없음'이면 규칙 기반 즉시 HITL."""
+        """title = '제목 없음' triggers immediate rule-based HITL."""
         state = _make_state(title=FALLBACK_TITLE)
 
         result = await stage5b_metadata_validate(state)
@@ -90,7 +90,7 @@ class TestHitlMustTrigger:
 
     @pytest.mark.asyncio
     async def test_empty_title_triggers_hitl(self):
-        """title = ''이면 규칙 기반 즉시 HITL."""
+        """title = '' triggers immediate rule-based HITL."""
         state = _make_state(title="")
 
         result = await stage5b_metadata_validate(state)
@@ -100,7 +100,7 @@ class TestHitlMustTrigger:
 
     @pytest.mark.asyncio
     async def test_invalid_category_triggers_hitl(self):
-        """유효하지 않은 카테고리는 규칙 기반 즉시 HITL."""
+        """An invalid category triggers immediate rule-based HITL."""
         state = _make_state(category="존재하지않는카테고리_XYZ")
 
         result = await stage5b_metadata_validate(state)
@@ -111,7 +111,7 @@ class TestHitlMustTrigger:
 
     @pytest.mark.asyncio
     async def test_new_category_triggers_kb_evolution_hitl(self):
-        """category_is_new=True이면 KB Evolution HITL (카테고리 유효 여부 무관)."""
+        """category_is_new=True triggers KB Evolution HITL (whether or not the category is valid)."""
         state = _make_state(
             category="신규카테고리_블록체인",
             category_is_new=True,
@@ -125,7 +125,7 @@ class TestHitlMustTrigger:
 
     @pytest.mark.asyncio
     async def test_low_llm_score_triggers_hitl(self):
-        """metadata_score < 0.7이면 LLM 검증 후 HITL."""
+        """metadata_score < 0.7 triggers HITL after LLM validation."""
         state = _make_state(category="AI_ML")
         low_score_response = MagicMock()
         low_score_response.content = _llm_response(score=0.55)
@@ -143,7 +143,7 @@ class TestHitlMustTrigger:
 
     @pytest.mark.asyncio
     async def test_llm_api_failure_triggers_hitl(self):
-        """Gemini API 호출 실패 시 HITL (보수적 처리)."""
+        """HITL when the Gemini API call fails (conservative handling)."""
         state = _make_state(category="AI_ML")
 
         with patch(
@@ -158,7 +158,7 @@ class TestHitlMustTrigger:
 
     @pytest.mark.asyncio
     async def test_llm_json_parse_failure_triggers_hitl(self):
-        """Gemini 응답 JSON 파싱 실패 시 HITL."""
+        """HITL when parsing the Gemini response JSON fails."""
         state = _make_state(category="AI_ML")
         bad_response = MagicMock()
         bad_response.content = "이것은 JSON이 아닙니다"
@@ -175,14 +175,14 @@ class TestHitlMustTrigger:
 
 
 # ---------------------------------------------------------------------------
-# HITL이 발동되면 안 되는 케이스 (False HITL 방지)
+# Cases where HITL must not be triggered (prevents False HITL)
 # ---------------------------------------------------------------------------
 
 class TestHitlMustNotTrigger:
 
     @pytest.mark.asyncio
     async def test_valid_doc_passes_without_hitl(self):
-        """정상 문서 (유효 제목·카테고리·높은 점수)는 HITL 없이 통과."""
+        """A normal document (valid title and category, high score) passes without HITL."""
         state = _make_state(
             title="신입 개발자 온보딩 가이드",
             category="온보딩",
@@ -203,7 +203,7 @@ class TestHitlMustNotTrigger:
 
     @pytest.mark.asyncio
     async def test_borderline_score_above_threshold_passes(self):
-        """threshold 바로 위 점수 (0.71)는 HITL 없이 통과."""
+        """A score just above the threshold (0.71) passes without HITL."""
         state = _make_state(category="AI_ML")
         border_response = MagicMock()
         border_response.content = _llm_response(score=0.71)
@@ -219,7 +219,7 @@ class TestHitlMustNotTrigger:
 
     @pytest.mark.asyncio
     async def test_threshold_boundary_exactly_at_threshold_passes(self):
-        """score == METADATA_QUALITY_THRESHOLD (0.7)는 HITL 미발동."""
+        """score == METADATA_QUALITY_THRESHOLD (0.7) does not trigger HITL."""
         state = _make_state(category="AI_ML")
         exact_response = MagicMock()
         exact_response.content = _llm_response(score=METADATA_QUALITY_THRESHOLD)
@@ -231,19 +231,19 @@ class TestHitlMustNotTrigger:
         ):
             result = await stage5b_metadata_validate(state)
 
-        # score == threshold는 미달이 아님 (hitl_required = score < threshold)
+        # score == threshold is not below it (hitl_required = score < threshold)
         assert result["hitl_required"] is False
 
 
 # ---------------------------------------------------------------------------
-# metadata_score 반환값 검증
+# Verify the returned metadata_score
 # ---------------------------------------------------------------------------
 
 class TestMetadataScoreReturned:
 
     @pytest.mark.asyncio
     async def test_metadata_score_is_in_state_on_pass(self):
-        """통과 시 metadata_score가 state에 포함되어야 한다."""
+        """On pass, metadata_score must be included in state."""
         state = _make_state(category="AI_ML")
         resp = MagicMock()
         resp.content = _llm_response(score=0.85)
@@ -260,7 +260,7 @@ class TestMetadataScoreReturned:
 
     @pytest.mark.asyncio
     async def test_metadata_score_zero_on_rule_hitl(self):
-        """규칙 기반 HITL 시 metadata_score = 0.0."""
+        """On rule-based HITL, metadata_score = 0.0."""
         state = _make_state(title=FALLBACK_TITLE)
         result = await stage5b_metadata_validate(state)
 
@@ -268,7 +268,7 @@ class TestMetadataScoreReturned:
 
     @pytest.mark.asyncio
     async def test_metadata_score_from_llm_on_llm_hitl(self):
-        """LLM 점수 미달 HITL 시 실제 LLM score가 metadata_score에 반영된다."""
+        """On HITL from a low LLM score, metadata_score reflects the actual LLM score."""
         state = _make_state(category="AI_ML")
         resp = MagicMock()
         resp.content = _llm_response(score=0.45)

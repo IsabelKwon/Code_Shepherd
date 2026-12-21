@@ -4,9 +4,9 @@ Revision ID: 006
 Revises: 005
 Create Date: 2026-06-11
 
-_category_definitions.py 에 추가된 3개 카테고리를 categories 테이블에 시드.
-기존 6개(코딩컨벤션, 아키텍처, 온보딩, 보안, 배포, 기타)는 002 마이그레이션에서 추가됨.
-ON CONFLICT DO NOTHING 으로 재실행 안전.
+Seeds the 3 categories added to _category_definitions.py into the categories table.
+The existing 6 (코딩컨벤션, 아키텍처, 온보딩, 보안, 배포, 기타) were added in migration 002.
+Safe to re-run thanks to ON CONFLICT DO NOTHING.
 """
 
 from alembic import op

@@ -1,11 +1,11 @@
 /**
- * 학습 페이지 — 진입 시 "학습 시작" 모달을 자동으로 표시한다 (T9, FRONTEND_SPEC Section 1).
+ * Learning page — shows the "start learning" modal automatically on entry (T9, FRONTEND_SPEC Section 1).
  */
 
 import axios from "axios";
 import { useState } from "react";
 
-import LearningCard from "./components/LearningCard"; // [REVIEW] Slice 3에서 신규 추가된 import (Slice 2 종료 시점엔 없었음)
+import LearningCard from "./components/LearningCard"; // [REVIEW] import added in Slice 3 (absent at the end of Slice 2)
 import LearningModal from "./components/LearningModal";
 import { useLearningApi } from "./hooks/useLearningApi";
 
@@ -21,7 +21,7 @@ export default function LearningPage() {
   const handleCancel = () => {
     setModalOpen(false);
     setDismissed(true);
-  }; // [REVIEW] 변경됨 — Slice 2 종료 시점엔 `const { start } = ...`였고 issues는 구독하지 않았음
+  }; // [REVIEW] changed — at the end of Slice 2 this was `const { start } = ...` and issues was not subscribed to
 
   const handleConfirm = async () => {
     setModalOpen(false);
@@ -30,45 +30,45 @@ export default function LearningPage() {
     try {
       await start();
     } catch (err) {
-      // FRONTEND_SPEC Section 8 — 404(PR 없음)는 안내 화면, 그 외(network/500 등)는 일반 오류 메시지
+      // FRONTEND_SPEC Section 8 — 404 (no PR) shows a guidance screen, anything else (network/500 etc.) a generic error message
       setStartError(axios.isAxiosError(err) && err.response?.status === 404 ? "not_found" : "other");
     } finally {
-      setLoading(false); // [REVIEW] Slice 3에서 신규 추가 — 카드 도착 후 로딩 문구를 내리기 위함 (Slice 2엔 없었음)
+      setLoading(false); // [REVIEW] added in Slice 3 — hides the loading text once the cards arrive (absent in Slice 2)
     }
   };
 
   return (
     <>
       <LearningModal open={modalOpen} onConfirm={handleConfirm} onCancel={handleCancel} />
-      {/* [REVIEW] 변경됨 — Slice 2 종료 시점엔 `{loading && <p>...}` 한 줄뿐이었음. issues가 도착하면 로딩 문구를 내리도록 조건 추가 */}
-      {loading && !issues && <p>학습 카드를 생성하고 있어요...</p>}
+      {/* [REVIEW] changed — at the end of Slice 2 this was the single line `{loading && <p>...}`. Added a condition that hides the loading text once issues arrive */}
+      {loading && !issues && <p>Generating your learning cards...</p>}
       {dismissed && (
         <div className="flex flex-col items-center justify-center gap-1 p-12 text-center text-notion-text-secondary">
-          <p>학습은 준비되셨을 때 시작해도 괜찮아요</p>
-          <p>페이지를 새로고침하면 언제든 다시 안내가 떠요</p>
+          <p>You can start learning whenever you feel ready</p>
+          <p>Refresh the page to see this prompt again at any time</p>
         </div>
       )}
       {startError === "not_found" && (
         <div className="flex flex-col items-center justify-center gap-2 p-12 text-center text-notion-text-secondary">
-          <p className="text-lg font-medium text-notion-text">📋 아직 등록된 PR이 없습니다</p>
+          <p className="text-lg font-medium text-notion-text">📋 No PRs submitted yet</p>
           <p>
-            PR을 제출하면 자동으로 코드 리뷰가 진행되고
+            When you submit a PR, a code review runs automatically
             <br />
-            맞춤형 학습 카드가 생성됩니다.
+            and personalized learning cards are created.
           </p>
         </div>
       )}
       {startError === "other" && (
         <div className="flex flex-col items-center justify-center gap-1 p-12 text-center text-notion-text-secondary">
-          <p>학습 카드를 불러오는 중 문제가 발생했어요</p>
-          <p>잠시 후 다시 시도해주세요</p>
+          <p>Something went wrong while loading your learning cards</p>
+          <p>Please try again shortly</p>
         </div>
       )}
-      {/* [REVIEW] 신규 추가 블록 — Slice 3 (Slice 2 종료 시점엔 카드 렌더링 코드가 전혀 없었음) */}
+      {/* [REVIEW] new block — Slice 3 (there was no card rendering code at the end of Slice 2) */}
       {issues && issues.length > 0 && issues.every((issue) => issue.plan.status === "failed") && (
         <div className="flex flex-col items-center justify-center gap-1 p-12 text-center text-notion-text-secondary">
-          <p>카드를 생성하는 중 문제가 발생했어요</p>
-          <p>잠시 후 다시 시도해주세요</p>
+          <p>Something went wrong while generating the cards</p>
+          <p>Please try again shortly</p>
         </div>
       )}
       {issues && issues.length > 0 && !issues.every((issue) => issue.plan.status === "failed") && (
@@ -80,14 +80,14 @@ export default function LearningPage() {
       )}
       {issues && issues.length === 0 && (
         <div className="flex flex-col items-center justify-center gap-3 p-12 text-center text-notion-text-secondary">
-          <p className="text-lg font-medium text-notion-text">학습할 이슈를 찾지 못했어요</p>
-          <p>PR 리뷰가 진행 중이거나 발견된 이슈가 없을 수 있어요</p>
+          <p className="text-lg font-medium text-notion-text">No issues to learn from yet</p>
+          <p>The PR review may still be running, or no issues were found</p>
           <button
             type="button"
             onClick={handleConfirm}
             className="px-5 py-2 rounded-lg text-sm font-medium text-notion-text border border-notion-border hover:bg-notion-bg-secondary transition-colors"
           >
-            다시 확인하기
+            Check again
           </button>
         </div>
       )}

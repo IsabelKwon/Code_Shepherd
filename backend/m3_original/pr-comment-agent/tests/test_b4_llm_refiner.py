@@ -1,4 +1,4 @@
-"""B4: llm_refiner.py — LLM 모드 + 휴리스틱 fallback PR 코멘트 생성."""
+"""B4: llm_refiner.py — LLM mode + heuristic fallback PR comment generation."""
 from __future__ import annotations
 
 import os
@@ -10,7 +10,7 @@ import llm_refiner
 from llm_refiner import refine
 
 
-# ── 헬퍼 ──────────────────────────────────────────────────────────────────────
+# ── helpers ──────────────────────────────────────────────────────────────────
 
 def _make_issue(
     severity: str = "Major",
@@ -32,54 +32,54 @@ def _make_issue(
     )
 
 
-# ── 빈 이슈 ───────────────────────────────────────────────────────────────────
+# ── empty issues ─────────────────────────────────────────────────────────────
 
 class TestEmptyIssues:
     def test_empty_returns_pass_message(self):
-        """빈 이슈 목록 → 리뷰 통과 ✅ 메시지."""
+        """Empty issue list → review passed ✅ message."""
         result = refine([], "lgtm", "mid")
         assert "리뷰 통과" in result or "✅" in result
 
     def test_empty_issues_no_api_call(self):
-        """빈 이슈일 때 LLM 호출 없음."""
+        """No LLM call when there are no issues."""
         with patch.object(llm_refiner, "_call_llm") as mock_llm:
             refine([], "lgtm", "mid")
             mock_llm.assert_not_called()
 
 
-# ── 휴리스틱 모드 (API 키 없음) ───────────────────────────────────────────────
+# ── heuristic mode (no API key) ──────────────────────────────────────────────
 
 class TestHeuristicMode:
-    """_has_api_key() → False 일 때 마크다운 템플릿 직접 생성."""
+    """Builds the markdown template directly when _has_api_key() → False."""
 
     def test_header_contains_verdict(self):
-        """헤더에 verdict 포함."""
+        """The header includes the verdict."""
         with patch.object(llm_refiner, "_has_api_key", return_value=False):
             result = refine([_make_issue()], "rework", "mid")
         assert "rework" in result
 
     def test_header_has_autorev_emoji(self):
-        """'## 🤖 자동 리뷰' 헤더 포함."""
+        """Includes the '## 🤖 자동 리뷰' (automated review) header."""
         with patch.object(llm_refiner, "_has_api_key", return_value=False):
             result = refine([_make_issue()], "rework", "mid")
         assert "## 🤖 자동 리뷰" in result
 
     def test_header_contains_major_count(self):
-        """헤더에 'Major 1' 카운트 포함."""
+        """The header includes the 'Major 1' count."""
         issue = _make_issue(severity="Major")
         with patch.object(llm_refiner, "_has_api_key", return_value=False):
             result = refine([issue], "rework", "mid")
         assert "Major 1" in result
 
     def test_header_contains_minor_count(self):
-        """헤더에 'Minor N' 카운트 포함."""
+        """The header includes the 'Minor N' count."""
         issues = [_make_issue(severity="Minor"), _make_issue(severity="Minor", rule_id="R2", line=10)]
         with patch.object(llm_refiner, "_has_api_key", return_value=False):
             result = refine(issues, "lgtm", "mid")
         assert "Minor 2" in result
 
     def test_subheader_contains_severity_and_rule_id(self):
-        """### {emoji} {severity}: {rule_id} 구조 포함."""
+        """Includes the ### {emoji} {severity}: {rule_id} structure."""
         issue = _make_issue(severity="Major", rule_id="N+1")
         with patch.object(llm_refiner, "_has_api_key", return_value=False):
             result = refine([issue], "rework", "mid")
@@ -88,7 +88,7 @@ class TestHeuristicMode:
         assert "###" in result
 
     def test_subheader_contains_file_and_line(self):
-        """서브헤더에 파일명:라인 포함."""
+        """The subheader includes file name:line."""
         issue = _make_issue(file="models.py", line=42)
         with patch.object(llm_refiner, "_has_api_key", return_value=False):
             result = refine([issue], "rework", "mid")
@@ -96,7 +96,7 @@ class TestHeuristicMode:
         assert "42" in result
 
     def test_suggestion_in_body(self):
-        """suggestion이 본문에 포함됨 (💡 접두사)."""
+        """The suggestion is included in the body (💡 prefix)."""
         issue = _make_issue(suggestion="select_related 사용 권장")
         with patch.object(llm_refiner, "_has_api_key", return_value=False):
             result = refine([issue], "rework", "mid")
@@ -104,21 +104,21 @@ class TestHeuristicMode:
         assert "💡" in result
 
     def test_message_in_body(self):
-        """이슈 message가 본문에 포함됨."""
+        """The issue message is included in the body."""
         issue = _make_issue(message="N+1 쿼리 감지됨")
         with patch.object(llm_refiner, "_has_api_key", return_value=False):
             result = refine([issue], "rework", "mid")
         assert "N+1 쿼리 감지됨" in result
 
     def test_no_api_key_never_calls_llm(self):
-        """키 없음 → _call_llm 절대 호출 안 함."""
+        """No key → _call_llm is never called."""
         with patch.object(llm_refiner, "_has_api_key", return_value=False):
             with patch.object(llm_refiner, "_call_llm") as mock_llm:
                 refine([_make_issue()], "rework", "mid")
                 mock_llm.assert_not_called()
 
     def test_multiple_issues_all_included(self):
-        """여러 이슈 → 모두 마크다운에 포함."""
+        """Several issues → all included in the markdown."""
         issues = [
             _make_issue(rule_id="R1", file="a.py", line=1),
             _make_issue(rule_id="R2", file="b.py", line=2, severity="Minor"),
@@ -131,13 +131,13 @@ class TestHeuristicMode:
         assert "b.py" in result
 
 
-# ── LLM 모드 (API 키 있음) ────────────────────────────────────────────────────
+# ── LLM mode (with an API key) ───────────────────────────────────────────────
 
 class TestLLMMode:
-    """_has_api_key() → True 일 때 _call_llm 호출."""
+    """Calls _call_llm when _has_api_key() → True."""
 
     def test_llm_called_when_key_present(self):
-        """키 있음 → _call_llm 1회 호출."""
+        """With a key → _call_llm is called once."""
         with patch.object(llm_refiner, "_has_api_key", return_value=True):
             with patch.object(llm_refiner, "_call_llm", return_value="## LLM result") as mock_llm:
                 result = refine([_make_issue()], "rework", "mid")
@@ -145,12 +145,12 @@ class TestLLMMode:
                 assert result == "## LLM result"
 
     def test_junior_tone_in_prompt(self):
-        """junior 레벨 → 프롬프트에 junior 톤 힌트 포함."""
+        """junior level → the prompt includes the junior tone hint."""
         with patch.object(llm_refiner, "_has_api_key", return_value=True):
             with patch.object(llm_refiner, "_call_llm", return_value="## ok") as mock_llm:
                 refine([_make_issue()], "rework", "junior")
                 prompt_arg = mock_llm.call_args[0][0]
-                # "junior" 키워드 또는 한국어 힌트 중 하나 포함
+                # Includes either the keyword "junior" or the Korean hint
                 assert (
                     "junior" in prompt_arg.lower()
                     or "자세" in prompt_arg
@@ -158,7 +158,7 @@ class TestLLMMode:
                 )
 
     def test_senior_tone_in_prompt(self):
-        """senior 레벨 → 프롬프트에 senior 톤 힌트 포함."""
+        """senior level → the prompt includes the senior tone hint."""
         with patch.object(llm_refiner, "_has_api_key", return_value=True):
             with patch.object(llm_refiner, "_call_llm", return_value="## ok") as mock_llm:
                 refine([_make_issue()], "rework", "senior")
@@ -170,7 +170,7 @@ class TestLLMMode:
                 )
 
     def test_mid_tone_in_prompt(self):
-        """mid 레벨 → 프롬프트에 mid 톤 힌트 포함."""
+        """mid level → the prompt includes the mid tone hint."""
         with patch.object(llm_refiner, "_has_api_key", return_value=True):
             with patch.object(llm_refiner, "_call_llm", return_value="## ok") as mock_llm:
                 refine([_make_issue()], "rework", "mid")
@@ -182,7 +182,7 @@ class TestLLMMode:
                 )
 
     def test_llm_result_returned_as_is(self):
-        """LLM 반환값이 그대로 리턴됨."""
+        """The LLM's return value is returned unchanged."""
         expected = "## 🤖 자동 리뷰 (rework · Major 1 · Minor 0)\n\nsome content"
         with patch.object(llm_refiner, "_has_api_key", return_value=True):
             with patch.object(llm_refiner, "_call_llm", return_value=expected):
@@ -190,13 +190,13 @@ class TestLLMMode:
                 assert result == expected
 
 
-# ── RAG: 사내 가이드 인용 (R8 · 설계서 §5ⓑ) ──────────────────────────────────
+# ── RAG: in-house guide citation (R8 · design doc §5ⓑ) ────────────────────────
 
 class TestRagContextInPrompt:
-    """LLM mock으로 프롬프트에 rag_context(사내 가이드)가 들어가는지 검증."""
+    """Checks with an LLM mock that rag_context (in-house guide) goes into the prompt."""
 
     def test_rag_context_text_in_prompt(self):
-        """이슈에 rag_context 있으면 그 내용이 프롬프트에 포함된다."""
+        """If an issue has a rag_context, its content is included in the prompt."""
         issue = _make_issue(rag_context="📖 사내 가이드: selectinload 표준입니다")
         with patch.object(llm_refiner, "_has_api_key", return_value=True):
             with patch.object(llm_refiner, "_call_llm", return_value="## ok") as mock_llm:
@@ -205,7 +205,7 @@ class TestRagContextInPrompt:
         assert "selectinload 표준입니다" in prompt
 
     def test_rag_context_triggers_citation_instruction(self):
-        """rag_context 있으면 '인용' 지시가 프롬프트에 추가된다 (Gemini가 실제 인용하도록)."""
+        """With a rag_context, a 'cite' instruction is added to the prompt (so that Gemini really cites it)."""
         issue = _make_issue(rag_context="사내 ORM 가이드 내용")
         with patch.object(llm_refiner, "_has_api_key", return_value=True):
             with patch.object(llm_refiner, "_call_llm", return_value="## ok") as mock_llm:
@@ -214,7 +214,7 @@ class TestRagContextInPrompt:
         assert "인용" in prompt
 
     def test_no_rag_context_no_guide_section(self):
-        """rag_context 없으면 사내 가이드 섹션/지시를 넣지 않는다 (프롬프트 깔끔)."""
+        """Without a rag_context, the in-house guide section/instruction is left out (clean prompt)."""
         issue = _make_issue(rag_context="")
         with patch.object(llm_refiner, "_has_api_key", return_value=True):
             with patch.object(llm_refiner, "_call_llm", return_value="## ok") as mock_llm:
@@ -223,7 +223,7 @@ class TestRagContextInPrompt:
         assert "사내 가이드" not in prompt
 
     def test_only_issue_with_context_gets_guide(self):
-        """일부 이슈만 rag_context 있어도 그 내용이 프롬프트에 포함된다."""
+        """Even if only some issues have a rag_context, its content is included in the prompt."""
         issues = [
             _make_issue(rule_id="R1", line=1, rag_context=""),
             _make_issue(rule_id="R2", line=2, rag_context="📖 결제 모듈 테스트 가이드"),
@@ -235,7 +235,7 @@ class TestRagContextInPrompt:
         assert "결제 모듈 테스트 가이드" in prompt
 
 
-# ── _has_api_key 단위 테스트 ─────────────────────────────────────────────────
+# ── _has_api_key unit tests ──────────────────────────────────────────────────
 
 class TestHasApiKey:
     def test_no_keys_returns_false(self):
@@ -245,7 +245,7 @@ class TestHasApiKey:
             assert _has_api_key() is False
 
     def test_only_google_key_counts(self):
-        # Gemini로 통일: OpenAI/Anthropic 키가 있어도 GOOGLE 없으면 False
+        # Standardized on Gemini: False without GOOGLE, even with an OpenAI/Anthropic key
         env = {"OPENAI_API_KEY": "sk-test", "ANTHROPIC_API_KEY": "ant-test", "GOOGLE_API_KEY": ""}
         with patch.dict(os.environ, env):
             from llm_refiner import _has_api_key

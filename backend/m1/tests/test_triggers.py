@@ -1,4 +1,4 @@
-"""TDD: HMAC 서명 검증, 라우팅 디스패치, 트레이스 로그 필드."""
+"""TDD: HMAC signature verification, routing dispatch, trace log fields."""
 
 from __future__ import annotations
 
@@ -59,7 +59,7 @@ STUB_M3_REVIEW_RESPONSE = {
 
 
 # ---------------------------------------------------------------------------
-# HMAC 서명 검증
+# HMAC signature verification
 # ---------------------------------------------------------------------------
 
 def _mock_api_core_ingest(mock):
@@ -87,7 +87,7 @@ def _mock_all_modules(mock):
 
 @pytest.mark.asyncio
 async def test_valid_signature_accepted(client):
-    """유효한 HMAC 서명 → 200 (모듈 호출은 respx로 모킹)."""
+    """Valid HMAC signature → 200 (module calls are mocked with respx)."""
     with respx.mock as mock:
         _mock_all_modules(mock)
         sig = _sign(PR_PAYLOAD)
@@ -104,7 +104,7 @@ async def test_valid_signature_accepted(client):
 
 @pytest.mark.asyncio
 async def test_invalid_signature_rejected(client):
-    """잘못된 HMAC 서명 → 401."""
+    """Invalid HMAC signature → 401."""
     resp = await client.post(
         "/triggers/pr",
         content=PR_PAYLOAD,
@@ -115,7 +115,7 @@ async def test_invalid_signature_rejected(client):
 
 @pytest.mark.asyncio
 async def test_missing_signature_rejected(client):
-    """서명 없음 → 401."""
+    """No signature → 401."""
     resp = await client.post(
         "/triggers/pr",
         content=PR_PAYLOAD,
@@ -126,7 +126,7 @@ async def test_missing_signature_rejected(client):
 
 @pytest.mark.asyncio
 async def test_pr_trigger_skipped_when_ingest_404(client):
-    """등록되지 않은 repo → ingest 404 → 스킵(모듈 미호출)."""
+    """Unregistered repo → ingest 404 → skipped (modules not called)."""
     with respx.mock as mock:
         mock.post("http://api-core:8000/internal/pr-ingest").mock(
             return_value=Response(404, json={"detail": "No team registered"})
@@ -142,12 +142,12 @@ async def test_pr_trigger_skipped_when_ingest_404(client):
 
 
 # ---------------------------------------------------------------------------
-# 라우팅 디스패치 — PR 트리거는 m2·m3·m4 호출
+# Routing dispatch — a PR trigger calls m2, m3 and m4
 # ---------------------------------------------------------------------------
 
 @pytest.mark.asyncio
 async def test_pr_trigger_calls_api_core_ingest(client):
-    """PR 트리거 수신 시 api-core pr-ingest 호출."""
+    """A PR trigger calls api-core pr-ingest."""
     with respx.mock as mock:
         ingest = mock.post("http://api-core:8000/internal/pr-ingest").mock(
             return_value=Response(200, json={"status": "ingested", "created": True})
@@ -165,7 +165,7 @@ async def test_pr_trigger_calls_api_core_ingest(client):
 
 @pytest.mark.asyncio
 async def test_pr_trigger_calls_m2_m3_review(client):
-    """PR 트리거 수신 시 m2(static+security), m3(tests+perf), m3(review) 호출."""
+    """A PR trigger calls m2 (static+security), m3 (tests+perf) and m3 (review)."""
     with respx.mock as mock:
         _mock_api_core_ingest(mock)
         m2_static = mock.post("http://m2:8003/analyze/static").mock(
@@ -200,9 +200,9 @@ async def test_pr_trigger_calls_m2_m3_review(client):
 
 
 # ---------------------------------------------------------------------------
-# 수정① — m1 이 m3/m2 로 "진짜 값"을 채워 보낸다
-#   · pr_diff = diff_url 을 fetch 한 본문(URL 그대로 X)
-#   · clone_url = head.repo.clone_url (없으면 repository.clone_url)
+# Fix 1 — m1 sends "real values" to m3/m2
+#   · pr_diff = body fetched from diff_url (not the URL itself)
+#   · clone_url = head.repo.clone_url (repository.clone_url if missing)
 #   · commit_sha = head.sha
 # ---------------------------------------------------------------------------
 
@@ -227,8 +227,8 @@ PR_PAYLOAD_FULL = json.dumps({
 
 @pytest.mark.asyncio
 async def test_pr_trigger_fetches_diff_body_and_fills_repo_fields(client):
-    """diff_url 을 본문으로 fetch 해 m2·m3 둘 다 동일 본문으로 보내고,
-    m3 에는 clone_url/commit_sha 까지 채워 보낸다(라우팅이 아니라 실 분석이 가능하게)."""
+    """Fetches the diff_url body and sends the same body to both m2 and m3,
+    and also fills in clone_url/commit_sha for m3 (so real analysis is possible, not just routing)."""
     with respx.mock as mock:
         _mock_api_core_ingest(mock)
         diff_route = mock.get(DIFF_URL).mock(return_value=Response(200, text=DIFF_BODY))
@@ -254,36 +254,36 @@ async def test_pr_trigger_fetches_diff_body_and_fills_repo_fields(client):
         )
 
     assert resp.status_code == 200
-    assert diff_route.called  # diff_url 을 실제로 fetch 했는가
+    assert diff_route.called  # Was diff_url actually fetched?
 
-    # m3(verify/tests) 가 받은 본문 검증
+    # Check the body received by m3 (verify/tests)
     m3_body = json.loads(m3_tests.calls.last.request.content)
-    assert m3_body["pr_diff"] == DIFF_BODY          # URL 이 아니라 'diff --git' 본문
+    assert m3_body["pr_diff"] == DIFF_BODY          # The 'diff --git' body, not a URL
     assert not m3_body["pr_diff"].startswith("http")
     assert m3_body["clone_url"] == CLONE_URL
     assert m3_body["commit_sha"] == HEAD_SHA
 
-    # m3(analyze/performance) 도 동일 repo 좌표
+    # m3 (analyze/performance) gets the same repo coordinates
     m3_perf_body = json.loads(m3_perf.calls.last.request.content)
     assert m3_perf_body["clone_url"] == CLONE_URL
     assert m3_perf_body["commit_sha"] == HEAD_SHA
 
-    # m2 로 가는 pr_diff 도 동일 본문으로 통일
+    # pr_diff sent to m2 is the same body too
     m2_body = json.loads(m2_static.calls.last.request.content)
     assert m2_body["pr_diff"] == DIFF_BODY
 
 
 @pytest.mark.asyncio
 async def test_pr_trigger_clone_url_falls_back_to_repository(client):
-    """head.repo.clone_url 이 없으면 repository.clone_url 로 폴백한다."""
+    """Falls back to repository.clone_url when head.repo.clone_url is missing."""
     payload = json.dumps({
         "action": "opened",
         "number": 4,
         "pull_request": {
             "number": 4,
-            "diff_url": "",  # diff 없음 → fetch 생략, 빈 본문(정직)
+            "diff_url": "",  # No diff → skip the fetch, empty body (honest)
             "user": {"login": "junior_dev_01"},
-            "head": {"sha": HEAD_SHA},  # head.repo 없음
+            "head": {"sha": HEAD_SHA},  # No head.repo
         },
         "sender": {"login": "junior_dev_01"},
         "repository": {"full_name": "kskt1234-netizen/-dev3-demo", "clone_url": CLONE_URL},
@@ -305,15 +305,15 @@ async def test_pr_trigger_clone_url_falls_back_to_repository(client):
         )
     assert resp.status_code == 200
     m3_body = json.loads(m3_tests.calls.last.request.content)
-    assert m3_body["clone_url"] == CLONE_URL   # repository.clone_url 폴백
+    assert m3_body["clone_url"] == CLONE_URL   # repository.clone_url fallback
     assert m3_body["commit_sha"] == HEAD_SHA
-    assert m3_body["pr_diff"] == ""            # diff_url 비어있음 → 빈 본문(가짜 없음)
+    assert m3_body["pr_diff"] == ""            # diff_url is empty → empty body (nothing made up)
 
 
 @pytest.mark.asyncio
 async def test_pr_trigger_calls_m3_review_with_four_results_not_m4(client):
-    """판정·코멘트는 m3 소유 — PR 트리거가 m3 /review 를 4결과+repository+pr_number 로
-    호출하고, m4 /evaluate 는 호출하지 않는다."""
+    """m3 owns the verdict and comment — a PR trigger calls m3 /review with the 4 results + repository + pr_number
+    and does not call m4 /evaluate."""
     with respx.mock(assert_all_called=False) as mock:
         _mock_api_core_ingest(mock)
         mock.post("http://m2:8003/analyze/static").mock(
@@ -343,11 +343,11 @@ async def test_pr_trigger_calls_m3_review_with_four_results_not_m4(client):
         )
 
     assert resp.status_code == 200
-    assert m3_review.called          # m3 /review 호출됨
-    assert not m4_eval.called        # m4 /evaluate 미호출 (코멘트·판정은 m3 소유)
+    assert m3_review.called          # m3 /review was called
+    assert not m4_eval.called        # m4 /evaluate not called (m3 owns the comment and verdict)
 
     body = json.loads(m3_review.calls.last.request.content)
-    # 4결과 동형 + repository + pr_number 를 채워 보냈는가
+    # Were the 4 results in the same shape + repository + pr_number sent?
     assert body["repository"] == "org/repo"
     assert body["pr_number"] == 42
     assert body["static_analysis"]["agent"] == "static_analysis"
@@ -358,7 +358,7 @@ async def test_pr_trigger_calls_m3_review_with_four_results_not_m4(client):
 
 @pytest.mark.asyncio
 async def test_document_trigger_calls_m0(client):
-    """문서 트리거 수신 시 m0(ingest) 호출."""
+    """A document trigger calls m0 (ingest)."""
     with respx.mock as mock:
         m0_ingest = mock.post("http://m0:8002/ingest").mock(
             return_value=Response(
@@ -377,7 +377,7 @@ async def test_document_trigger_calls_m0(client):
 
 
 # ---------------------------------------------------------------------------
-# 트레이스 로그 필드 (응답에 trace_id 포함 확인)
+# Trace log fields (checks that the response includes trace_id)
 # ---------------------------------------------------------------------------
 
 @pytest.mark.asyncio
@@ -393,11 +393,11 @@ async def test_pr_trigger_response_has_trace_id(client):
 
     data = resp.json()
     assert "trace_id" in data
-    assert data["trace_id"]  # 비어있지 않음
+    assert data["trace_id"]  # Not empty
 
 
 # ---------------------------------------------------------------------------
-# 헬스체크
+# Health check
 # ---------------------------------------------------------------------------
 
 @pytest.mark.asyncio

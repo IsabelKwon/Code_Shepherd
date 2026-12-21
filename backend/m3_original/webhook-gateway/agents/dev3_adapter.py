@@ -1,7 +1,7 @@
-"""Dev3(test-performance-agent) 어댑터 — 게이트웨이에 분석 함수를 등록.
+"""Dev3 (test-performance-agent) adapter — registers the analysis function with the gateway.
 
-★ Dev2도 이 파일을 본떠 자기 어댑터(dev2_adapter.py)를 만들면 끝.
-   규약: analyze(ctx) -> list[dict]  (dict는 표준 Issue 형식)
+★ Dev2 only needs to create its own adapter (dev2_adapter.py) modeled on this file.
+   Rule: analyze(ctx) -> list[dict]  (each dict in the standard Issue format)
 """
 from __future__ import annotations
 
@@ -10,15 +10,15 @@ import sys
 
 from registry import PRContext, register
 
-# test-performance-agent 경로 추가
+# Add the test-performance-agent path
 _ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 _TP = os.path.join(_ROOT, "test-performance-agent")
 
 
 @register("test_verification_and_performance")
 def analyze(ctx: PRContext) -> list[dict]:
-    """clone된 레포를 Dev3로 분석 → 이슈 목록(dict) 반환."""
-    # Dev3 모듈 격리 import (동명 모듈 충돌 방지)
+    """Analyzes the cloned repo with Dev3 → returns an issue list (dicts)."""
+    # Isolated import of the Dev3 modules (prevents name clashes)
     saved = {m: sys.modules.pop(m, None)
              for m in ("contracts", "main", "config", "config.settings")}
     if _TP not in sys.path:
@@ -27,8 +27,8 @@ def analyze(ctx: PRContext) -> list[dict]:
         from contracts import Dev3Input, Developer, RepoInfo
         import main as dev3_main
 
-        # 커버리지 측정 (Docker 샌드박스). 컨테이너가 만든 coverage.json은
-        # 호스트가 못 읽을 수 있으므로, 반환된 coverage dict를 받아 호스트가 직접 기록.
+        # Measure coverage (Docker sandbox). The host may not be able to read the coverage.json
+        # created by the container, so it takes the returned coverage dict and writes the file itself.
         try:
             import json as _json
             from prepare.sandbox import run_sandbox
@@ -38,22 +38,22 @@ def analyze(ctx: PRContext) -> list[dict]:
                 cov_path = os.path.join(ctx.work_dir, "coverage.json")
                 try:
                     if os.path.exists(cov_path):
-                        os.remove(cov_path)          # 컨테이너 잔여물 제거
+                        os.remove(cov_path)          # Remove container leftovers
                 except OSError:
                     pass
                 with open(cov_path, "w", encoding="utf-8") as f:
                     _json.dump(cov, f)
-                print(f"  [dev3] 커버리지 측정됨: "
+                print(f"  [dev3] coverage measured: "
                       f"{cov.get('totals',{}).get('percent_covered',0):.1f}%")
             else:
-                print("  [dev3] 커버리지 회수 실패 (test_verification 일부 누락 가능)")
+                print("  [dev3] coverage could not be collected (some test_verification may be missed)")
         except Exception as e:  # noqa: BLE001
-            print(f"  [dev3] 커버리지 측정 skip: {type(e).__name__}: {e}")
+            print(f"  [dev3] coverage measurement skipped: {type(e).__name__}: {e}")
 
-        # 진짜 PR diff만 사용 (신입이 바꾼 부분만 지적하는 핵심 기능).
-        # diff를 못 가져오면 가짜를 만들지 않고 정직하게 빈 결과 반환.
+        # Use only the real PR diff (the key feature: only comment on what the new hire changed).
+        # If the diff cannot be fetched, honestly return an empty result instead of making one up.
         if not ctx.pr_diff:
-            print("  [dev3] PR diff 없음 → 분석 불가 (가짜 diff 만들지 않음)")
+            print("  [dev3] no PR diff → cannot analyze (a fake diff is never made)")
             return []
 
         repo = RepoInfo(clone_url=ctx.clone_url, commit_sha=ctx.commit_sha)
@@ -74,16 +74,16 @@ def analyze(ctx: PRContext) -> list[dict]:
                     "suggestion": i.suggestion, "_agent": o.agent,
                     "keyword": i.keyword, "sub_category": i.sub_category,
                     "code_context": i.code_context, "rag_context": i.rag_context,
-                    # ── Dev2 통일 신규 컬럼 (GCP ALTER ADD 후 gateway INSERT에 연결) ──
+                    # ── new columns unified with Dev2 (connected to the gateway INSERT after the GCP ALTER ADD) ──
                     "github_id": i.github_id, "code_snippet": i.code_snippet,
                     "programming_language": i.programming_language,
                     "framework": i.framework, "framework_version": i.framework_version,
                 })
         return issues
     finally:
-        # Dev3 모듈 캐시 정리 (다른 에이전트 import 충돌 방지)
+        # Clear the Dev3 module cache (prevents import clashes with other agents)
         for m in ("contracts", "main", "config", "config.settings"):
             sys.modules.pop(m, None)
 
 
-# (가짜 diff 생성 함수 제거됨 — 진짜 PR diff만 사용한다)
+# (The fake diff function was removed — only the real PR diff is used)

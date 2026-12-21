@@ -1,4 +1,4 @@
-"""계약 테스트 — /api/learn, /api/pr/{scan_id}, /api/complete (T2 라우트 + T4 JWT 인증, Mock 기반)."""
+"""Contract tests — /api/learn, /api/pr/{scan_id}, /api/complete (T2 routes + T4 JWT auth, mock-based)."""
 
 import asyncio
 import uuid
@@ -70,7 +70,7 @@ async def client():
 
 
 # ---------------------------------------------------------------------------
-# 인증 게이트 — Bearer 토큰 없이 호출 시 401 (T4 확인 기준)
+# Auth gate — 401 when called without a Bearer token (T4 acceptance criterion)
 # ---------------------------------------------------------------------------
 
 @pytest.mark.asyncio
@@ -92,14 +92,14 @@ async def test_post_complete_without_token_returns_401(client, session_override)
 
 
 # ---------------------------------------------------------------------------
-# _find_latest_pr_id — review_issue.created_at 기준 "최신 PR" 판단 (D19)
+# _find_latest_pr_id — decides the "latest PR" by review_issue.created_at (D19)
 # ---------------------------------------------------------------------------
 
 @pytest.mark.asyncio
 async def test_find_latest_pr_id_queries_review_issue_not_pull_requests():
-    """pull_requests.submitted_at(타 모듈 소유, raw SQL) 대신 review_issue.created_at(m4 소유,
-    ORM 등록)을 기준으로 최신 PR을 찾는다 — PR은 제출됐지만 리뷰(review_issue)가 아직 끝나지
-    않은 더 최근 PR이 "최신"으로 잡혀 top3 이슈가 0개가 되는 문제를 피한다."""
+    """Finds the latest PR by review_issue.created_at (owned by m4, registered in the ORM) instead of
+    pull_requests.submitted_at (owned by another module, raw SQL) — this avoids picking a newer PR that was submitted
+    but whose review (review_issue) has not finished yet as the "latest", which would leave 0 top3 issues."""
     fake_session = AsyncMock()
     fake_session.execute = AsyncMock(return_value=SimpleNamespace(first=lambda: (PR_ID,)))
 
@@ -123,15 +123,15 @@ async def test_find_latest_pr_id_returns_none_when_user_has_no_review_issues():
 
 
 # ---------------------------------------------------------------------------
-# _find_top3_issues / _load_issues_with_plans — created_at DESC 우선, severity_rank는
-# tiebreaker (D38: 같은 PR 안에서도 최신 스캔에서 insert된 이슈를 먼저 보여준다)
+# _find_top3_issues / _load_issues_with_plans — created_at DESC first, severity_rank is the
+# tiebreaker (D38: within the same PR, show the issues inserted by the latest scan first)
 # ---------------------------------------------------------------------------
 
 @pytest.mark.asyncio
 async def test_find_top3_issues_orders_by_created_at_desc_before_severity_rank():
-    """한 PR 안에 재스캔으로 인한 오래된 row와 최신 row가 섞여 있을 때, severity가 더 낮아도
-    created_at이 더 최근인 이슈를 먼저 정렬한다 (D38) — severity_rank(CASE)는 created_at이
-    동일할 때만 tiebreaker로 작동해야 한다."""
+    """When a PR has both old rows and new rows from a re-scan, issues with a more recent created_at
+    come first even if their severity is lower (D38) — severity_rank (CASE) must act as a tiebreaker only
+    when created_at is equal."""
     fake_session = AsyncMock()
     fake_session.execute = AsyncMock(return_value=SimpleNamespace(scalars=lambda: SimpleNamespace(all=lambda: [])))
 
@@ -150,8 +150,8 @@ async def test_find_top3_issues_orders_by_created_at_desc_before_severity_rank()
 
 @pytest.mark.asyncio
 async def test_load_issues_with_plans_orders_by_created_at_desc_before_severity_rank():
-    """GET /api/pr/{scan_id}의 이슈 표시 순서도 _find_top3_issues와 동일하게 created_at DESC
-    우선, severity_rank가 tiebreaker가 되어야 한다 (D38)."""
+    """The issue order in GET /api/pr/{scan_id} must also be created_at DESC first with severity_rank as the
+    tiebreaker, the same as _find_top3_issues (D38)."""
     fake_session = AsyncMock()
     fake_session.execute = AsyncMock(return_value=SimpleNamespace(all=lambda: []))
 
@@ -225,9 +225,9 @@ async def test_post_learn_duplicate_returns_200_with_existing_plan_ids(client, a
 async def test_post_learn_resets_failed_plans_to_pending_and_retriggers_generation(
     client, auth_override, session_override
 ):
-    """D4 보강 — 기존 plan 중 status='failed'가 있으면 그 row를 'pending'으로 되돌리고
-    review_issue를 다시 넘겨 _run_card_generation을 재트리거한다. status='failed' 기록 자체가
-    영구적으로 재생성을 막아서는 안 된다 (completed/pending plan은 그대로 유지)."""
+    """D4 addition — if an existing plan has status='failed', the row is set back to 'pending' and its
+    review_issue is passed again to re-trigger _run_card_generation. Recording status='failed' must not
+    block regeneration forever (completed/pending plans are left as they are)."""
     issues = [make_issue() for _ in range(3)]
     existing_plans = [
         make_plan(issues[0].id, status="completed"),
@@ -254,7 +254,7 @@ async def test_post_learn_resets_failed_plans_to_pending_and_retriggers_generati
     assert failed_plan.status == "pending"
     assert failed_plan.error_message is None
 
-    # completed/pending plan은 그대로 유지된다
+    # completed/pending plans are left as they are
     assert existing_plans[0].status == "completed"
     assert existing_plans[2].status == "pending"
 
@@ -263,9 +263,9 @@ async def test_post_learn_resets_failed_plans_to_pending_and_retriggers_generati
 
 @pytest.mark.asyncio
 async def test_post_learn_race_condition_returns_200_with_winner_plan_ids(client, auth_override, session_override):
-    """동시 요청 race condition (T5/D5) — 사전 조회 시점엔 없었지만, INSERT 직전에 다른 요청이 먼저
-    만들어버린 경우. ON CONFLICT DO NOTHING이라 IntegrityError 없이 빈 리스트가 돌아오고,
-    그러면 이긴 쪽이 만든 plan을 재조회해서 그대로 반환한다 — 카드 생성도 중복 트리거하지 않는다."""
+    """Concurrent request race condition (T5/D5) — the plan did not exist at the first lookup, but another request
+    created it just before the INSERT. With ON CONFLICT DO NOTHING an empty list comes back without an IntegrityError,
+    so the winner's plan is fetched again and returned as-is — card generation is not triggered twice either."""
     issues = [make_issue() for _ in range(3)]
     winner_plans = [make_plan(issue.id) for issue in issues]
 
@@ -312,7 +312,7 @@ async def test_get_pr_returns_issues_with_plans(client, auth_override, session_o
     assert first["plan"]["id"] == str(plan.id)
     assert first["plan"]["status"] == "completed"
     assert first["plan"]["card_content"] == {"explanation": "..."}
-    assert first["plan"]["ragas_reason"] == "low_faithfulness"  # T12 — RAGAS 평가 실패 원인을 그대로 노출
+    assert first["plan"]["ragas_reason"] == "low_faithfulness"  # T12 — exposes the RAGAS evaluation failure reason as-is
 
     second = body["issues"][1]
     assert second["id"] == str(issue_without_plan.id)
@@ -321,7 +321,7 @@ async def test_get_pr_returns_issues_with_plans(client, auth_override, session_o
 
 @pytest.mark.asyncio
 async def test_get_pr_exposes_curator_instruction_and_attempt_count(client, auth_override, session_override):
-    """T16 — curriculum_plan.curator_instruction/attempt_count를 placeholder 없이 실제 값으로 노출한다."""
+    """T16 — exposes the real values of curriculum_plan.curator_instruction/attempt_count, without placeholders."""
     issue_with_plan = make_issue(keyword="SQL Injection", severity="critical")
     plan = make_plan(
         issue_with_plan.id,
@@ -367,7 +367,7 @@ async def test_post_complete_unknown_plan_returns_404(client, auth_override, ses
 
 
 # ---------------------------------------------------------------------------
-# _mark_plan_completed — 중복 완료 클릭 시에도 completed_at이 최초 1회만 기록됨 (T7/D11 idempotent)
+# _mark_plan_completed — completed_at is recorded only the first time, even on repeated completion clicks (T7/D11 idempotent)
 # ---------------------------------------------------------------------------
 
 class _FakeCompleteSession:
@@ -387,7 +387,7 @@ class _FakeCompleteSession:
 
 @pytest.mark.asyncio
 async def test_complete_duplicate_click_is_idempotent():
-    """이미 completed_at이 기록된 plan에 다시 호출해도 재커밋되지 않고 같은 값을 그대로 반환한다 (D11)."""
+    """Calling it again for a plan that already has completed_at does not commit again and returns the same value (D11)."""
     plan_id = uuid.uuid4()
     plan = make_plan(uuid.uuid4(), id=plan_id, status="completed")
     session = _FakeCompleteSession(plan)
@@ -398,19 +398,19 @@ async def test_complete_duplicate_click_is_idempotent():
 
     second = await routes._mark_plan_completed(session, plan_id)
     assert second.completed_at == first.completed_at
-    assert session.commit_count == 1  # 재커밋되지 않음 — idempotent
+    assert session.commit_count == 1  # Not committed again — idempotent
 
 
 # ---------------------------------------------------------------------------
-# _run_card_generation — 카드 생성·DB write 실패 시 plan을 'failed'로 기록 (T6 catch-all 안전망)
+# _run_card_generation — records the plan as 'failed' when card generation or the DB write fails (T6 catch-all safety net)
 # ---------------------------------------------------------------------------
 
 class _FakeCardSession:
-    """`_run_card_generation`이 사용하는 session_factory()의 async context manager 더블.
+    """Async context manager double for the session_factory() used by `_run_card_generation`.
 
-    commit_exception을 지정하면 commit_fail_at번째 commit() 호출에서만 예외를 던져
-    "결과 저장 commit은 실패했지만 그 이후의 'failed' 기록 commit은 성공한다"는
-    DB 일시 장애 시나리오를 재현한다.
+    When commit_exception is set, only the commit_fail_at-th commit() call raises it, reproducing a temporary
+    DB outage where "the commit that saves the result fails, but the later commit that records 'failed'
+    succeeds".
     """
 
     def __init__(self, plans_by_id, commit_exception=None, commit_fail_at=None, mistake_count=0, issue_history=()):
@@ -425,8 +425,8 @@ class _FakeCardSession:
         return self._plans.get(plan_id)
 
     async def execute(self, _stmt):
-        """_count_user_mistakes()의 select(func.count())와 _build_developer_profile()의
-        select(keyword, sub_category) 더블 — scalar_one()/all() 양쪽을 지원한다."""
+        """Double for select(func.count()) in _count_user_mistakes() and
+        select(keyword, sub_category) in _build_developer_profile() — supports both scalar_one() and all()."""
         return SimpleNamespace(scalar_one=lambda: self._mistake_count, all=lambda: list(self._issue_history))
 
     async def commit(self):
@@ -449,11 +449,11 @@ class _FakeEngine:
 
 
 class _FakeAgentHarness:
-    """AgentHarness 더블 (T17) — 생성 kwargs/run() 호출/__aexit__에 전달된 예외 타입을 기록한다.
+    """AgentHarness double (T17) — records the constructor kwargs, run() calls and the exception type passed to __aexit__.
 
-    실제 AgentHarness.__aexit__처럼 예외를 삼키지 않는다(return False) — _generate_one이
-    harness.run()의 예외를 async with 블록 안에서 잡지 않아야 __aexit__이 실제 exc_type을 받아
-    agent_traces에 status='fail'로 기록할 수 있다 (§7-4). exit_exc_type으로 이를 검증한다.
+    Like the real AgentHarness.__aexit__, it does not swallow exceptions (return False) — _generate_one must not catch
+    harness.run() exceptions inside the async with block, so that __aexit__ receives the real exc_type and can
+    record status='fail' in agent_traces (§7-4). exit_exc_type is used to verify this.
     """
 
     last_instance: "_FakeAgentHarness | None" = None
@@ -489,8 +489,8 @@ def _patch_card_generation_infra(session):
 
 @pytest.mark.asyncio
 async def test_run_card_generation_marks_plan_failed_on_generate_card_exception():
-    """generate_card()가 예상치 못한 예외(Gemini API 오류 등)를 내면 plan이 'running'에 멈추지 않고
-    'failed' + error_message로 기록된다 (T6 — build_card/fallback_card SILENT GAP에 대한 바깥쪽 안전망)."""
+    """If generate_card() raises an unexpected exception (Gemini API error etc.), the plan does not stay stuck in 'running'
+    but is recorded as 'failed' + error_message (T6 — the outer safety net for the build_card/fallback_card SILENT GAP)."""
     plan_id = uuid.uuid4()
     issue = make_issue()
     plan = make_plan(issue.id, id=plan_id, status="pending")
@@ -506,14 +506,14 @@ async def test_run_card_generation_marks_plan_failed_on_generate_card_exception(
 
 @pytest.mark.asyncio
 async def test_run_card_generation_marks_plan_failed_on_db_write_exception():
-    """카드 생성 자체는 성공했지만 결과를 저장하는 commit()이 실패해도(PostgreSQL 연결 끊김 등)
-    plan을 'failed' + error_message로 기록한다 (T6 — DB write SILENT GAP)."""
+    """Even if card generation succeeds but the commit() that saves the result fails (lost PostgreSQL connection etc.),
+    the plan is recorded as 'failed' + error_message (T6 — DB write SILENT GAP)."""
     plan_id = uuid.uuid4()
     issue = make_issue()
     plan = make_plan(issue.id, id=plan_id, status="pending")
     generated = make_plan(issue.id, status="completed", card_content={"explanation": "..."})
-    # 1번째 commit("running" 기록)은 성공, 2번째 commit(결과 저장)에서 연결이 끊기고,
-    # 3번째 commit("failed" 기록)은 연결이 복구되어 성공하는 시나리오
+    # Scenario: the 1st commit (records "running") succeeds, the connection drops on the 2nd commit (saves the result),
+    # and the 3rd commit (records "failed") succeeds after the connection recovers
     session = _FakeCardSession({plan_id: plan}, commit_exception=OSError("connection lost"), commit_fail_at=2)
 
     p1, p2, p3, p4, p5 = _patch_card_generation_infra(session)
@@ -526,8 +526,8 @@ async def test_run_card_generation_marks_plan_failed_on_db_write_exception():
 
 @pytest.mark.asyncio
 async def test_run_card_generation_passes_counted_mistake_count_to_generate_card():
-    """동일 user_id+keyword로 발생한 과거 review_issue 누적 횟수(mistake_count, D18)를 집계해
-    generate_card에 전달한다 — depth 결정이 항상 mistake_count=0으로 고정되는 누락을 방지."""
+    """Counts past review_issue rows with the same user_id+keyword (mistake_count, D18) and passes the count to
+    generate_card — prevents the omission where depth is always decided with mistake_count=0."""
     plan_id = uuid.uuid4()
     issue = make_issue()
     plan = make_plan(issue.id, id=plan_id, status="pending")
@@ -543,7 +543,7 @@ async def test_run_card_generation_passes_counted_mistake_count_to_generate_card
 
 @pytest.mark.asyncio
 async def test_run_card_generation_persists_ragas_reason_on_plan():
-    """generate_card()가 반환한 ragas_reason을 pending plan에 그대로 반영한다 (T12)."""
+    """Applies the ragas_reason returned by generate_card() to the pending plan unchanged (T12)."""
     plan_id = uuid.uuid4()
     issue = make_issue()
     plan = make_plan(issue.id, id=plan_id, status="pending")
@@ -561,7 +561,7 @@ async def test_run_card_generation_persists_ragas_reason_on_plan():
 
 @pytest.mark.asyncio
 async def test_run_card_generation_persists_curator_instruction_and_attempt_count_on_plan():
-    """generate_card()가 반환한 curator_instruction/attempt_count를 pending plan에 그대로 반영한다 (T16)."""
+    """Applies the curator_instruction/attempt_count returned by generate_card() to the pending plan unchanged (T16)."""
     plan_id = uuid.uuid4()
     issue = make_issue()
     plan = make_plan(issue.id, id=plan_id, status="pending")
@@ -584,8 +584,8 @@ async def test_run_card_generation_persists_curator_instruction_and_attempt_coun
 
 @pytest.mark.asyncio
 async def test_run_card_generation_passes_developer_profile_to_generate_card():
-    """이 개발자의 review_issue 이력에서 만든 DeveloperProfile(D22)을 generate_card에 전달한다 (T13) —
-    최근 keyword 5개를 past_mistakes로, 2회 이상 반복된 sub_category를 weak_categories로 집계."""
+    """Passes the DeveloperProfile (D22) built from this developer's review_issue history to generate_card (T13) —
+    the 5 most recent keywords become past_mistakes, and sub_categories repeated 2 or more times become weak_categories."""
     plan_id = uuid.uuid4()
     issue = make_issue()
     plan = make_plan(issue.id, id=plan_id, status="pending")
@@ -610,7 +610,7 @@ async def test_run_card_generation_passes_developer_profile_to_generate_card():
 
 @pytest.mark.asyncio
 async def test_run_card_generation_uses_empty_profile_when_issue_has_no_user():
-    """issue.user_id가 None이면 DB 이력 조회 없이 빈 DeveloperProfile로 generate_card를 호출한다."""
+    """If issue.user_id is None, generate_card is called with an empty DeveloperProfile and no DB history lookup."""
     plan_id = uuid.uuid4()
     issue = make_issue(user_id=None)
     plan = make_plan(issue.id, id=plan_id, status="pending")
@@ -625,14 +625,14 @@ async def test_run_card_generation_uses_empty_profile_when_issue_has_no_user():
 
 
 # ---------------------------------------------------------------------------
-# _run_card_generation — AgentHarness 래핑 (T17, GLOBAL_AGENT_RULE §7-2)
+# _run_card_generation — AgentHarness wrapping (T17, GLOBAL_AGENT_RULE §7-2)
 # ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
 async def test_run_card_generation_wraps_generate_card_in_agent_harness():
-    """generate_card() 호출을 AgentHarness로 감싸 trace_id/agent_name/task_id/timeout을 전달하고
-    (LangSmith trace + agent_traces 기록, T17), harness.run()을 통해 generate_card를 실행한다."""
+    """Wraps the generate_card() call in AgentHarness, passing trace_id/agent_name/task_id/timeout
+    (LangSmith trace + agent_traces record, T17), and runs generate_card through harness.run()."""
     plan_id = uuid.uuid4()
     issue = make_issue()
     plan = make_plan(issue.id, id=plan_id, status="pending")
@@ -656,9 +656,9 @@ async def test_run_card_generation_wraps_generate_card_in_agent_harness():
 
 @pytest.mark.asyncio
 async def test_run_card_generation_lets_agent_harness_observe_timeout_and_marks_plan_failed():
-    """generate_card()가 asyncio.TimeoutError를 내면 AgentHarness.__aexit__이 그 예외를 그대로
-    전달받아(§7-4 — async with 블록 안에서 삼키지 않음) agent_traces에 status='fail'로 기록할 수 있고,
-    plan도 'failed' + error_message로 남는다."""
+    """If generate_card() raises asyncio.TimeoutError, AgentHarness.__aexit__ receives that exception unchanged
+    (§7-4 — it is not swallowed inside the async with block) and can record status='fail' in agent_traces,
+    and the plan is also left as 'failed' + error_message."""
     plan_id = uuid.uuid4()
     issue = make_issue()
     plan = make_plan(issue.id, id=plan_id, status="pending")
@@ -676,9 +676,9 @@ async def test_run_card_generation_lets_agent_harness_observe_timeout_and_marks_
 
 
 # ---------------------------------------------------------------------------
-# CORS — 프론트(Vite, http://localhost:5173)에서 m4(http://localhost:8005)로 직접
-# 호출하는 구조 (FRONTEND_SPEC Section 0의 m4Api). 별도 포트 간 호출이라 브라우저가
-# preflight(OPTIONS)를 보내며, Access-Control-Allow-Origin이 없으면 CORS 에러로 막힌다.
+# CORS — the frontend (Vite, http://localhost:5173) calls m4 (http://localhost:8005)
+# directly (m4Api in FRONTEND_SPEC Section 0). Because the ports differ, the browser
+# sends a preflight (OPTIONS), and without Access-Control-Allow-Origin it is blocked with a CORS error.
 # ---------------------------------------------------------------------------
 
 

@@ -1,5 +1,5 @@
 pydantic>=2.0
 pytest>=8.0
-requests>=2.31                # GitHub 코멘트 등록
-google-generativeai>=0.8      # Gemini 2.5 Flash (코멘트 생성)
-langsmith>=0.1                # 추적(선택)
+requests>=2.31                # posting GitHub comments
+google-generativeai>=0.8      # Gemini 2.5 Flash (comment generation)
+langsmith>=0.1                # tracing (optional)

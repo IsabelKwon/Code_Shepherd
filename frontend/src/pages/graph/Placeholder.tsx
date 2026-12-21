@@ -39,7 +39,7 @@ function ToastContainer({
           <button
             onClick={() => onDismiss(t.id)}
             className="shrink-0 text-stone-400 hover:text-stone-600"
-            aria-label="닫기"
+            aria-label="Close"
           >
             ×
           </button>

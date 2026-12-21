@@ -1,8 +1,8 @@
-"""7단계 — Gemini 코멘트 생성 (RAG 인용 포함). 실행 후 삭제 예정.
+"""Step 7 — generates a Gemini comment (with RAG citations). To be deleted after running.
 
-test-performance-agent/showcase_issues.json(쇼케이스 1~6단계 산출)을 읽어
-CombinedIssue로 만들고 llm_refiner.refine()으로 실제 Gemini 코멘트를 생성.
-rag_context가 있으면 코멘트에 사내 가이드가 인용됨(R8).
+Reads test-performance-agent/showcase_issues.json (output of showcase steps 1–6),
+turns it into CombinedIssues and generates a real Gemini comment with llm_refiner.refine().
+If there is a rag_context, the comment cites the in-house guide (R8).
 """
 import json
 import os
@@ -45,14 +45,14 @@ def main():
     verdict = "escalate" if crit >= 1 else ("rework" if major >= 3 else "lgtm")
 
     print("=" * 64)
-    print("[7단계] Gemini 코멘트 생성 (RAG 인용 포함)")
+    print("[Step 7] Generate the Gemini comment (with RAG citations)")
     print("=" * 64)
-    print("① 이슈 + 사내가이드(rag_context)를 Gemini에 줘서 리뷰 코멘트 생성")
-    print(f"② 어디서: Gemini (구글) — 무료 키 (로드={has})")
+    print("① Give Gemini the issues + internal guides (rag_context) to generate a review comment")
+    print(f"② Where: Gemini (Google) — free key (loaded={has})")
     n_rag = sum(1 for i in combined if i.rag_context)
-    print(f"   입력 이슈 {len(combined)}건 / rag_context 있는 이슈 {n_rag}건 / verdict={verdict}")
+    print(f"   {len(combined)} input issues / {n_rag} issues with rag_context / verdict={verdict}")
     comment = refine(combined, verdict, "junior")
-    print("③ 실제 생성된 코멘트 (통째로):\n")
+    print("③ The actual generated comment (in full):\n")
     print(comment)
 
 

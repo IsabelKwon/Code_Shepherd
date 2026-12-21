@@ -1,16 +1,16 @@
 """
-TDD: Stage 5 메타데이터 에이전트 — H1 헤딩 title 추출 테스트
+TDD: Stage 5 metadata agent — H1 heading title extraction tests
 
-_extract_h1_title(markdown) 함수:
-- 첫 번째 # H1을 title로 반환
-- H1이 없으면 None 반환
-- ## H2는 무시
-- 빈 문서, 공백만 있는 문서 처리
-- # 뒤 텍스트가 없는 경우(빈 H1) 처리
+The _extract_h1_title(markdown) function:
+- returns the first # H1 as the title
+- returns None if there is no H1
+- ignores ## H2
+- handles empty and whitespace-only documents
+- handles no text after # (an empty H1)
 
 _extract_metadata_with_h1_override():
-- LLM이 반환한 title을 H1이 있으면 H1으로 덮어씀
-- H1이 없으면 LLM title 유지
+- overrides the title returned by the LLM with the H1 when there is one
+- keeps the LLM title when there is no H1
 """
 
 import pytest
@@ -54,6 +54,6 @@ class TestExtractH1Title:
         assert _extract_h1_title(md) == "REST API `레퍼런스`"
 
     def test_h1_not_at_start_of_file(self):
-        """H1이 첫 줄이 아니어도 추출"""
+        """Extracts the H1 even if it is not on the first line"""
         md = "---\nfront matter\n---\n\n# 문서 제목\n\n본문"
         assert _extract_h1_title(md) == "문서 제목"

@@ -51,7 +51,7 @@ export function DocUsagePanel({ docId }: Props) {
       })
       .catch((e: unknown) => {
         if (cancelled) return;
-        setError(e instanceof Error ? e.message : "조회 실패");
+        setError(e instanceof Error ? e.message : "Failed to load");
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -70,7 +70,7 @@ export function DocUsagePanel({ docId }: Props) {
 
   const lastUsed = stats?.last_used_at
     ? new Date(stats.last_used_at).toLocaleDateString("ko-KR")
-    : "없음";
+    : "None";
 
   return (
     <div>
@@ -85,18 +85,18 @@ export function DocUsagePanel({ docId }: Props) {
         ) : (
           <>
             <StatCard
-              label="RAG 참조 횟수"
+              label="RAG references"
               value={stats?.rag_reference_count ?? 0}
-              sub="팀 전체"
+              sub="Whole team"
               color="#6366f1"
             />
             <StatCard
-              label="최근 활용일"
+              label="Last used"
               value={lastUsed}
               color="#3b82f6"
             />
             <StatCard
-              label="최근 7일 활용"
+              label="Used in last 7 days"
               value={stats?.recent_search_reflected ? "✓" : "—"}
               color={stats?.recent_search_reflected ? "#22c55e" : "#94a3b8"}
             />
@@ -106,7 +106,7 @@ export function DocUsagePanel({ docId }: Props) {
 
       {/* Related docs */}
       <div style={{ fontSize: 12, fontWeight: 700, color: "#475569", marginBottom: 10, letterSpacing: "0.02em" }}>
-        연관 문서
+        Related Documents
       </div>
 
       {loading ? (
@@ -117,7 +117,7 @@ export function DocUsagePanel({ docId }: Props) {
         </div>
       ) : related.length === 0 ? (
         <div style={{ padding: "20px 0", textAlign: "center", color: "#94a3b8", fontSize: 13 }}>
-          연관 문서가 없습니다.
+          No related documents.
         </div>
       ) : (
         <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
@@ -139,7 +139,7 @@ export function DocUsagePanel({ docId }: Props) {
                 )}
               </div>
               <div style={{ fontSize: 11, color: "#94a3b8", flexShrink: 0, marginLeft: 8 }}>
-                공통 {r.shared_count}개
+                {r.shared_count} shared
               </div>
             </div>
           ))}
